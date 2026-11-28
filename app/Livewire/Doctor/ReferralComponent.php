@@ -3,6 +3,7 @@
 namespace App\Livewire\Doctor;
 
 use App\Models\AuditTrail;
+use App\Models\Consultations;
 use App\Models\Diagnosis;
 use App\Models\Patient;
 use App\Models\Referral;
@@ -44,7 +45,10 @@ class ReferralComponent extends Component
 
     /* ── Referral-only fields ── */
     public $referralTo        = '';
+    public $urgency           = 'routine';
+    public $consultationId    = null;   // the visit the letter is written from
     public $complaint         = '';
+    public $history           = '';
     public $vaOd              = '';
     public $vaOs              = '';
     public $refraction        = '';
@@ -81,13 +85,15 @@ class ReferralComponent extends Component
         if ($this->letterType === 'referral') {
             return array_merge($base, [
                 'referralTo'        => 'required|string|max:255',
-                'complaint'         => 'nullable|string|max:500',
-                'vaOd'              => 'nullable|string|max:20',
-                'vaOs'              => 'nullable|string|max:20',
-                'refraction'        => 'nullable|string|max:100',
-                'anteriorSegment'   => 'nullable|string|max:255',
-                'posteriorSegment'  => 'nullable|string|max:255',
-                'iop'               => 'nullable|string|max:50',
+                'urgency'           => 'required|in:'.implode(',', array_keys(Referral::URGENCIES)),
+                'complaint'         => 'nullable|string|max:1000',
+                'history'           => 'nullable|string|max:2000',
+                'vaOd'              => 'nullable|string|max:300',
+                'vaOs'              => 'nullable|string|max:300',
+                'refraction'        => 'nullable|string|max:300',
+                'anteriorSegment'   => 'nullable|string|max:2000',
+                'posteriorSegment'  => 'nullable|string|max:2000',
+                'iop'               => 'nullable|string|max:100',
                 'reasonForReferral' => 'nullable|string|max:1000',
                 'management'        => 'nullable|string|max:1000',
             ]);
@@ -137,6 +143,62 @@ class ReferralComponent extends Component
         $this->fromDate     = now()->startOfMonth()->format('Y-m-d');
         $this->toDate       = now()->format('Y-m-d');
         $this->vaNotation   = Setting::getSettings()->va_notation ?? '6m';
+
+        // "Refer this patient" on a consultation opens a referral written from that visit.
+        if ($visit = request()->integer('consultation')) {
+            $this->referFromVisit($visit);
+        }
+    }
+
+    /** Opens a new referral for the visit's patient, filled from that visit. */
+    public function referFromVisit(int $consultationId): void
+    {
+        $visit = Consultations::withoutGlobalScope('branch')->find($consultationId);
+        if (! $visit || ! $visit->patient_id) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'That visit could not be found.']);
+            return;
+        }
+        $this->openCreate('referral');
+        $this->selectPatient($visit->patient_id, fill: false);
+        $this->consultationId = $visit->id;
+        $this->fillFromVisit();
+    }
+
+    /** The patient's visits, newest first, to choose which one the letter is written from. */
+    public function getPatientVisitsProperty()
+    {
+        if (! $this->selectedPatientId) return collect();
+
+        return Consultations::chart((int) $this->selectedPatientId)->latest('created_at')->limit(20)->get(['id', 'created_at', 'chiefComplaint']);
+    }
+
+    /**
+     * Fill the clinical fields from the chosen visit (again, if the doctor asks: their own edits are replaced).
+     * Diagnoses from the visit are added to any already picked.
+     */
+    public function fillFromVisit(): void
+    {
+        $visit = $this->consultationId && $this->selectedPatientId
+            ? Consultations::chart((int) $this->selectedPatientId)->find($this->consultationId)
+            : null;
+        if (! $visit) {
+            $this->addError('consultationId', 'Choose the visit to fill the letter from.');
+            return;
+        }
+
+        $data = \App\Support\Clinical\ReferralPrefill::from($visit);
+        $this->complaint        = $data['complaint'];
+        $this->history          = $data['history'];
+        $this->vaOd             = $data['va_od'];
+        $this->vaOs             = $data['va_os'];
+        $this->refraction       = $data['refraction'];
+        $this->iop              = $data['iop'];
+        $this->anteriorSegment  = $data['anterior_segment'];
+        $this->posteriorSegment = $data['posterior_segment'];
+        $this->management       = $data['management'];
+        $this->selectedDiagnoses = array_values(array_unique([...$this->selectedDiagnoses, ...$data['diagnoses']]));
+        $this->resetErrorBag('consultationId');
+        $this->dispatch('notify', ...['type' => 'success', 'message' => 'Filled from the visit of '.$visit->created_at->format('j M Y').'. Check it and add the reason for referral.']);
     }
 
     /* ── List query ── */
@@ -171,7 +233,7 @@ class ReferralComponent extends Component
             : [];
     }
 
-    public function selectPatient($patientId)
+    public function selectPatient($patientId, bool $fill = true)
     {
         $patient = Patient::findOrFail($patientId);
 
@@ -183,6 +245,14 @@ class ReferralComponent extends Component
         $this->patientAgeSex      = "{$age}yrs / {$sex}";
         $this->patientSearch      = $patient->name;
         $this->patientSuggestions = [];
+
+        // A new referral is written from the patient's latest visit, unless the doctor has started typing findings.
+        if ($fill && $this->letterType === 'referral' && ! $this->editingId) {
+            $this->consultationId = Consultations::chart($patient->id)->latest('created_at')->value('id');
+            $typed = collect([$this->complaint, $this->vaOd, $this->vaOs, $this->refraction, $this->iop, $this->anteriorSegment, $this->posteriorSegment])
+                ->contains(fn ($v) => trim((string) $v) !== '');
+            if ($this->consultationId && ! $typed) $this->fillFromVisit();
+        }
     }
 
     public function clearPatient()
@@ -239,7 +309,10 @@ class ReferralComponent extends Component
 
         // Referral
         $this->referralTo        = $r->referral_to        ?? '';
+        $this->urgency           = $r->urgency            ?? 'routine';
+        $this->consultationId    = $r->consultation_id;
         $this->complaint         = $r->complaint          ?? '';
+        $this->history           = $r->history            ?? '';
         $this->vaOd              = $r->va_od              ?? '';
         $this->vaOs              = $r->va_os              ?? '';
         $this->refraction        = $r->refraction         ?? '';
@@ -289,7 +362,10 @@ class ReferralComponent extends Component
             'status'          => $this->status,
             // Referral
             'referral_to'        => $this->letterType === 'referral' ? $this->referralTo : null,
+            'urgency'            => $this->letterType === 'referral' ? $this->urgency : null,
+            'consultation_id'    => $this->letterType === 'referral' ? $this->consultationId : null,
             'complaint'          => $this->complaint,
+            'history'            => $this->letterType === 'referral' ? $this->history : null,
             'va_od'              => $this->vaOd,
             'va_os'              => $this->vaOs,
             'refraction'         => $this->refraction,
@@ -325,6 +401,10 @@ class ReferralComponent extends Component
             AuditTrail::record('referral.created', "Wrote {$referral->letter_type_label} #{$referral->id} for {$referral->patient_name}",
                 $referral, [], $data, $referral->patient_id);
             $msg = 'Letter created successfully.';
+        }
+
+        if ($this->letterType === 'referral') {
+            \App\Models\ReferralDestination::used((string) $this->referralTo);
         }
 
         $this->closeModal();
@@ -376,7 +456,7 @@ class ReferralComponent extends Component
     protected function resetForm()
     {
         $this->reset([
-            'letterType', 'referralTo', 'referralDate', 'selectedPatientId',
+            'letterType', 'referralTo', 'urgency', 'consultationId', 'history', 'referralDate', 'selectedPatientId',
             'patientSearch', 'patientSuggestions', 'patientName', 'patientAgeSex',
             'patientContact', 'complaint', 'vaOd', 'vaOs', 'refraction',
             'anteriorSegment', 'posteriorSegment', 'iop', 'selectedDiagnoses',
@@ -400,6 +480,8 @@ class ReferralComponent extends Component
         return view('livewire.doctor.referral-component', [
             'referrals' => $this->referrals,
             'diagnoses' => Diagnosis::orderBy('name')->get(['id', 'name']),
+            'destinations' => \App\Models\ReferralDestination::suggestions(),
+            'patientVisits' => $this->patientVisits,
             // This clinic's name and logo for the letter dialog: the app-wide share is made before the clinic is known.
             'appSettings' => Setting::getSettings(),
         ])->layout('layouts.clinic', ['menu' => 'doctor']);

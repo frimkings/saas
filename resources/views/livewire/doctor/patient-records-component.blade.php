@@ -80,6 +80,13 @@
                         <i class="fas fa-file-pdf"></i> PDF
                     </button>
                 @endif
+                @if($consultationID && \App\Services\LicenseService::has(\App\Support\Feature::REFERRALS))
+                    {{-- A referral letter filled from this visit: the doctor adds where to and why. --}}
+                    <a href="{{ route('doctor.referrals', ['consultation' => $consultationID]) }}"
+                        class="px-btn px-btn--ghost" title="Write a referral letter from this visit">
+                        <i class="fas fa-paper-plane"></i> Refer
+                    </a>
+                @endif
                 <a href="{{ route('doctor.patient-timeline', $patient) }}"
                     class="px-btn px-btn--icon" title="View Clinical Timeline">
                     <i class="fas fa-stream"></i>

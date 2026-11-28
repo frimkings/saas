@@ -109,7 +109,11 @@
                             </td>
                             <td>
                                 @if($ref->letter_type === 'referral')
-                                    <small class="text-teal-700">To: {{ Str::limit($ref->referral_to, 35) }}</small><br>
+                                    <small class="text-teal-700">To: {{ Str::limit($ref->referral_to, 35) }}</small>
+                                    @if(in_array($ref->urgency, ['urgent', 'emergency'], true))
+                                        <span class="ml-1 inline-flex items-center rounded px-1.5 text-xs font-semibold {{ $ref->urgency === 'emergency' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-900' }}">{{ ucfirst($ref->urgency) }}</span>
+                                    @endif
+                                    <br>
                                     <small class="text-slate-500">{{ Str::limit($ref->diagnosis_display, 35) }}</small>
                                 @elseif($ref->letter_type === 'medical_report')
                                     <small class="text-slate-500">{{ Str::limit($ref->diagnosis_display, 50) ?: '—' }}</small>
@@ -255,8 +259,21 @@
                     @if($letterType === 'referral')
                     <div class="sm:col-span-2">
                         <label for="letter-referral-to" class="{{ $fl }}">Referral to {!! $req !!}</label>
-                        <input id="letter-referral-to" type="text" wire:model.live.debounce.400ms="referralTo" class="ui-input @error('referralTo') is-invalid @enderror" placeholder="e.g. KATH – Ophthalmology Dept.">
+                        <input id="letter-referral-to" type="text" list="letter-destinations" wire:model.live.debounce.400ms="referralTo" class="ui-input @error('referralTo') is-invalid @enderror" placeholder="e.g. KATH – Ophthalmology Dept." autocomplete="off">
+                        <datalist id="letter-destinations">@foreach($destinations as $destination)<option value="{{ $destination }}">@endforeach</datalist>
                         @error('referralTo')<p class="ui-error">{{ $message }}</p>@enderror
+                        @if(count($destinations))<p class="mt-1 text-xs text-slate-500">Places you referred to before are offered as you type.</p>@endif
+                    </div>
+                    <div class="sm:col-span-3">
+                        <span class="{{ $fl }}">How urgent {!! $req !!}</span>
+                        <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="How urgent">
+                            @foreach(\App\Models\Referral::URGENCIES as $value => $label)
+                                <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm {{ $urgency === $value ? ($value === 'emergency' ? 'border-red-300 bg-red-50 text-red-800' : ($value === 'urgent' ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-teal-300 bg-teal-50 text-teal-900')) : 'border-slate-200 text-slate-700' }}">
+                                    <input type="radio" value="{{ $value }}" wire:model.live="urgency" class="text-teal-700"> {{ $label }}
+                                </label>
+                            @endforeach
+                        </div>
+                        @error('urgency')<p class="ui-error">{{ $message }}</p>@enderror
                     </div>
                     @endif
                 </div>
@@ -312,6 +329,28 @@
                         <input id="letter-patient-contact" type="text" wire:model.live.debounce.400ms="patientContact" class="ui-input {{ $lockedClass }}" placeholder="Phone" {{ $locked }}>
                     </div>
                 </div>
+
+                @if($letterType === 'referral' && $selectedPatientId)
+                <div class="mt-4 rounded-lg border border-teal-200 bg-teal-50/60 p-3" data-referral-visit>
+                    <label for="letter-visit" class="{{ $fl }}">Written from the visit</label>
+                    @if($patientVisits->isEmpty())
+                        <p class="text-sm text-slate-600">This patient has no consultation yet, so the findings are typed below.</p>
+                    @else
+                        <div class="flex flex-wrap items-center gap-2">
+                            <select id="letter-visit" wire:model.live="consultationId" class="ui-input !w-auto">
+                                @foreach($patientVisits as $visit)
+                                    <option value="{{ $visit->id }}">{{ $visit->created_at->format('j M Y') }}{{ $visit->chiefComplaint ? ' — '.\Illuminate\Support\Str::limit($visit->chiefComplaint, 40) : '' }}</option>
+                                @endforeach
+                            </select>
+                            <button type="button" wire:click="fillFromVisit" wire:confirm="Fill the findings from this visit? Anything you changed in them is replaced." class="ui-button ui-button-secondary ui-button-sm">
+                                <i class="fas fa-sync-alt mr-1" aria-hidden="true"></i>Fill from this visit
+                            </button>
+                        </div>
+                        <p class="mt-1 text-xs text-slate-600">The findings below come from this visit. Check them, change anything, and write the reason for referral. The letter keeps its own copy.</p>
+                    @endif
+                    @error('consultationId')<p class="ui-error">{{ $message }}</p>@enderror
+                </div>
+                @endif
             </section>
 
             @if($letterType === 'referral')
@@ -320,26 +359,21 @@
                 <div class="space-y-4">
                     <div>
                         <label for="letter-complaint" class="{{ $fl }}">Chief complaint</label>
-                        <input id="letter-complaint" type="text" wire:model.live.debounce.400ms="complaint" class="ui-input" placeholder="Patient's main complaint">
+                        <textarea id="letter-complaint" wire:model.live.debounce.400ms="complaint" class="ui-input" rows="2" placeholder="Patient's main complaint"></textarea>
                     </div>
-                    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div>
+                        <label for="letter-history" class="{{ $fl }}">Medical history</label>
+                        <textarea id="letter-history" wire:model.live.debounce.400ms="history" class="ui-input" rows="2" placeholder="Relevant medical history, e.g. diabetes, hypertension"></textarea>
+                    </div>
+                    <div class="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label for="letter-va-od" class="{{ $fl }}">VA — OD (right)</label>
-                            <select id="letter-va-od" wire:model.live="vaOd" class="ui-input">
-                                <option value="">Select…</option>
-                                @foreach($vaOptions as $label => $logmar)
-                                    <option value="{{ $label }}">{{ $label }}{{ $logmar !== null ? ' ('.($logmar >= 0 ? '+' : '').$logmar.')' : ' (NM)' }}</option>
-                                @endforeach
-                            </select>
+                            <input id="letter-va-od" type="text" list="letter-va-options" wire:model.live.debounce.400ms="vaOd" class="ui-input" placeholder="e.g. 6/12 unaided" autocomplete="off">
                         </div>
                         <div>
                             <label for="letter-va-os" class="{{ $fl }}">VA — OS (left)</label>
-                            <select id="letter-va-os" wire:model.live="vaOs" class="ui-input">
-                                <option value="">Select…</option>
-                                @foreach($vaOptions as $label => $logmar)
-                                    <option value="{{ $label }}">{{ $label }}{{ $logmar !== null ? ' ('.($logmar >= 0 ? '+' : '').$logmar.')' : ' (NM)' }}</option>
-                                @endforeach
-                            </select>
+                            <input id="letter-va-os" type="text" list="letter-va-options" wire:model.live.debounce.400ms="vaOs" class="ui-input" placeholder="e.g. 6/9 unaided" autocomplete="off">
+                            <datalist id="letter-va-options">@foreach($vaOptions as $label => $logmar)<option value="{{ $label }}">@endforeach</datalist>
                         </div>
                         <div>
                             <label for="letter-iop" class="{{ $fl }}">IOP</label>
@@ -353,11 +387,11 @@
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label for="letter-anterior" class="{{ $fl }}">Anterior segment</label>
-                            <input id="letter-anterior" type="text" wire:model.live.debounce.400ms="anteriorSegment" class="ui-input" placeholder="Anterior findings">
+                            <textarea id="letter-anterior" wire:model.live.debounce.400ms="anteriorSegment" class="ui-input" rows="3" placeholder="Anterior findings"></textarea>
                         </div>
                         <div>
                             <label for="letter-posterior" class="{{ $fl }}">Posterior segment</label>
-                            <input id="letter-posterior" type="text" wire:model.live.debounce.400ms="posteriorSegment" class="ui-input" placeholder="Posterior findings">
+                            <textarea id="letter-posterior" wire:model.live.debounce.400ms="posteriorSegment" class="ui-input" rows="3" placeholder="Posterior findings"></textarea>
                         </div>
                     </div>
                 </div>
@@ -376,7 +410,7 @@
                     </div>
                     <div>
                         <label for="letter-management" class="{{ $fl }}">Management given / notes</label>
-                        <textarea id="letter-management" wire:model.live.debounce.400ms="management" class="ui-input" rows="2" placeholder="Treatment already given…"></textarea>
+                        <textarea id="letter-management" wire:model.live.debounce.400ms="management" class="ui-input" rows="3" placeholder="Treatment already given…"></textarea>
                     </div>
                 </div>
             </section>

@@ -53,7 +53,7 @@ html, body {
 /* ── Shared: section block ── */
 .section-block { margin-bottom:7px; }
 .sb-label { font-weight:bold; font-size:9.5pt; }
-.sb-value { border-bottom:1px solid #aaa; min-height:16px; padding:1px 0; font-size:9.5pt; color:#111; margin-top:2px; line-height:1.4; }
+.sb-value { border-bottom:1px solid #aaa; min-height:16px; padding:1px 0; font-size:9.5pt; color:#111; margin-top:2px; line-height:1.4; white-space:pre-line; }
 .sb-value--empty { color:#999; font-style:italic; }
 
 /* ── Shared: salutation ── */
@@ -83,7 +83,11 @@ html, body {
 .findings-grid { display:grid; grid-template-columns:1fr 1fr; gap:4px 20px; }
 .fi-item       { display:flex; gap:5px; align-items:baseline; font-size:9pt; }
 .fi-label      { font-weight:bold; white-space:nowrap; min-width:82px; }
-.fi-value      { border-bottom:1px solid #ccc; flex:1; min-height:13px; color:#111; }
+.fi-value      { border-bottom:1px solid #ccc; flex:1; min-height:13px; color:#111; white-space:pre-line; }
+.urgency       { display:inline-block; padding:1px 8px; border-radius:3px; font-weight:bold; font-size:9pt; }
+.urgency--routine   { background:#e6f2ef; color:#0f5e4f; }
+.urgency--urgent    { background:#fff4db; color:#8a5300; }
+.urgency--emergency { background:#fde2e2; color:#a11a1a; }
 
 /* ─────────────────────────────────────────── */
 /* MEDICAL REPORT-SPECIFIC                     */
@@ -156,6 +160,9 @@ html, body {
         </div>
         <div class="meta-row__item">
             <div class="field-line"><span class="fl-label">Referral To:</span><span class="fl-value">{{ $referral->referral_to }}</span></div>
+            @if($referral->urgency)
+            <div class="field-line"><span class="fl-label">Urgency:</span><span class="urgency urgency--{{ $referral->urgency }}">{{ \App\Models\Referral::URGENCIES[$referral->urgency] ?? ucfirst($referral->urgency) }}</span></div>
+            @endif
         </div>
     </div>
 
@@ -175,12 +182,15 @@ html, body {
     <div class="findings-box">
         <div class="fb-title">Clinical Findings</div>
         <div class="findings-grid">
-            <div class="fi-item"><span class="fi-label">Complaint:</span><span class="fi-value">{{ $referral->complaint ?: '—' }}</span></div>
+            <div class="fi-item" style="grid-column:1/-1;"><span class="fi-label">Complaint:</span><span class="fi-value">{{ $referral->complaint ?: '—' }}</span></div>
+            @if($referral->history)
+            <div class="fi-item" style="grid-column:1/-1;"><span class="fi-label">History:</span><span class="fi-value">{{ $referral->history }}</span></div>
+            @endif
             <div class="fi-item"><span class="fi-label">Refraction:</span><span class="fi-value">{{ $referral->refraction ?: '—' }}</span></div>
             <div class="fi-item"><span class="fi-label">VA — OD:</span><span class="fi-value">{{ $referral->va_od ?: '—' }}</span></div>
             <div class="fi-item"><span class="fi-label">VA — OS:</span><span class="fi-value">{{ $referral->va_os ?: '—' }}</span></div>
             <div class="fi-item"><span class="fi-label">IOP:</span><span class="fi-value">{{ $referral->iop ?: '—' }}</span></div>
-            <div class="fi-item"><span class="fi-label">Anterior:</span><span class="fi-value">{{ $referral->anterior_segment ?: '—' }}</span></div>
+            <div class="fi-item" style="grid-column:1/-1;"><span class="fi-label">Anterior:</span><span class="fi-value">{{ $referral->anterior_segment ?: '—' }}</span></div>
             <div class="fi-item" style="grid-column:1/-1;"><span class="fi-label">Posterior:</span><span class="fi-value">{{ $referral->posterior_segment ?: '—' }}</span></div>
         </div>
     </div>
