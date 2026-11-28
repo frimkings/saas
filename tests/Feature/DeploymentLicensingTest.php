@@ -155,11 +155,11 @@ class DeploymentLicensingTest extends TestCase
     public function test_public_booking_is_blocked_before_any_records_are_created(): void
     {
         $this->clinic('local');
-        app(TenantContext::class)->branch()->update(['public_booking_key' => 'license-booking-test']);
+        app(TenantContext::class)->branch()->update(['public_booking_key' => 'license-booking-test', 'online_booking_enabled' => true]);
         $setting = Setting::getSettings(); $setting->license_key = 'invalid'; $setting->save();
-        $request = Request::create('/api/v1/appointments', 'POST', ['booking_key' => 'license-booking-test', 'name' => 'Example', 'phone' => '123456789']);
-        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
-        app(\App\Http\Controllers\Api\PublicBookingController::class)->store($request);
+        $this->postJson('/api/v1/appointments', ['booking_key' => 'license-booking-test', 'name' => 'Example', 'phone' => '0244000000'])
+            ->assertStatus(503)->assertJson(['success' => false]);
+        $this->assertSame(0, \App\Models\OnlineBooking::withoutGlobalScopes()->count());
     }
 
     public function test_expired_queued_work_is_rejected_after_restoring_its_clinic(): void
