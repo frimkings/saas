@@ -43,8 +43,14 @@ class BookingPageController extends Controller
     }
 
     /** The page for a clinic already found (by slug, or by its own domain). */
-    public function page(Request $request, Clinic $clinic, ?MessageBag $errors = null, ?OnlineBooking $sent = null, int $status = 200)
+    public function page(Request $request, Clinic $clinic, ?MessageBag $errors = null, int $status = 200)
     {
+        // After sending, the browser comes back here with ?sent=<request uuid> (so a refresh
+        // doesn't send again). Only a recent request of this clinic is shown.
+        $sent = $request->isMethod('get') && is_string($request->query('sent'))
+            ? OnlineBooking::withoutGlobalScopes()->with('branch')->where('clinic_id', $clinic->id)
+                ->where('uuid', $request->query('sent'))->where('updated_at', '>=', now()->subHour())->first()
+            : null;
         $branches = $this->bookings->bookableBranches($clinic);
         $branchId = (int) $request->input('branch', $request->query('branch', 0));
         $branch = $branches->firstWhere('id', $branchId) ?? ($branches->count() === 1 ? $branches->first() : null);
@@ -117,7 +123,8 @@ class BookingPageController extends Controller
         $booking = $this->bookings->receive($branch, $validator->validated(), 'page');
         app(TenantContext::class)->clear();
 
-        return $this->page($request, $clinic, sent: $booking->setRelation('branch', $branch));
+        // Post/Redirect/Get: a refresh of the thank-you page must not send the request again.
+        return redirect()->to($request->url().'?sent='.$booking->uuid, 303);
     }
 
     private function clinic(string $slug): Clinic

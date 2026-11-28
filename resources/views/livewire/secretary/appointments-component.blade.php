@@ -175,6 +175,46 @@
                     <label for="appt-daily-limit" class="{{ $label }}">Daily appointment limit</label>
                     <input id="appt-daily-limit" type="number" min="1" wire:model.live.debounce.400ms="dailyAppointmentLimit" class="{{ $input }}">
                 </div>
+
+                @if($bookingClinic)
+                    <div class="space-y-3 border-t border-slate-200 pt-4" data-tour="online-booking-settings">
+                        <h3 class="text-sm font-semibold"><i class="fas fa-globe mr-2 text-slate-400" aria-hidden="true"></i>Online booking</h3>
+                        <p class="text-sm text-slate-600">Patients ask for a day on your booking page; requests wait under <strong>Online requests</strong> until the desk confirms a time. Nobody is added to your patient list until then.</p>
+                        <div class="flex flex-wrap items-center gap-2 text-sm">
+                            <span class="{{ $label }} !mb-0">Booking page</span>
+                            <a href="{{ $bookingClinic->bookingUrl() }}" target="_blank" rel="noopener" class="break-all text-teal-700 underline">{{ $bookingClinic->bookingUrl() }}</a>
+                        </div>
+                        @unless($bookingClinic->domain)
+                            <p class="text-xs text-slate-500">Want it on your own web address (e.g. book.yourclinic.com)? Ask Nexus support to set it up.</p>
+                        @endunless
+                        <div class="ui-table-wrap">
+                            <table class="ui-table">
+                                <thead><tr><th>Branch</th><th>Online booking</th><th>Website form key</th></tr></thead>
+                                <tbody>
+                                    @foreach($bookingBranches as $b)
+                                        <tr wire:key="booking-branch-{{ $b->id }}">
+                                            <td class="font-semibold">{{ $b->name }}</td>
+                                            <td>
+                                                <button type="button" wire:click="toggleOnlineBooking({{ $b->id }})" role="switch" aria-checked="{{ $b->online_booking_enabled ? 'true' : 'false' }}" aria-label="Online booking for {{ $b->name }}"
+                                                        @class(['ui-button ui-button-sm', 'ui-button-primary' => $b->online_booking_enabled, 'ui-button-secondary' => ! $b->online_booking_enabled])>
+                                                    {{ $b->online_booking_enabled ? 'On' : 'Off' }}
+                                                </button>
+                                            </td>
+                                            <td>
+                                                <details class="text-xs">
+                                                    <summary class="cursor-pointer text-slate-600">For your own website's form</summary>
+                                                    <p class="mt-1 text-slate-600">Send <code>POST {{ url('/api/v1/appointments') }}</code> with <code>booking_key</code>, <code>name</code>, <code>phone</code> and optionally <code>email</code>, <code>gender</code>, <code>service</code>, <code>preferred_date</code>, <code>preferred_time</code> (morning, afternoon, any), <code>notes</code>.</p>
+                                                    <p class="mt-1"><code class="break-all select-all">{{ $b->public_booking_key }}</code></p>
+                                                    <button type="button" wire:click="newBookingKey({{ $b->id }})" wire:confirm="Make a new key? The old one stops working at once." class="mt-1 text-red-700 underline">Make a new key</button>
+                                                </details>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                @endif
             </div>
 
         {{-- ============================= SCHEDULE ============================= --}}
