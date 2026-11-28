@@ -19,7 +19,7 @@ class PlanLimitsTest extends TestCase
     {
         return [
             'clinic-starter' => ['clinic-starter', 2, 20],
-            'clinic-standard' => ['clinic-standard', 4, 150],
+            'clinic-standard' => ['clinic-standard', 3, 150],
             'clinic-plus' => ['clinic-plus', 10, 300],
             'clinic-pro' => ['clinic-pro', null, 2048],
         ];
