@@ -78,6 +78,11 @@ class DefaultSmsTemplates
             'message'      => 'Hello [NAME], we have received your booking request at [CLINIC] ([BRANCH]) for [DATE]. We will contact you shortly to confirm the time.',
             'placeholders' => ['[NAME]', '[DATE]', '[CLINIC]'],
         ],
+        'online_booking_declined' => [
+            'label'        => 'Online Booking Declined',
+            'message'      => 'Hello [NAME], sorry, [CLINIC] cannot book you for [DATE]: [REASON]. Please call us on [BRANCH_PHONE] to find another time.',
+            'placeholders' => ['[NAME]', '[DATE]', '[REASON]', '[CLINIC]'],
+        ],
         'spectacles_ready' => [
             'label'        => 'Spectacles Ready for Pickup',
             'message'      => 'Hello [NAME], your spectacles (Order [ORDER_ID]) are ready for collection at [CLINIC]. Please bring this message when you come in.',

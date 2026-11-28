@@ -89,6 +89,12 @@ require __DIR__.'/auth.php';
 Route::get('/pricing', [\App\Http\Controllers\PricingController::class, 'show'])->name('pricing');
 Route::post('/pricing/request', [\App\Http\Controllers\PricingController::class, 'request'])->middleware('throttle:5,60')->name('pricing.request');
 
+// A clinic's public booking page (also served at the root of its own domain). No session or CSRF:
+// nobody signs in, and it must work on any domain; BookingPageController keeps bots out.
+Route::get('/book/{clinic}', [\App\Http\Controllers\BookingPageController::class, 'show'])->name('booking.show');
+Route::post('/book/{clinic}', [\App\Http\Controllers\BookingPageController::class, 'store'])
+    ->withoutMiddleware([\App\Http\Middleware\PreventRequestForgery::class])->middleware('throttle:30,1')->name('booking.store');
+
 // Ordering page for partner clinics not on Nexus: private link + PIN, no account (OpticalOrderPageService).
 Route::prefix('order/{token}')->where(['token' => '[A-Za-z0-9]{40}', 'id' => '[0-9]+'])->middleware('throttle:order-page')->group(function () {
     Route::get('/', [\App\Http\Controllers\OpticalOrderPageController::class, 'show'])->name('order-page.show');

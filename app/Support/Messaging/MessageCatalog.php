@@ -27,7 +27,8 @@ final class MessageCatalog
         'appointment_rescheduled'     => ['appointments', 'fas fa-calendar-alt', 'info', 'When staff move an upcoming appointment.', 'automatic', false],
         'appointment_cancelled'       => ['appointments', 'fas fa-calendar-times', 'danger', 'When staff cancel an upcoming appointment.', 'automatic', false],
         'appointment_missed_auto'     => ['appointments', 'fas fa-user-times', 'warning', 'The day after a missed appointment, unless the patient has rebooked or come in.', 'automatic', true],
-        'online_booking_received'     => ['appointments', 'fas fa-globe', 'secondary', 'When someone books on your website.', 'automatic', false],
+        'online_booking_received'     => ['appointments', 'fas fa-globe', 'secondary', 'When someone asks for an appointment on your booking page or website.', 'automatic', false],
+        'online_booking_declined'     => ['appointments', 'fas fa-calendar-times', 'danger', 'When the desk declines an online booking request and ticks "Tell them by SMS".', 'automatic', false],
 
         'spectacles_ready'            => ['orders', 'fas fa-glasses', 'success', 'When an order is marked Ready.', 'automatic', false],
         'spectacles_reminder'         => ['orders', 'fas fa-redo', 'info', 'Pickup reminders for glasses not yet collected (and the "Send reminder" button).', 'automatic', false],
