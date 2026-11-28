@@ -77,6 +77,36 @@ class RefractionLockTest extends TestCase
         $this->assertSame(0, RefractionCorrection::count());
     }
 
+    public function test_a_waiting_spectacle_order_takes_the_edit_and_the_lab_locks_the_refraction(): void
+    {
+        $this->ownerOn('clinic-starter');
+        $doctor = $this->signIn($this->staff('Doctor'));
+        [$clearance, $consultation] = $this->visitBy($doctor);
+        $refraction = $this->refraction($consultation, $doctor);
+        $order = \App\Models\LensOrder::create(['order_id' => 'ORD-RX1', 'refraction_id' => $refraction->id, 'status' => 'Pending', 'frame_price' => 0, 'lens_price' => 0, 'pickUpDate' => today()->addWeek()->toDateString(),
+            'user_id' => $doctor->id, 'prescription_snapshot' => ['od' => ['sph' => -1.0, 'hgt' => 22], 'os' => ['sph' => -0.5], 'pd' => 62]]);
+
+        // Not at the lab yet: the refraction is still edited, and the order takes the new power.
+        Livewire::test(PatientRecordsComponent::class, ['clearance' => $clearance])->call('switchTab', 'refraction')
+            ->assertSet('refractionMode', 'edit')->assertDontSee('View only.')
+            ->set('state.subjective_od_sphere', -1.75)->call('saveRefraction')->assertHasNoErrors();
+        $order->refresh();
+        $this->assertSame(-1.75, (float) data_get($order->prescription_snapshot, 'od.sph'));
+        $this->assertSame(22, data_get($order->prescription_snapshot, 'od.hgt'), 'fitting measurements stay');
+        $this->assertStringContainsString('Check the lens', $order->events()->latest('id')->value('note'));
+
+        // A cancelled order does not lock it either.
+        $order->update(['status' => 'Cancelled']);
+        Livewire::test(PatientRecordsComponent::class, ['clearance' => $clearance])->assertSet('refractionMode', 'edit');
+
+        // Sent to the lab: view only, and a save is refused.
+        $order->update(['status' => 'Sent to Lab', 'sent_to_lab_at' => now()]);
+        Livewire::test(PatientRecordsComponent::class, ['clearance' => $clearance])->call('switchTab', 'refraction')
+            ->assertSet('refractionMode', 'locked')->assertSee('sent to the lab')
+            ->set('state.subjective_od_sphere', -2.50)->call('saveRefraction');
+        $this->assertSame('-1.75', Refractions::sole()->subjective_od_sphere);
+    }
+
     public function test_after_a_day_the_author_corrects_with_a_reason_and_the_old_values_are_kept(): void
     {
         // Pro has the audit trail; the correction history itself is kept on every plan.

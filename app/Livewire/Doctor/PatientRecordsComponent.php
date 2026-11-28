@@ -420,11 +420,7 @@ public $isEditingAppointment = false;
         return (bool) $this->consultation?->created_at?->lt(now()->subHours(self::EDIT_HOURS));
     }
 
-    /** The open visit's prescription can't change after 24 hours, for anyone (items already sold were locked anyway). */
-    public function getPrescriptionLockedProperty(): bool
-    {
-        return $this->isEditMode && $this->consultation && $this->visitPastEditWindow();
-    }
+
 
     public function getConsultationEditLockReasonProperty(): ?string
     {
@@ -458,7 +454,8 @@ public $isEditingAppointment = false;
         if (!$this->consultationID) return null;
         $refraction = $this->savedRefraction();
         if (!$refraction) return 'new';
-        if (LensOrder::withTrashed()->where('refraction_id', $refraction->id)->exists()) return 'locked';
+        // Editable until glasses made from it go to the lab; an order still waiting takes the new values.
+        if (LensOrder::lockingRefraction($refraction->id)) return 'locked';
 
         return $refraction->editableFreelyBy(Auth::id()) ? 'edit' : 'correction';
     }
@@ -1012,7 +1009,7 @@ public function deleteAppointment($appointmentId)
         }
 
         $this->outsideDrugs[] = [
-            'id' => null, 'product_id' => $product?->id, 'name' => $name,
+            'id' => null, 'product_id' => $product?->id, 'name' => $name, 'prescribed_by' => Auth::id(),
             'eye' => $this->defaultEye($form = $product?->dosage_form ?? DosageForm::guess($name)), 'frequency' => null, 'duration_value' => null, 'duration_unit' => 'days',
             'instructions' => null, 'taper' => false, 'dosage_form' => $form?->value, 'dose' => $form?->defaultDose(), 'meal_timing' => null,
         ];
@@ -1023,6 +1020,10 @@ public function deleteAppointment($appointmentId)
 
     public function removeOutsideDrug(int $index): void
     {
+        if (! self::addedByMe($this->outsideDrugs[$index]['prescribed_by'] ?? null)) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'Only the doctor who prescribed this drug can remove it.']);
+            return;
+        }
         unset($this->outsideDrugs[$index]);
         $this->outsideDrugs = array_values($this->outsideDrugs);
     }
@@ -1032,7 +1033,7 @@ public function deleteAppointment($appointmentId)
         $this->outsideDrugs = $this->consultationID
             ? \App\Models\OutsidePrescription::withoutGlobalScope('branch')->where('consultation_id', $this->consultationID)
                 ->where('patient_id', $this->patient->id)->orderBy('id')->get()
-                ->map(fn ($rx) => $rx->only(['id', 'product_id', 'name', 'eye', 'frequency', 'duration_value', 'duration_unit', 'instructions', 'taper', 'dosage_form', 'dose', 'meal_timing']))
+                ->map(fn ($rx) => $rx->only(['id', 'product_id', 'name', 'eye', 'frequency', 'duration_value', 'duration_unit', 'instructions', 'taper', 'dosage_form', 'dose', 'meal_timing', 'prescribed_by']))
                 ->all()
             : [];
     }
@@ -1055,7 +1056,7 @@ public function deleteAppointment($appointmentId)
             ] + $this->formFields($drug);
             $row = !empty($drug['id']) ? $existing->get($drug['id']) : null;
             if ($row) {
-                $row->update($values);
+                if (self::addedByMe($row->prescribed_by)) $row->update($values);   // another doctor's line stays as they wrote it
             } else {
                 $row = \App\Models\OutsidePrescription::create($values + [
                     'patient_id' => $consultation->patient_id, 'consultation_id' => $consultation->id,
@@ -1067,7 +1068,7 @@ public function deleteAppointment($appointmentId)
         }
 
         \App\Models\OutsidePrescription::withoutGlobalScope('branch')->where('consultation_id', $consultation->id)
-            ->whereNotIn('id', $kept)->delete();
+            ->whereNotIn('id', $kept)->where(fn ($q) => $q->where('prescribed_by', Auth::id())->orWhereNull('prescribed_by'))->delete();
     }
 
     public function selectProduct($productId)
@@ -1134,6 +1135,7 @@ public function deleteAppointment($appointmentId)
                 'qty_manual' => false,
                 'is_dispensed' => false,
                 'purchased' => false,
+                'added_by' => Auth::id(),
             ];
         }
 
@@ -1851,7 +1853,8 @@ public function deleteAppointment($appointmentId)
     {
         if (isset($this->productsList[$index])) {
             if ($this->isLockedPrescriptionItem($this->productsList[$index])) {
-                $this->dispatch('notify', ...['type' => 'error', 'message' => 'Cannot remove sold or dispensed items']);
+                $this->dispatch('notify', ...['type' => 'error', 'message' => self::addedByMe($this->productsList[$index]['added_by'] ?? null)
+                    ? 'Cannot remove sold or dispensed items' : 'Only the doctor who prescribed this item can remove it.']);
                 return;
             }
             
@@ -1899,25 +1902,18 @@ public function deleteAppointment($appointmentId)
 
     public function clearPrescription()
     {
-        if ($this->prescriptionLocked) {
-            $this->dispatch('notify', ...['type' => 'error', 'message' => 'This visit was recorded more than 24 hours ago: its prescription can no longer be changed.']);
-            return;
-        }
+        // Lines that are sold, dispensed or another doctor's stay.
         $this->productsList = array_values(
             array_filter($this->productsList, fn($item) => $this->isLockedPrescriptionItem($item))
         );
-        $this->outsideDrugs = [];
+        $this->outsideDrugs = array_values(array_filter($this->outsideDrugs, fn ($drug) => ! self::addedByMe($drug['prescribed_by'] ?? null)));
 
         $this->resetProductForm();
-        $this->dispatch('notify', ...['type' => 'success', 'message' => 'Prescription cleared (dispensed items kept)']);
+        $this->dispatch('notify', ...['type' => 'success', 'message' => 'Prescription cleared (dispensed items and other doctors\' lines kept)']);
     }
 
     public function savePrescription()
     {
-        if ($this->prescriptionLocked) {
-            $this->dispatch('notify', ...['type' => 'error', 'message' => 'This visit was recorded more than 24 hours ago: its prescription can no longer be changed. Add a clinical addendum instead.']);
-            return;
-        }
         $this->normalizeProductQuantities();
         if (!$this->consultationID) {
             $this->dispatch('notify', ...['type' => 'error', 'message' => 'Please create or select a consultation first before saving prescription']);
@@ -1956,7 +1952,7 @@ public function deleteAppointment($appointmentId)
                     $cartItem = Cart::where('consultation_id', $consultation->id)
                         ->where('patient_id', $this->patient->id)
                         ->find($productItem['cart_id']);
-                    if ($cartItem && !$cartItem->is_dispensed && !$cartItem->purchased) {
+                    if ($cartItem && !$cartItem->is_dispensed && !$cartItem->purchased && self::addedByMe($cartItem->dispensed_by)) {
                         $cartItem->update([
                             'quantity' => $productItem['quantity'],
                             'price' => $productItem['price'],
@@ -1972,7 +1968,7 @@ public function deleteAppointment($appointmentId)
                             'meal_timing' => $isDrug ? $this->formFields($productItem)['meal_timing'] : null,
                         ]);
                         $updatedCartIds[] = $cartItem->id;
-                    } elseif ($cartItem && ($cartItem->is_dispensed || $cartItem->purchased)) {
+                    } elseif ($cartItem && ($cartItem->is_dispensed || $cartItem->purchased || ! self::addedByMe($cartItem->dispensed_by))) {
                         $updatedCartIds[] = $cartItem->id;
                     }
                 } else {
@@ -2007,6 +2003,7 @@ public function deleteAppointment($appointmentId)
             Cart::whereIn('id', $cartItemsToDelete)
                 ->where('is_dispensed', false)
                 ->where('purchased', false)
+                ->where(fn ($q) => $q->where('dispensed_by', Auth::id())->orWhereNull('dispensed_by')) // only your own lines
                 ->delete();
 
             $consultation->update([
@@ -2092,6 +2089,7 @@ public function deleteAppointment($appointmentId)
                     'qty_manual' => true,
                     'is_dispensed' => $cartItem->is_dispensed,
                     'purchased' => $cartItem->purchased,
+                    'added_by' => $cartItem->dispensed_by,
                     'dispensed_at' => $cartItem->dispensed_at,
                     'status' => $cartItem->status,
                     'is_refunded' => isset($refundedCartIds[$cartItem->id]),
@@ -2113,8 +2111,9 @@ public function deleteAppointment($appointmentId)
 
     public function calculateTotal()
     {
+        // Still to pay: every line not yet sold or dispensed, another doctor's included.
         return collect($this->productsList)
-            ->reject(fn ($item) => $this->isLockedPrescriptionItem($item))
+            ->reject(fn ($item) => (bool) ($item['is_dispensed'] ?? false) || (bool) ($item['purchased'] ?? false))
             ->sum(fn ($item) => (float) ($item['total'] ?? 0));
     }
 
@@ -2231,6 +2230,7 @@ public function deleteAppointment($appointmentId)
                 'qty_manual' => true,
                 'is_dispensed' => $cartItem->is_dispensed,
                 'purchased' => $cartItem->purchased,
+                'added_by' => $cartItem->dispensed_by,
                 'dispensed_at' => $cartItem->dispensed_at,
                 'status' => $cartItem->status,
                 'is_refunded' => isset($editRefundedCartIds[$cartItem->id]),
@@ -2299,7 +2299,17 @@ public function deleteAppointment($appointmentId)
 
     private function isLockedPrescriptionItem(array $item): bool
     {
-        return (bool) ($item['is_dispensed'] ?? false) || (bool) ($item['purchased'] ?? false);
+        return (bool) ($item['is_dispensed'] ?? false) || (bool) ($item['purchased'] ?? false)
+            || ! self::addedByMe($item['added_by'] ?? null);
+    }
+
+    /**
+     * Any doctor may add to a visit's prescription, at any time; a line is changed or removed only by
+     * the doctor who added it (and not once it is sold or dispensed). A line with no author is the visit's.
+     */
+    private static function addedByMe($addedBy): bool
+    {
+        return $addedBy === null || $addedBy === '' || (int) $addedBy === (int) Auth::id();
     }
 
     private function availableQuantityForPrescriptionItem(array $item): int
@@ -2740,7 +2750,7 @@ public function deleteAppointment($appointmentId)
                 if (isset($productItem['cart_id'])) {
                     $cartItem = Cart::find($productItem['cart_id']);
                     
-                    if ($cartItem && !$cartItem->is_dispensed && !$cartItem->purchased) {
+                    if ($cartItem && !$cartItem->is_dispensed && !$cartItem->purchased && self::addedByMe($cartItem->dispensed_by)) {
                         $cartItem->update([
                             'quantity' => $productItem['quantity'],
                             'price' => $productItem['price'],
@@ -2756,7 +2766,7 @@ public function deleteAppointment($appointmentId)
                             'meal_timing' => $isDrug ? $this->formFields($productItem)['meal_timing'] : null,
                         ]);
                         $updatedCartIds[] = $cartItem->id;
-                    } elseif ($cartItem && ($cartItem->is_dispensed || $cartItem->purchased)) {
+                    } elseif ($cartItem && ($cartItem->is_dispensed || $cartItem->purchased || ! self::addedByMe($cartItem->dispensed_by))) {
                         $updatedCartIds[] = $cartItem->id;
                     }
                 } else {
@@ -2790,6 +2800,7 @@ public function deleteAppointment($appointmentId)
             Cart::whereIn('id', $cartItemsToDelete)
                 ->where('is_dispensed', false)
                 ->where('purchased', false)
+                ->where(fn ($q) => $q->where('dispensed_by', Auth::id())->orWhereNull('dispensed_by')) // only your own lines
                 ->delete();
 
             $this->consultation->update([
@@ -2930,7 +2941,7 @@ public function deleteAppointment($appointmentId)
     {
         $mode = $this->refractionMode;
         if ($mode === 'locked') {
-            $this->dispatch('notify', ...['type' => 'error', 'message' => 'This prescription is locked because a spectacle order has already been created. Use a clinical addendum for later findings.']);
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'This prescription is locked because the glasses made from it have been sent to the lab. Use a clinical addendum for later findings.']);
             return;
         }
 
@@ -3029,11 +3040,9 @@ public function deleteAppointment($appointmentId)
                 ->lockForUpdate()
                 ->first();
 
-            if ($existingRefraction && LensOrder::withTrashed()
-                ->where('refraction_id', $existingRefraction->id)
-                ->exists()) {
+            if ($existingRefraction && LensOrder::lockingRefraction($existingRefraction->id)) {
                 DB::rollBack();
-                $this->dispatch('notify', ...['type' => 'error', 'message' => 'This prescription is locked because a spectacle order has already been created. Use a clinical addendum for later findings.']);
+                $this->dispatch('notify', ...['type' => 'error', 'message' => 'This prescription is locked because the glasses made from it have been sent to the lab. Use a clinical addendum for later findings.']);
                 return;
             }
 
@@ -3131,11 +3140,15 @@ public function deleteAppointment($appointmentId)
             // even if the prescription is never saved separately (it used to live only on screen).
             $lensStored = $refractionData['dispensing_required'] && $this->storeRefractionLensLine();
 
+            // Orders made from it that have not gone to the lab yet take the new values.
+            $ordersUpdated = LensOrder::refreshPrescriptionFrom($savedRefraction->fresh());
+
             DB::commit();
 
             $this->refractionCorrectionReason = '';
             $this->dispatch('notify', ...['type' => 'success', 'message' => ($isCorrection ? 'Refraction corrected. The earlier values are kept in its history.' : 'Refraction data saved successfully')
-                . ($lensStored ? ' The lens is on the prescription for the cashier.' : '')]);
+                . ($lensStored ? ' The lens is on the prescription for the cashier.' : '')
+                . ($ordersUpdated ? ' The spectacle order made from it now has the new prescription; its history asks the desk to check the lens.' : '')]);
             $this->dispatch('refraction-form-clean');
             $this->activeTab = 'history';
         } catch (\Exception $e) {

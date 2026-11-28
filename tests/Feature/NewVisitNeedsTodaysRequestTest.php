@@ -80,28 +80,66 @@ class NewVisitNeedsTodaysRequestTest extends TestCase
         Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('switchTab', 'consultation')->assertSee('Save Consultation');
     }
 
-    public function test_after_24_hours_nobody_edits_the_visit_or_its_prescription_not_even_its_doctor(): void
+    public function test_after_24_hours_nobody_edits_the_consultation_not_even_its_doctor(): void
     {
         $this->ownerOn('clinic-pro');
         $doctor = $this->signIn($this->staff('Doctor'));
         $today = $this->request(today()->toDateString());
         $this->fillAndSave(Livewire::test(PatientRecordsComponent::class, ['clearance' => $today]))->assertHasNoErrors();
-        $visit = Consultations::sole();
 
         // Within 24 hours its own doctor may still edit.
-        Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])
-            ->assertSet('consultationFieldsLocked', false)->assertSet('prescriptionLocked', false);
+        Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->assertSet('consultationFieldsLocked', false);
 
         $this->travel(25)->hours();
-        $page = Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])
-            ->assertSet('consultationFieldsLocked', true)->assertSet('prescriptionLocked', true)
-            ->call('switchTab', 'consultation')->assertSee('nobody can edit it now, the doctor who recorded it included')->assertSee('Add Clinical Addendum')
-            ->call('switchTab', 'prescription')->assertSeeHtml('data-prescription-locked');
+        Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])
+            ->assertSet('consultationFieldsLocked', true)
+            ->call('switchTab', 'consultation')->assertSee('nobody can edit it now, the doctor who recorded it included')->assertSee('Add Clinical Addendum');
+    }
 
-        // Saving a changed prescription anyway is refused; nothing reaches the pharmacy.
-        $page->set('productsList.0', ['product_id' => 999, 'name' => 'Added late', 'quantity' => 1, 'price' => 10, 'total' => 10])->call('savePrescription');
-        $this->assertSame(0, \App\Models\Cart::where('consultation_id', $visit->id)->count());
-        $this->assertSame($doctor->id, (int) $visit->fresh()->user_id);
+    private function drug(string $name): \App\Models\Product
+    {
+        return \App\Models\Product::create(['user_id' => auth()->id(), 'name' => $name,
+            'category_id' => \App\Models\Category::firstOrCreate(['name' => 'Drugs'], ['type' => 'drug', 'user_id' => auth()->id()])->id,
+            'batch_number' => 'B-'.uniqid(), 'manufacture_date' => now()->subYear()->toDateString(), 'expiry_date' => now()->addYear()->toDateString(),
+            'quantity' => 20, 'cost_price' => 10, 'selling_price' => 30]);
+    }
+
+    public function test_any_doctor_adds_to_a_prescription_at_any_time_but_only_the_adder_removes_a_line(): void
+    {
+        $this->ownerOn('clinic-pro');
+        $first = $this->signIn($this->staff('Doctor'));
+        $today = $this->request(today()->toDateString());
+        $this->fillAndSave(Livewire::test(PatientRecordsComponent::class, ['clearance' => $today]))->assertHasNoErrors();
+        $visit = Consultations::sole();
+        $drops = $this->drug('Timolol drops');
+        Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('switchTab', 'prescription')
+            ->call('selectProduct', $drops->id)->set('productsList.0.frequency', 'Twice Daily')->set('productsList.0.duration_value', 7)
+            ->call('savePrescription')->assertHasNoErrors();
+        $this->assertSame(1, \App\Models\Cart::where('consultation_id', $visit->id)->count());
+
+        // Two days later another doctor adds a drug: allowed, even though the consultation itself is locked.
+        $this->travel(2)->days();
+        $second = $this->signIn($this->staff('Doctor'));
+        $tears = $this->drug('Artificial tears');
+        $page = Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('switchTab', 'prescription')
+            ->assertSee("Another doctor's", false)
+            ->call('selectProduct', $tears->id)->set('productsList.1.frequency', 'Four Times Daily')->set('productsList.1.duration_value', 14)
+            ->call('savePrescription')->assertHasNoErrors();
+        $this->assertSame(2, \App\Models\Cart::where('consultation_id', $visit->id)->count());
+
+        // They cannot remove the first doctor's line, by the button or by clearing and saving.
+        $page->call('removeProduct', 0)->call('clearPrescription')->call('savePrescription');
+        $this->assertTrue(\App\Models\Cart::where('consultation_id', $visit->id)->where('product_id', $drops->id)->exists());
+        $this->assertFalse(\App\Models\Cart::where('consultation_id', $visit->id)->where('product_id', $tears->id)->exists(), 'their own line is removed');
+
+        // The first doctor still removes their own line.
+        $this->signIn($first);
+        $mine = Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('switchTab', 'prescription');
+        $index = collect($mine->get('productsList'))->search(fn ($item) => (int) $item['product_id'] === $drops->id);
+        $vitamins = $this->drug('Vitamin A');
+        $mine->call('removeProduct', $index)->call('selectProduct', $vitamins->id)
+            ->set('productsList.0.frequency', 'Once Daily')->set('productsList.0.duration_value', 30)->call('savePrescription')->assertHasNoErrors();
+        $this->assertSame([$vitamins->id], \App\Models\Cart::where('consultation_id', $visit->id)->pluck('product_id')->map(fn ($id) => (int) $id)->all());
     }
 
     public function test_a_used_request_opens_its_visit_for_editing_but_does_not_start_another(): void
