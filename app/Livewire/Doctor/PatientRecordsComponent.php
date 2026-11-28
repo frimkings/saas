@@ -372,6 +372,39 @@ public $isEditingAppointment = false;
                && $this->clearance->doctor_status === false;
     }
 
+    /**
+     * Why a new consultation cannot be written here, or null when it can (or a saved visit is open).
+     * A new visit needs today's service request, paid and not used yet; otherwise the page only shows
+     * and edits earlier records. Checked again when saving, so the form can't be used around it.
+     *
+     * @return array{title: string, body: string}|null
+     */
+    public function getNewVisitBlockProperty(): ?array
+    {
+        if ($this->isEditMode) {
+            return null;
+        }
+        $clearance = $this->clearance;
+        if (! $clearance) {
+            return ['title' => 'No service request', 'body' => 'This patient has no service request to see the doctor. Ask the front desk to register one to start a new consultation.'];
+        }
+        $date = $clearance->clearance_date ? \Carbon\Carbon::parse($clearance->clearance_date) : $clearance->created_at;
+        if ($date && ! $date->isToday()) {
+            return ['title' => 'No service request today', 'body' => 'This page was opened from the visit of '.$date->format('j M Y').'. A new consultation needs a service request for today: ask the front desk to register one. Earlier visits can still be opened from History.'];
+        }
+        if ($clearance->payment_status !== 'Paid') {
+            return ['title' => 'Waiting for payment', 'body' => 'Today\'s service request has not been paid yet. The consultation opens as soon as the front desk takes the payment.'];
+        }
+        if ($clearance->doctor_status || Consultations::where('clearance_id', $clearance->id)->exists()) {
+            return ['title' => 'Today\'s visit is already recorded', 'body' => 'This service request already has its consultation. Open it from History to edit it, or ask the front desk for a new request.'];
+        }
+
+        return null;
+    }
+
+    /** Hours after which nobody, the doctor who recorded it included, edits a visit; later changes are addenda. */
+    public const EDIT_HOURS = 24;
+
     public function getConsultationFieldsLockedProperty(): bool
     {
         if (!$this->isEditMode || !$this->consultation) {
@@ -379,7 +412,18 @@ public $isEditingAppointment = false;
         }
 
         return (int) $this->consultation->user_id !== (int) Auth::id()
-            || $this->consultation->created_at->lt(now()->subHours(24));
+            || $this->visitPastEditWindow();
+    }
+
+    private function visitPastEditWindow(): bool
+    {
+        return (bool) $this->consultation?->created_at?->lt(now()->subHours(self::EDIT_HOURS));
+    }
+
+    /** The open visit's prescription can't change after 24 hours, for anyone (items already sold were locked anyway). */
+    public function getPrescriptionLockedProperty(): bool
+    {
+        return $this->isEditMode && $this->consultation && $this->visitPastEditWindow();
     }
 
     public function getConsultationEditLockReasonProperty(): ?string
@@ -388,11 +432,12 @@ public $isEditingAppointment = false;
             return null;
         }
 
-        if ((int) $this->consultation->user_id !== (int) Auth::id()) {
-            return 'Only the doctor who created this consultation can edit the clinical fields.';
+        // Age first: past 24 hours it is locked for everyone, the doctor who recorded it included.
+        if ($this->visitPastEditWindow()) {
+            return 'This visit was recorded more than 24 hours ago, so nobody can edit it now, the doctor who recorded it included.';
         }
 
-        return 'Clinical fields are locked 24 hours after the consultation was created.';
+        return 'Only the doctor who created this consultation can edit the clinical fields, and only within 24 hours.';
     }
 
     /** The refraction saved on the open consultation, if any. */
@@ -1854,6 +1899,10 @@ public function deleteAppointment($appointmentId)
 
     public function clearPrescription()
     {
+        if ($this->prescriptionLocked) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'This visit was recorded more than 24 hours ago: its prescription can no longer be changed.']);
+            return;
+        }
         $this->productsList = array_values(
             array_filter($this->productsList, fn($item) => $this->isLockedPrescriptionItem($item))
         );
@@ -1865,6 +1914,10 @@ public function deleteAppointment($appointmentId)
 
     public function savePrescription()
     {
+        if ($this->prescriptionLocked) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'This visit was recorded more than 24 hours ago: its prescription can no longer be changed. Add a clinical addendum instead.']);
+            return;
+        }
         $this->normalizeProductQuantities();
         if (!$this->consultationID) {
             $this->dispatch('notify', ...['type' => 'error', 'message' => 'Please create or select a consultation first before saving prescription']);
@@ -2505,6 +2558,10 @@ public function deleteAppointment($appointmentId)
     
     public function createConsultation()
     {
+        if ($block = $this->newVisitBlock) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => $block['title'].'. '.$block['body']]);
+            return;
+        }
         $this->normalizeProductQuantities();
         $validatedData = $this->validateConsultation();
 
@@ -2955,6 +3012,12 @@ public function deleteAppointment($appointmentId)
             $incoming=collect($this->documentFiles)->sum(fn($file)=>(int)$file->getSize());
             try { app(\App\Services\SubscriptionQuotaService::class)->assertStorageAvailable(app(\App\Support\Tenancy\TenantContext::class)->requireClinic(),$incoming); }
             catch (\Illuminate\Validation\ValidationException $e) { $this->addError('documentFiles',$e->errors()['subscription'][0]); return; }
+        }
+
+        // A refraction belongs to a saved consultation; without one (no service request today) there is nothing to attach it to.
+        if (! $this->consultationID) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => ($this->newVisitBlock['title'] ?? 'No consultation yet').'. Save the consultation first, or open an earlier visit from History.']);
+            return;
         }
 
         DB::beginTransaction();

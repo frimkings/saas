@@ -30,7 +30,7 @@ final class TourCatalog
         'clinic.registry' => 2,
         'clinic.clearance' => 2,
         'clinic.pos' => 4,
-        'clinic.queue' => 5,
+        'clinic.queue' => 6,
         'clinic.sales' => 4,
         'clinic.day-close' => 2,
         'clinic.cash-book' => 3,
@@ -362,6 +362,7 @@ final class TourCatalog
             ['target' => 'queue-list', 'title' => 'See a patient', 'body' => 'Open a patient to record the consultation, refraction and prescription. Medicines you prescribe wait for the patient at the pharmacy counter. A drug you do not stock, or that is out of stock, can be prescribed to buy at a pharmacy: it prints on the prescription slip and is not billed here.'],
             ['title' => 'Drops or tablets', 'body' => 'Each drug line follows the form set on the product. Drops and ointments ask which eye; tablets and capsules ask the dose and when to take them with meals, and the strips to dispense are worked out from the dose, frequency and days. A drug with no form shows Form?: choose it once and the product keeps it.'],
             ['title' => 'Notes and tapering', 'body' => 'Each drug on a prescription has a note line for the patient, with quick notes such as "Shake well". Tick Taper for a drug that must be reduced step by step and write the steps in the note: it shows as TAPER at the pharmacy counter, on the prescription slip and in the patient’s history.'],
+            ['title' => 'A new visit needs today\'s request', 'body' => 'A new consultation can only be written for a patient with a service request for today that has been paid. Opened from an earlier visit, or before payment, the page shows the record but not the new consultation form: ask the front desk to register or take payment for today\'s request. Earlier visits still open from History.'],
             ['title' => 'Refer a patient', 'body' => 'Press Refer at the top of a patient\'s consultation to write a referral letter from that visit. The complaint, history, VA, refraction, IOP, eye findings, diagnoses and medicines are filled in for you; you choose where to and how urgent, write the reason, check the rest and save.'],
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];

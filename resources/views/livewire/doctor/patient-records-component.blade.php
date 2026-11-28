@@ -425,6 +425,21 @@
                         $managementHasErrors = $errors->has('diagnoses') || $errors->has('selectedDiagnoses');
                         $consultationErrorCount = $errors->count();
                     @endphp
+                    @if($newVisitBlock = $this->newVisitBlock)
+                        {{-- No service request for a new visit today: the form is not offered; earlier visits open from History. --}}
+                        <div class="consultation-lock-panel mb-4" role="status" data-new-visit-block>
+                            <div class="flex items-start">
+                                <div class="consultation-lock-icon"><i class="fas fa-lock"></i></div>
+                                <div>
+                                    <div class="font-semibold">{{ $newVisitBlock['title'] }}</div>
+                                    <div>{{ $newVisitBlock['body'] }}</div>
+                                    @if($consultationCount > 0)
+                                        <button type="button" wire:click="switchTab('history')" class="ui-button ui-button-secondary ui-button-sm mt-2"><i class="fas fa-history mr-1"></i>Open an earlier visit</button>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+                    @else
                     <form wire:submit="{{ $isEditMode ? 'updateConsultation' : 'createConsultation' }}" x-data="{dirty:false,saving:false,destroy(){window.consultationDirty=false}}" @consultation-form-clean.window="dirty=false; saving=false; window.consultationDirty=false" @input.capture="dirty=true" @change.capture="dirty=true" @submit="saving=true" x-init="$watch('dirty',v=>window.consultationDirty=v); window.consultationDirty=false">
                         <nav class="consultation-step-nav" aria-label="Consultation sections">
                             <a href="#consultation-section-history" class="{{ $historyHasErrors ? 'has-error' : '' }}"><span>1</span> History @if($historyHasErrors)<i class="fas fa-exclamation-circle"></i>@endif</a>
@@ -938,6 +953,7 @@
                             </button>
                         </div>
                     </form>
+                    @endif
                 </div>
             @endif
 
@@ -961,7 +977,7 @@
                     </small>
                 @endif
             </div>
-            @if(count($productsList) > 0 && $consultationID)
+            @if(count($productsList) > 0 && $consultationID && ! $this->prescriptionLocked)
                 <button wire:click="clearPrescription" wire:confirm="Clear all prescription items?"
                     class="ui-button ui-button-sm ui-button-danger">
                     <i class="fas fa-trash"></i> Clear All
@@ -969,6 +985,19 @@
             @endif
         </div>
 
+        @if($prescriptionLocked = $this->prescriptionLocked)
+            <div class="consultation-lock-panel mb-3" role="status" data-prescription-locked>
+                <div class="flex items-start">
+                    <div class="consultation-lock-icon"><i class="fas fa-lock"></i></div>
+                    <div>
+                        <div class="font-semibold">Prescription locked</div>
+                        <div>This visit was recorded more than 24 hours ago, so its prescription can no longer be changed by anyone. Add a clinical addendum on the Consultation tab, or prescribe at the patient's next visit.</div>
+                    </div>
+                </div>
+            </div>
+        @endif
+        {{-- Disabled as a whole after 24 hours (links such as Print slip still work). --}}
+        <fieldset class="contents" @disabled($prescriptionLocked)>
         {{-- 2-COLUMN LAYOUT: Compact Search Left, List Right --}}
         <div class="flex flex-wrap -mx-2">
             {{-- LEFT COLUMN: Compact Search Bar (25%) --}}
@@ -1454,6 +1483,7 @@
             </div>
         </div>
         @include('livewire.doctor.partials.previous-medications')
+        </fieldset>
     </div>
 @endif
 
