@@ -78,7 +78,12 @@ class OfflinePasswordResetController extends Controller
         session()->regenerate();
         session(['offline_reset_email' => $req->email, 'offline_reset_link' => $req->id]);
 
-        return redirect()->route('password.offline.form');
+        // Show the form here, not via a redirect: the session cookie is SameSite=Strict, so on a
+        // redirect chain that started in the mail app the browser drops it and the visitor is bounced
+        // back to "Forgot password". The form's own POST is same-site, so the cookie goes with it.
+        return response()->view('auth.offline-reset-password', ['email' => $req->email, 'viaLink' => $this->viaLink($req)])
+            ->header('Cache-Control', 'no-store')
+            ->header('Referrer-Policy', 'no-referrer');
     }
 
     /** Did this visitor arrive through the request's emailed link, and does it still work? */

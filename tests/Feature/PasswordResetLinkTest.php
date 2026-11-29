@@ -88,7 +88,9 @@ class PasswordResetLinkTest extends TestCase
         $this->assertNotNull($request->link_hash);
         $this->assertStringNotContainsString($request->link_hash, $url, 'only the hash is stored');
 
-        $this->get($url)->assertRedirect(route('password.offline.form'));
+        // The form shows on the link itself: a redirect would lose the SameSite=Strict session cookie
+        // when the link is opened from a mail app, bouncing the visitor back to "Forgot password".
+        $this->get($url)->assertOk()->assertSee('You opened the link from your email')->assertDontSee('Reset code from your manager');
         $this->get(route('password.offline.form'))->assertOk()->assertSee('You opened the link from your email')->assertDontSee('Reset code from your manager');
 
         $this->post(route('password.offline.update'), ['password' => 'NewPass123', 'password_confirmation' => 'NewPass123'])
