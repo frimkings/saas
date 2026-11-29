@@ -32,6 +32,31 @@ class Clinic extends Model
         });
     }
 
+    /**
+     * The clinic's own web address for its booking page (e.g. book.theirclinic.com): kept as a
+     * bare lower-case host, whatever was pasted ("https://Book.Clinic.com/" → "book.clinic.com").
+     */
+    public function setDomainAttribute($value): void
+    {
+        $this->attributes['domain'] = static::normalizeDomain($value);
+    }
+
+    public static function normalizeDomain($value): ?string
+    {
+        $value = strtolower(trim((string) $value));
+        $value = preg_replace('#^[a-z]+://#', '', $value);
+        $value = trim(explode('/', $value)[0]);
+        $value = explode(':', $value)[0];
+
+        return $value === '' ? null : $value;
+    }
+
+    /** The public booking page: on the clinic's own domain when one is set, else on ours. */
+    public function bookingUrl(): string
+    {
+        return $this->domain ? 'https://'.$this->domain : route('booking.show', $this->slug);
+    }
+
     public function branches()
     {
         return $this->hasMany(Branch::class);

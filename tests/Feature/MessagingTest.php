@@ -387,7 +387,7 @@ class MessagingTest extends TestCase
         $role = \Spatie\Permission\Models\Role::findOrCreate('Secretary', 'web');
         \Illuminate\Support\Facades\DB::table('branch_user_role')->insert(['branch_id' => $tenant['branch']->id,
             'user_id' => $tenant['user']->id, 'role_id' => $role->id, 'created_at' => now(), 'updated_at' => now()]);
-        $tenant['branch']->update(['public_booking_key' => 'web-key']);
+        $tenant['branch']->update(['public_booking_key' => 'web-key', 'online_booking_enabled' => true]);
         app(TenantContext::class)->clear();
 
         $this->postJson('/api/v1/appointments', ['booking_key' => 'web-key', 'name' => 'Kofi', 'phone' => '0551234567'])->assertCreated();

@@ -29,7 +29,7 @@ class SubscriptionLockTest extends TestCase
         config(['tenancy.enabled' => true, 'subscriptions.grace_days' => 1, 'subscriptions.payment_due_days' => 1, 'subscriptions.expiry_warning_days' => 7]);
 
         $this->clinic = Clinic::create(['name' => 'Clear Sight', 'slug' => 'clear-sight', 'deployment_mode' => 'hosted', 'status' => 'active']);
-        $branch = $this->clinic->branches()->create(['code' => 'MAIN', 'name' => 'Main', 'is_default' => true, 'is_active' => true, 'public_booking_key' => 'web-key']);
+        $branch = $this->clinic->branches()->create(['code' => 'MAIN', 'name' => 'Main', 'is_default' => true, 'is_active' => true, 'public_booking_key' => 'web-key', 'online_booking_enabled' => true]);
         $plan = SubscriptionPlan::create(['name' => 'Standard', 'code' => 'standard', 'included_branches' => 1, 'included_users' => 10,
             'features' => ['*'], 'base_price' => 100, 'billing_interval' => 'monthly']);
         $this->subscription = ClinicSubscription::create(['clinic_id' => $this->clinic->id, 'subscription_plan_id' => $plan->id,

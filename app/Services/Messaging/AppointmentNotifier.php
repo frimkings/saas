@@ -98,13 +98,13 @@ class AppointmentNotifier
             if ($msg) app(SmsService::class)->send($booking->phone, $msg, null, 'online_booking_received');
 
             NotificationService::sendToRoles(
-                ['Secretary', 'Super Admin'],
+                ['Secretary', 'Manager', 'Super Admin'],
                 'online_booking',
                 'New online booking request',
                 "{$booking->name} ({$booking->phone}) requested {$booking->service}.",
                 'fas fa-globe',
                 'text-info',
-                route('secretary.appointments', absolute: false)
+                route('secretary.appointments', ['tab' => 'online'], absolute: false)
             );
         } catch (\Throwable $e) {
             Log::warning('Online booking acknowledgement could not be sent.', ['online_booking_id' => $booking->id, 'error' => $e->getMessage()]);

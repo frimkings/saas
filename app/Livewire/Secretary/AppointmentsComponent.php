@@ -99,6 +99,21 @@ public $recallCategories = [
     public $previewReminderChannel = 'whatsapp';
     public $previewAppointmentId = null;
 
+    // --- Online requests (OnlineBookingService) ---
+    /** The request being confirmed, and the choices for it. */
+    public ?int $handlingBookingId = null;
+    public $bookingPatientId = '';
+    public $bookingDate = '';
+    public $bookingTime = '09:00';
+    public $bookingDoctorId = '';
+    public $bookingGender = '';
+    public $bookingDob = '';
+    public $bookingChannel = 'sms';
+    /** The request being declined. */
+    public ?int $decliningBookingId = null;
+    public $declineReason = '';
+    public bool $declineTell = true;
+
     protected function rules(): array
     {
         $context = app(\App\Support\Tenancy\TenantContext::class);
@@ -140,6 +155,9 @@ public $recallCategories = [
         $this->calendarStartDate = Carbon::now()->startOfMonth()->format('Y-m-d');
         $this->selectedScheduleDate = Carbon::today()->format('Y-m-d');
         $this->markPastAppointmentsAsMissed();
+        if (request()->query('tab') === 'online') {
+            $this->activeFilter = 'online';
+        }
     }
 
     public function updatedActiveFilter()
@@ -674,31 +692,145 @@ public $recallCategories = [
         ];
     }
 
-    public function convertOnlineBooking($id)
+    /** Open the confirm panel for a request, prefilled with what the patient asked for. */
+    public function openOnlineBooking(int $id): void
     {
-        $booking = OnlineBooking::findOrFail($id);
-        $controller = new \App\Http\Controllers\Api\PublicBookingController();
-        $request = new \Illuminate\Http\Request();
-        $response = $controller->convert($request, $booking);
-        $responseData = json_decode($response->getContent(), true);
-
-        $pxnumber = $responseData['data']['pxnumber'] ?? '';
-
-        $this->dispatch('notify', ...[
-            'type' => 'success',
-            'message' => "Online booking #{$id} converted to Patient ({$pxnumber}) & Scheduled on Calendar!",
-        ]);
+        $booking = OnlineBooking::where('status', 'pending')->findOrFail($id);
+        $match = app(\App\Services\OnlineBookingService::class)->matchingPatients($booking)->first();
+        $day = $booking->preferred_date && $booking->preferred_date->gte(today()) ? $booking->preferred_date : today()->addDay();
+        $this->resetErrorBag();
+        $this->decliningBookingId = null;
+        $this->handlingBookingId = $booking->id;
+        $this->bookingPatientId = $match ? (string) $match->id : '';
+        $this->bookingDate = $day->format('Y-m-d');
+        $this->bookingTime = $booking->preferred_time === 'afternoon' ? '14:00' : '09:00';
+        $this->bookingDoctorId = '';
+        $this->bookingGender = $booking->gender ?? '';
+        $this->bookingDob = $booking->dob?->format('Y-m-d') ?? '';
+        $this->bookingChannel = 'sms';
     }
 
-    public function cancelOnlineBooking($id)
+    public function closeOnlineBooking(): void
     {
-        $booking = OnlineBooking::findOrFail($id);
-        $booking->update(['status' => 'cancelled']);
+        $this->handlingBookingId = null;
+        $this->decliningBookingId = null;
+        $this->resetErrorBag();
+    }
 
-        $this->dispatch('notify', ...[
-            'type' => 'info',
-            'message' => 'Online booking request cancelled.',
+    /** Book the request: the matched patient (or a new one) gets a confirmed appointment and a message. */
+    public function confirmOnlineBooking(): void
+    {
+        if (! \App\Services\LicenseService::has(\App\Support\Feature::APPOINTMENTS)) {
+            $this->addError('bookingDate', 'Booking new appointments is not in your plan.');
+            return;
+        }
+        $booking = OnlineBooking::where('status', 'pending')->find($this->handlingBookingId);
+        if (! $booking) {
+            $this->closeOnlineBooking();
+            $this->dispatch('notify', ...['type' => 'info', 'message' => 'Someone else has already handled that request.']);
+            return;
+        }
+        $context = app(\App\Support\Tenancy\TenantContext::class);
+        $this->validate([
+            'bookingPatientId' => ['nullable', Rule::exists('patients', 'id')->where(fn ($q) => $q->where('clinic_id', Patient::clinicIdForWrite())->whereNull('deleted_at'))],
+            'bookingDate' => 'required|date|after_or_equal:today',
+            'bookingTime' => 'required|date_format:H:i',
+            'bookingDoctorId' => ['nullable', Rule::exists('branch_user', 'user_id')->where(fn ($q) => $q->where('branch_id', $context->branchId())->where('status', 'active'))],
+            'bookingGender' => [$this->bookingPatientId ? 'nullable' : 'required', Rule::in(['Male', 'Female'])],
+            'bookingDob' => 'nullable|date|before:today',
+            'bookingChannel' => 'required|in:none,sms,whatsapp,both',
+        ], ['bookingGender.required' => 'Choose Male or Female for the new patient.', 'bookingDate.after_or_equal' => 'Choose today or a later day.'],
+           ['bookingDate' => 'day', 'bookingTime' => 'time', 'bookingDoctorId' => 'doctor', 'bookingGender' => 'gender', 'bookingDob' => 'date of birth']);
+
+        $scheduledAt = Carbon::parse($this->bookingDate.' '.$this->bookingTime);
+        $this->flashDailyLimitWarning($scheduledAt);
+        [$appointment, $message] = app(\App\Services\OnlineBookingService::class)->confirm($booking, Auth::user(), [
+            'patient_id' => $this->bookingPatientId ?: null,
+            'gender' => $this->bookingGender ?: null,
+            'dob' => $this->bookingDob ?: null,
+            'scheduled_at' => $scheduledAt->toDateTimeString(),
+            'doctor_id' => $this->bookingDoctorId ?: null,
+            'reminder_channel' => $this->bookingChannel,
         ]);
+
+        if (in_array($this->bookingChannel, ['whatsapp', 'both'], true) && $message) {
+            $this->confirmationWhatsAppUrl = WhatsAppLink::to($appointment->patient?->contact, $message);
+            $this->confirmationPatientName = $appointment->patient?->name;
+            $this->confirmationKind = 'booked';
+        }
+        $this->closeOnlineBooking();
+        $this->dispatch('notify', ...['type' => 'success', 'message' => "{$appointment->patient->name} booked for ".$scheduledAt->format('D j M, g:i A')." ({$appointment->patient->pxnumber})."]);
+    }
+
+    public function startDeclineOnlineBooking(int $id): void
+    {
+        OnlineBooking::where('status', 'pending')->findOrFail($id);
+        $this->handlingBookingId = null;
+        $this->decliningBookingId = $id;
+        $this->declineReason = '';
+        $this->declineTell = true;
+        $this->resetErrorBag();
+    }
+
+    public function declineOnlineBooking(): void
+    {
+        $this->validate(['declineReason' => 'nullable|string|max:200']);
+        $booking = OnlineBooking::where('status', 'pending')->find($this->decliningBookingId);
+        if ($booking) {
+            app(\App\Services\OnlineBookingService::class)->decline($booking, Auth::user(), trim((string) $this->declineReason) ?: null, $this->declineTell);
+        }
+        $this->closeOnlineBooking();
+        $this->dispatch('notify', ...['type' => 'info', 'message' => 'Request declined.']);
+    }
+
+    /** Owner: switch online booking on or off for a branch of this clinic. */
+    public function toggleOnlineBooking(int $branchId): void
+    {
+        abort_unless(\App\Support\Access\Access::can('settings.manage'), 403);
+        $branch = $this->clinicBranch($branchId);
+        $branch->forceFill(['online_booking_enabled' => ! $branch->online_booking_enabled])->save();
+        $this->dispatch('notify', ...['type' => 'success', 'message' => $branch->online_booking_enabled
+            ? "Online booking is on for {$branch->name}."
+            : "Online booking is off for {$branch->name}."]);
+    }
+
+    /** Owner: replace a branch's website form key (the old one stops working at once). */
+    public function newBookingKey(int $branchId): void
+    {
+        abort_unless(\App\Support\Access\Access::can('settings.manage'), 403);
+        $branch = $this->clinicBranch($branchId);
+        $branch->forceFill(['public_booking_key' => \Illuminate\Support\Str::random(48)])->save();
+        $this->dispatch('notify', ...['type' => 'success', 'message' => "New website key for {$branch->name}. Update your website form."]);
+    }
+
+    private function clinicBranch(int $branchId): \App\Models\Branch
+    {
+        return \App\Models\Branch::where('clinic_id', app(\App\Support\Tenancy\TenantContext::class)->clinicId())
+            ->where('is_active', true)->findOrFail($branchId);
+    }
+
+    /** Online requests (their tab) and the per-branch booking switches (Settings, owner only). */
+    private function onlineViewData(): array
+    {
+        $data = ['onlineRequests' => collect(), 'onlineMatches' => [], 'onlineHandled' => collect(), 'bookingBranches' => collect(), 'bookingClinic' => null];
+        if ($this->activeFilter === 'online') {
+            $service = app(\App\Services\OnlineBookingService::class);
+            $data['onlineRequests'] = OnlineBooking::where('status', 'pending')->orderBy('preferred_date')->orderBy('created_at')->get();
+            foreach ($data['onlineRequests'] as $request) {
+                $data['onlineMatches'][$request->id] = $service->matchingPatients($request);
+            }
+            $data['onlineHandled'] = OnlineBooking::whereIn('status', ['converted', 'cancelled'])->where('handled_at', '>=', now()->subDays(14))
+                ->with(['handledBy:id,name', 'convertedPatient:id,name,pxnumber', 'convertedAppointment:id,scheduled_at'])
+                ->latest('handled_at')->limit(15)->get();
+        }
+        if ($this->activeFilter === 'settings' && \App\Support\Access\Access::can('settings.manage')) {
+            $context = app(\App\Support\Tenancy\TenantContext::class);
+            $data['bookingClinic'] = $context->clinic();
+            $data['bookingBranches'] = \App\Models\Branch::where('clinic_id', $context->clinicId())->where('is_active', true)
+                ->orderByDesc('is_default')->orderBy('name')->get();
+        }
+
+        return $data;
     }
 
     public function getCalendarWeeksProperty()
@@ -1176,7 +1308,8 @@ public $recallCategories = [
 
         $showsCalendar = $this->activeFilter === 'schedule' && $this->scheduleView === 'calendar';
 
-        $appointments = (!in_array($this->activeFilter, ['settings'], true) && !$showsCalendar)
+        $listsAppointments = !in_array($this->activeFilter, ['settings', 'online'], true) && !$showsCalendar;
+        $appointments = $listsAppointments
             ? $this->getFilteredQuery()->orderBy('scheduled_at', 'asc')->paginate(10)
             : collect();
 
@@ -1187,7 +1320,11 @@ public $recallCategories = [
             'dayTimeSlots' => $this->dayTimeSlots,
             'dayAppointments' => $this->dayAppointments,
             'statusSummary' => $this->statusSummary,
-            'noShowStats' => !in_array($this->activeFilter, ['settings'], true) && !$showsCalendar ? $this->noShowStatsFor($appointments->getCollection()) : [],
+            'noShowStats' => $listsAppointments ? $this->noShowStatsFor($appointments->getCollection()) : [],
+            // The tab shows once the branch takes online bookings, or while requests wait.
+            'onlineTab' => $this->activeFilter === 'online' || ($this->counts['online'] ?? 0) > 0
+                || (bool) app(\App\Support\Tenancy\TenantContext::class)->branch()?->online_booking_enabled,
+            ...$this->onlineViewData(),
             'searchablePatients' => (strlen($this->patientSearch) >= 2)
                 ? Patient::quickSearch($this->patientSearch)->take(7)->get()
                 : [],

@@ -48,7 +48,7 @@ class OperationsTenancyTest extends TestCase
     {
         $user = User::factory()->create();
         [$clinic, $branch] = $this->tenant($user, 'Book');
-        $branch->update(['public_booking_key' => 'test-booking-key']);
+        $branch->update(['public_booking_key' => 'test-booking-key', 'online_booking_enabled' => true]);
         $response = $this->postJson('/api/v1/appointments', [
             'booking_key' => 'test-booking-key', 'name' => 'Jane', 'phone' => '0240000000',
         ]);

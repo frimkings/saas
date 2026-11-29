@@ -22,6 +22,7 @@ class Branch extends Model
         'timezone',
         'receipt_prefix',
         'public_booking_key',
+        'online_booking_enabled',
         'map_link',
         'whatsapp_link',
         'is_default',
@@ -32,6 +33,7 @@ class Branch extends Model
         'is_default' => 'boolean',
         'till_float' => 'decimal:2',
         'is_active' => 'boolean',
+        'online_booking_enabled' => 'boolean',
         // SMS limit (App\Services\Messaging\BranchSmsLimits); set through that service, not mass assignment.
         'sms_limit' => 'integer',
         'sms_used' => 'integer',
@@ -43,6 +45,8 @@ class Branch extends Model
     {
         static::creating(function (Branch $branch): void {
             $branch->uuid ??= (string) Str::uuid();
+            // Every branch can take website bookings once switched on (the key alone does nothing).
+            $branch->public_booking_key ??= Str::random(48);
         });
     }
 
