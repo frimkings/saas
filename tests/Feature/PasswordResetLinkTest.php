@@ -101,7 +101,7 @@ class PasswordResetLinkTest extends TestCase
 
         // Used once: the same link no longer works.
         $this->flushSession();
-        $this->get($url)->assertRedirect(route('password.request'));
+        $this->get($url)->assertOk()->assertSee('This reset link no longer works')->assertDontSee('You opened the link from your email');
     }
 
     public function test_typing_the_email_alone_still_needs_the_code(): void
@@ -128,11 +128,12 @@ class PasswordResetLinkTest extends TestCase
         [$request, $url] = $this->approveAndCatchLink($staff);
 
         $this->travel(PasswordResetRequest::LINK_MINUTES + 1)->minutes();
-        $this->get($url)->assertRedirect(route('password.request'))->assertSessionHasErrors('email');
+        // The reason shows on the link's own page: a flashed error would be lost with the Strict cookie.
+        $this->get($url)->assertOk()->assertSee('This reset link no longer works');
         $this->travelBack();
 
         $request->update(['status' => 'rejected']);
-        $this->get($url)->assertRedirect(route('password.request'));
-        $this->get('/reset-password/link/'.str_repeat('a', 64))->assertRedirect(route('password.request'));
+        $this->get($url)->assertOk()->assertSee('This reset link no longer works');
+        $this->get('/reset-password/link/'.str_repeat('a', 64))->assertOk()->assertSee('This reset link no longer works');
     }
 }

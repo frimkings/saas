@@ -71,8 +71,15 @@ class OfflinePasswordResetController extends Controller
     {
         $req = PasswordResetRequest::forLink($token);
         if (! $req) {
-            return redirect()->route('password.request')
-                ->withErrors(['email' => 'That reset link has expired or was already used. Ask for a new reset, or use the code from your manager.']);
+            // Shown here, not flashed through a redirect: opened from a mail app, the SameSite=Strict
+            // cookie is dropped on the redirect, the message is lost and the page looks like nothing happened.
+            $errors = (new \Illuminate\Support\ViewErrorBag)->put('default', new \Illuminate\Support\MessageBag([
+                'email' => 'This reset link no longer works: it was already used, is over 60 minutes old, or a newer link was sent after it. Only the newest email works. Ask for a new link below.',
+            ]));
+
+            return response()->view('auth.forgot-password', ['errors' => $errors])
+                ->header('Cache-Control', 'no-store')
+                ->header('Referrer-Policy', 'no-referrer');
         }
 
         session()->regenerate();
