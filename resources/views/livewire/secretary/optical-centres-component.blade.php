@@ -89,7 +89,7 @@
                                 @else
                                     <span class="mr-2 text-xs text-slate-500">Paused by the optical centre</span>
                                 @endif
-                                <x-ui.button variant="danger" wire:click="setLink({{ $link->id }}, 'ended')" wire:confirm="Unlink {{ $link->clinic?->name }}? Staff can't send new orders to them. Orders already sent stay in Sent to Optical.">Unlink</x-ui.button>
+                                <x-ui.button variant="danger" wire:click="setLink({{ $link->id }}, 'ended')" wire:confirm="Unlink {{ $link->clinic?->name }}? Staff can't send new orders to them. Orders they have not started are closed and their quotes declined; jobs already started carry on.">Unlink</x-ui.button>
                             </td>
                         </tr>
                     @empty
