@@ -30,6 +30,8 @@ use Illuminate\Validation\ValidationException;
 class OpticalLinkService
 {
     public const INVITE_DAYS = 7;
+    /** Patient lookups one optical staff member may make per linked clinic per hour. */
+    public const LOOKUPS_PER_HOUR = 30;
 
     /* ---------------------------------------------------------------- invites (optical side) */
 
@@ -105,9 +107,20 @@ class OpticalLinkService
             if ($partner->hasLink()) {
                 throw ValidationException::withMessages(['code' => 'This invite has already been used by another clinic.']);
             }
-            // An earlier, ended link to the same clinic frees its slot in the unique index.
-            OpticalPartnerClinic::withoutGlobalScopes()->where('clinic_id', $invite->optical_clinic_id)
-                ->where('linked_clinic_id', $clinicId)->where('id', '!=', $partner->id)->update(['linked_clinic_id' => null]);
+            // An earlier, ended link to the same clinic through another partner record: with jobs or payments on it,
+            // relinking must reuse that record, or its jobs and what is still owed would drop off the clinic's side.
+            // An earlier link with no history just frees its slot in the unique index.
+            $earlier = OpticalPartnerClinic::withoutGlobalScopes()->where('clinic_id', $invite->optical_clinic_id)
+                ->where('linked_clinic_id', $clinicId)->where('id', '!=', $partner->id)->first();
+            if ($earlier) {
+                $history = OpticalOrderRequest::where('optical_partner_clinic_id', $earlier->id)->exists()
+                    || \App\Models\OpticalLinkPayment::where('optical_partner_clinic_id', $earlier->id)->exists();
+                if ($history) {
+                    throw ValidationException::withMessages(['code' => 'Your clinic was linked to '.($invite->opticalClinic?->name ?? 'this optical centre')
+                        .' before, as "'.$earlier->name.'". Ask them to send the invite from that partner clinic, so your earlier jobs and payments stay on the same account.']);
+                }
+                $earlier->forceFill(['linked_clinic_id' => null])->save();
+            }
             $partner->forceFill(['linked_clinic_id' => $clinicId, 'link_status' => 'active', 'linked_at' => now(), 'link_paused_by_clinic_id' => null])->save();
             $invite->forceFill(['accepted_clinic_id' => $clinicId, 'accepted_by' => $by->id, 'accepted_at' => now()])->save();
             // Orders it sent from its ordering page before joining move to its account; the page closes.
@@ -150,8 +163,30 @@ class OpticalLinkService
             throw ValidationException::withMessages(['link' => 'The other side paused this link, so only they can resume it.']);
         }
         // Unlinking keeps linked_clinic_id so history still shows who it was; the slot frees on a new link.
-        $partner->forceFill(['link_status' => $status, 'link_paused_by_clinic_id' => $status === 'paused' ? $clinicId : null])->save();
-        AuditTrail::record('optical.link_'.$status, 'Optical link '.$partner->name.': '.$old.' → '.$status, null, ['link_status' => $old], ['link_status' => $status, 'partner_id' => $partner->id]);
+        $closed = DB::transaction(function () use ($partner, $status, $clinicId) {
+            $partner->forceFill(['link_status' => $status, 'link_paused_by_clinic_id' => $status === 'paused' ? $clinicId : null])->save();
+
+            return $status === 'ended' ? self::closeOpenWork($partner, ((int) $partner->clinic_id === $clinicId ? 'The optical centre' : 'The clinic').' ended the link.') : 0;
+        });
+        AuditTrail::record('optical.link_'.$status, 'Optical link '.$partner->name.': '.$old.' → '.$status.($closed ? ' ('.$closed.' open '.Str::plural('order', $closed).' closed)' : ''),
+            null, ['link_status' => $old], ['link_status' => $status, 'partner_id' => $partner->id, 'closed_requests' => $closed]);
+    }
+
+    /**
+     * A link ended: orders not yet started stop where they are. New orders and questions are turned down,
+     * quotes (approved or not) are declined, so the optical centre can't start them and the clinic can't approve
+     * them; the optical centre cancels its quotations under Quotes. Jobs already started carry on and stay on
+     * the account. Returns how many requests were closed.
+     */
+    public static function closeOpenWork(OpticalPartnerClinic $partner, string $reason): int
+    {
+        $requests = OpticalOrderRequest::where('optical_partner_clinic_id', $partner->id);
+        $turnedDown = (clone $requests)->whereIn('status', OpticalOrderRequest::OPEN)
+            ->update(['status' => 'rejected', 'reject_reason' => $reason, 'status_updated_at' => now()]);
+        $declined = (clone $requests)->whereIn('status', ['quoted', 'approved'])
+            ->update(['status' => 'quote_declined', 'decline_reason' => $reason, 'status_updated_at' => now()]);
+
+        return $turnedDown + $declined;
     }
 
     /* ---------------------------------------------------------------- sending (clinic side) */
@@ -181,35 +216,41 @@ class OpticalLinkService
         if (OpticalLinkTermsService::overLimit($partner, $owed)) {
             throw ValidationException::withMessages(['partnerId' => OpticalLinkTermsService::creditMessage($partner, $owed)]);
         }
-        if ($this->openRequestFor($refraction->id)) {
-            throw ValidationException::withMessages(['partnerId' => 'This refraction has already been sent and is still open.']);
-        }
         $frameChoice = $options['frame_choice'] ?? 'patient_chooses';
         abort_unless(array_key_exists($frameChoice, OpticalOrderRequest::FRAME_CHOICES), 422);
 
-        $request = OpticalOrderRequest::create([
-            'sender_clinic_id' => $clinicId,
-            'sender_branch_id' => app(TenantContext::class)->branchId(),
-            'sent_by' => $by->id,
-            'optical_clinic_id' => $partner->clinic_id,
-            'optical_partner_clinic_id' => $partner->id,
-            'refraction_id' => $refraction->id,
-            'sender_reference' => $patient->pxnumber,
-            'patient_name' => $patient->name,
-            'patient_phone' => $patient->contact,
-            'rx' => self::rxFromRefraction($refraction),
-            'lens_type' => $refraction->lensType,
-            'lens_notes' => $this->clean($options['lens_notes'] ?? null),
-            'frame_choice' => $frameChoice,
-            'frame_notes' => $this->clean($options['frame_notes'] ?? null),
-            'urgency' => ($options['urgency'] ?? 'normal') === 'urgent' ? 'urgent' : 'normal',
-            'notes' => $this->clean($options['notes'] ?? null),
-            'status' => 'sent',
-            'status_updated_at' => now(),
-        ]);
-        AuditTrail::record('optical.request_sent', 'Sent spectacle order for '.$patient->name.' to '.$partner->clinic?->name, null, [], ['request_id' => $request->id], $patient->id);
+        // The refraction row is locked while checking and creating, so a double click or two staff at once
+        // can't send the same prescription twice.
+        return DB::transaction(function () use ($refraction, $partner, $patient, $options, $frameChoice, $clinicId, $by) {
+            Refractions::whereKey($refraction->id)->lockForUpdate()->value('id');
+            if ($this->openRequestFor($refraction->id)) {
+                throw ValidationException::withMessages(['partnerId' => 'This refraction has already been sent and is still open.']);
+            }
 
-        return $request;
+            $request = OpticalOrderRequest::create([
+                'sender_clinic_id' => $clinicId,
+                'sender_branch_id' => app(TenantContext::class)->branchId(),
+                'sent_by' => $by->id,
+                'optical_clinic_id' => $partner->clinic_id,
+                'optical_partner_clinic_id' => $partner->id,
+                'refraction_id' => $refraction->id,
+                'sender_reference' => $patient->pxnumber,
+                'patient_name' => $patient->name,
+                'patient_phone' => $patient->contact,
+                'rx' => self::rxFromRefraction($refraction),
+                'lens_type' => $refraction->lensType,
+                'lens_notes' => $this->clean($options['lens_notes'] ?? null),
+                'frame_choice' => $frameChoice,
+                'frame_notes' => $this->clean($options['frame_notes'] ?? null),
+                'urgency' => ($options['urgency'] ?? 'normal') === 'urgent' ? 'urgent' : 'normal',
+                'notes' => $this->clean($options['notes'] ?? null),
+                'status' => 'sent',
+                'status_updated_at' => now(),
+            ]);
+            AuditTrail::record('optical.request_sent', 'Sent spectacle order for '.$patient->name.' to '.$partner->clinic?->name, null, [], ['request_id' => $request->id], $patient->id);
+
+            return $request;
+        });
     }
 
     public function openRequestFor(int $refractionId): ?OpticalOrderRequest
@@ -221,18 +262,24 @@ class OpticalLinkService
 
     public function cancel(OpticalOrderRequest $request, User $by): void
     {
+        app(ClinicAccessService::class)->assertWritable();
         $request = $this->senderRequest($request->id);
         abort_unless($request->isOpen(), 422, 'Only a request the optical centre has not accepted can be cancelled.');
         $request->forceFill(['status' => 'cancelled', 'status_updated_at' => now(), 'handled_by' => $by->id])->save();
+        AuditTrail::record('optical.request_cancelled', 'Cancelled the spectacle order for '.$request->patient_name.' sent to '.($request->opticalClinic?->name ?? 'an optical centre'),
+            null, [], ['request_id' => $request->id]);
     }
 
     public function answerQuery(OpticalOrderRequest $request, string $answer, User $by): void
     {
+        app(ClinicAccessService::class)->assertWritable();
         $request = $this->senderRequest($request->id);
         abort_unless($request->status === 'query', 422);
         $answer = $this->clean($answer);
         if (! $answer) throw ValidationException::withMessages(['answer' => 'Type your answer.']);
         $request->forceFill(['status' => 'sent', 'query_answer' => $answer, 'status_updated_at' => now(), 'handled_by' => $by->id])->save();
+        AuditTrail::record('optical.query_answered', 'Answered '.($request->opticalClinic?->name ?? 'the optical centre')."'s question about ".$request->patient_name,
+            null, [], ['request_id' => $request->id]);
     }
 
     /* ---------------------------------------------------------------- quotes (clinic side) */
@@ -245,6 +292,19 @@ class OpticalLinkService
             abort_unless($request->status === 'quoted', 422, 'This quote is no longer waiting for approval.');
             if ($request->quoteExpired()) {
                 throw ValidationException::withMessages(['quote' => 'This quote expired on '.$request->quote_valid_until->format('d M Y').'. Ask the optical centre for a new one.']);
+            }
+            $link = OpticalPartnerClinic::withoutGlobalScopes()->with('clinic')->find($request->optical_partner_clinic_id);
+            if (! $link || ! $link->hasLink()) {
+                throw ValidationException::withMessages(['quote' => 'Your clinic is no longer linked to this optical centre, so this quote can\'t be approved here.']);
+            }
+            // The same credit limit as for new jobs: the approved quote would go on what the clinic owes.
+            if ($link->credit_limit !== null) {
+                $owed = OpticalLinkTermsService::owed($link);
+                if ($owed + (float) $request->quote_total > (float) $link->credit_limit) {
+                    throw ValidationException::withMessages(['quote' => 'Approving this quote would take what you owe '.($link->clinic?->name ?? 'this optical centre').' to '
+                        .currency().' '.number_format($owed + (float) $request->quote_total, 2).', over the credit limit of '.currency().' '.number_format((float) $link->credit_limit, 2)
+                        .'. Pay them under Owed to Optical first.']);
+                }
             }
             $request->forceFill(['status' => 'approved', 'approved_at' => now(), 'approved_by' => $by->id, 'status_updated_at' => now(), 'handled_by' => $by->id])->save();
             AuditTrail::record('optical.quote_approved', 'Approved quote of '.currency().' '.number_format((float) $request->quote_total, 2).' for '.$request->patient_name,
@@ -370,6 +430,13 @@ class OpticalLinkService
         $query = trim($query);
         $digits = preg_replace('/\D+/', '', $query);
         if (mb_strlen($query) < 4) throw ValidationException::withMessages(['lookupQuery' => 'Enter the full phone number or patient number.']);
+        // Patient numbers follow a pattern, so lookups are capped: enough for a busy desk, too few to work through a clinic's records.
+        $limiter = 'optical-lookup:'.$by->id.':'.$partner->id;
+        if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($limiter, self::LOOKUPS_PER_HOUR)) {
+            $minutes = (int) ceil(\Illuminate\Support\Facades\RateLimiter::availableIn($limiter) / 60);
+            throw ValidationException::withMessages(['lookupQuery' => 'You have looked up '.self::LOOKUPS_PER_HOUR.' patients of '.$partner->name.' in the last hour. Try again in '.$minutes.' '.Str::plural('minute', $minutes).', or ask the clinic to send the order.']);
+        }
+        \Illuminate\Support\Facades\RateLimiter::hit($limiter, 3600);
 
         $patients = \App\Models\Patient::withoutGlobalScopes()->where('clinic_id', $partner->linked_clinic_id)
             ->where(function ($where) use ($query, $digits) {
@@ -540,20 +607,26 @@ class OpticalLinkService
 
     public function raiseQuery(OpticalOrderRequest $request, string $message, User $by): void
     {
+        app(ClinicAccessService::class)->assertWritable('optical');
         $request = $this->incomingRequest($request->id);
         abort_unless($request->status === 'sent', 422);
         $message = $this->clean($message);
         if (! $message) throw ValidationException::withMessages(['message' => 'Type your question for the clinic.']);
         $request->forceFill(['status' => 'query', 'query_message' => $message, 'query_answer' => null, 'status_updated_at' => now(), 'handled_by' => $by->id])->save();
+        AuditTrail::record('optical.query_raised', 'Asked '.$request->senderLabel().' about the order for '.$request->patient_name.': '.Str::limit($message, 200),
+            null, [], ['request_id' => $request->id]);
     }
 
     public function reject(OpticalOrderRequest $request, string $reason, User $by): void
     {
+        app(ClinicAccessService::class)->assertWritable('optical');
         $request = $this->incomingRequest($request->id);
         abort_unless($request->isOpen(), 422);
         $reason = $this->clean($reason);
         if (! $reason) throw ValidationException::withMessages(['reason' => 'Say why, so the clinic can tell the patient.']);
         $request->forceFill(['status' => 'rejected', 'reject_reason' => $reason, 'status_updated_at' => now(), 'handled_by' => $by->id])->save();
+        AuditTrail::record('optical.request_rejected', 'Turned down the order from '.$request->senderLabel().' for '.$request->patient_name.': '.Str::limit($reason, 200),
+            null, [], ['request_id' => $request->id]);
     }
 
     /** The order form saved an order (or quotation) from this request. */
@@ -617,6 +690,7 @@ class OpticalLinkService
     /** The clinic approved the quote: turn the quotation into a job. Prices stay as approved. */
     public function startJob(OpticalOrderRequest $request): LensOrder
     {
+        app(ClinicAccessService::class)->assertWritable('optical');
         $request = $this->incomingRequest($request->id);
         abort_unless($request->status === 'approved' && $request->lens_order_id, 422, 'Only an approved quote can be started.');
 

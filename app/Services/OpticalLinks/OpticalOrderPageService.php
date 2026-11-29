@@ -10,6 +10,7 @@ use App\Services\ClinicAccessService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -27,6 +28,9 @@ class OpticalOrderPageService
 {
     public const MAX_TRIES = 5;
     public const LOCK_MINUTES = 15;
+    /** Wrong tries from all devices together before the whole page locks, and for how long. */
+    public const MAX_TRIES_ALL = 30;
+    public const PAGE_LOCK_MINUTES = 60;
     /** A signed-in page stays open this long without use. */
     public const SESSION_MINUTES = 240;
 
@@ -95,26 +99,41 @@ class OpticalOrderPageService
         return (bool) ($partner->clinic && app(OpticalLinkService::class)->opticalCanReceive($partner->clinic));
     }
 
-    /** Check the PIN; count wrong tries and lock the page for a while after too many. */
-    public function checkPin(OpticalPartnerClinic $partner, string $pin): void
+    /**
+     * Check the PIN. Wrong tries lock the device they come from (MAX_TRIES, LOCK_MINUTES), so someone with
+     * the link can't keep the partner's own staff locked out. Wrong tries from everywhere together still
+     * lock the whole page after MAX_TRIES_ALL (PAGE_LOCK_MINUTES), against guessing from many devices.
+     */
+    public function checkPin(OpticalPartnerClinic $partner, string $pin, ?string $device = null): void
     {
+        $deviceKey = 'order-page-pin:'.$partner->id.':'.sha1((string) $device);
         // The transaction returns the error instead of throwing it, so a wrong try is still counted.
-        $error = DB::transaction(function () use ($partner, $pin) {
+        $error = DB::transaction(function () use ($partner, $pin, $deviceKey) {
             $partner = OpticalPartnerClinic::withoutGlobalScopes()->with('clinic')->lockForUpdate()->findOrFail($partner->id);
+            $optical = $partner->clinic?->name ?? 'the optical centre';
             if ($partner->page_locked_until && $partner->page_locked_until->isFuture()) {
-                return 'Too many wrong PINs. Try again after '.$partner->page_locked_until->format('H:i').', or ask '.($partner->clinic?->name ?? 'the optical centre').' for the PIN.';
+                return 'Too many wrong PINs. The page is locked until '.$partner->page_locked_until->format('H:i').'. Ask '.$optical.' for the PIN or a new link.';
+            }
+            if (RateLimiter::tooManyAttempts($deviceKey, self::MAX_TRIES)) {
+                return 'Too many wrong PINs. Try again in '.max(1, (int) ceil(RateLimiter::availableIn($deviceKey) / 60)).' minutes, or ask '.$optical.' for the PIN.';
             }
             if (Hash::check(trim($pin), (string) $partner->page_pin_hash)) {
+                RateLimiter::clear($deviceKey);
                 $partner->forceFill(['page_failed_attempts' => 0, 'page_locked_until' => null, 'page_last_used_at' => now()])->save();
                 return null;
             }
-            $tries = (int) $partner->page_failed_attempts + 1;
-            $locked = $tries >= self::MAX_TRIES;
-            $partner->forceFill(['page_failed_attempts' => $locked ? 0 : $tries, 'page_locked_until' => $locked ? now()->addMinutes(self::LOCK_MINUTES) : null])->save();
+            RateLimiter::hit($deviceKey, self::LOCK_MINUTES * 60);
+            $all = (int) $partner->page_failed_attempts + 1;
+            if ($all >= self::MAX_TRIES_ALL) {
+                $partner->forceFill(['page_failed_attempts' => 0, 'page_locked_until' => now()->addMinutes(self::PAGE_LOCK_MINUTES)])->save();
+                return 'Too many wrong PINs. The page is locked for an hour. Ask '.$optical.' for the PIN or a new link.';
+            }
+            $partner->forceFill(['page_failed_attempts' => $all])->save();
+            $left = self::MAX_TRIES - RateLimiter::attempts($deviceKey);
 
-            return $locked
+            return $left <= 0
                 ? 'Too many wrong PINs. The page is locked for '.self::LOCK_MINUTES.' minutes.'
-                : 'That PIN is not right. '.(self::MAX_TRIES - $tries).' '.Str::plural('try', self::MAX_TRIES - $tries).' left.';
+                : 'That PIN is not right. '.$left.' '.Str::plural('try', $left).' left.';
         });
         if ($error) throw ValidationException::withMessages(['pin' => $error]);
     }

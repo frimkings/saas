@@ -1142,4 +1142,212 @@ class OpticalLinksTest extends TestCase
             ->call('toggleOrderPagePrices', $partner->id);
         $this->assertFalse($partner->fresh()->page_show_prices);
     }
+
+    /* ---------------------------------------------------------------- review fixes 28 Nov 2026 */
+
+    public function test_a_job_stopped_and_charged_cannot_be_sent_for_a_remake(): void
+    {
+        $partner = $this->linked();
+        $job = $this->acceptedJob($partner, 300);
+        $this->as('clinic');
+        app(OpticalLinkService::class)->askCancel($job, 'Patient travelled', auth()->user());
+        $this->as('optical');
+        app(OpticalLinkService::class)->acceptCancel($job->fresh(), auth()->user(), true);
+
+        $job->refresh();
+        $this->assertSame('Collected', $job->order_status);
+        $this->assertFalse($job->canAskRemake());
+        $this->as('clinic');
+        Livewire::test(SentToOpticalComponent::class)->call('setTab', 'accepted')->assertDontSeeHtml('wire:click="startRemake('.$job->id.')"');
+    }
+
+    public function test_approving_a_quote_by_hand_keeps_the_clinic_within_its_credit_limit(): void
+    {
+        $partner = $this->linked();
+        $this->as('optical');
+        app(\App\Services\OpticalLinks\OpticalLinkTermsService::class)->setTerms($partner, ['credit' => '300'], auth()->user());
+        $request = $this->send($this->refraction(), $partner->id);
+        $this->priceInForm($request, 400)->assertHasNoErrors();
+
+        $this->as('clinic');
+        Livewire::test(SentToOpticalComponent::class)->call('approveQuote', $request->id)
+            ->assertHasErrors('quote')->assertSee('over the credit limit');
+        $this->assertSame('quoted', $request->fresh()->status);
+
+        // Within the limit it is approved as before.
+        $this->as('optical');
+        app(\App\Services\OpticalLinks\OpticalLinkTermsService::class)->setTerms($partner, ['credit' => '500'], auth()->user());
+        $this->as('clinic');
+        Livewire::test(SentToOpticalComponent::class)->call('approveQuote', $request->id)->assertHasNoErrors();
+        $this->assertSame('approved', $request->fresh()->status);
+    }
+
+    public function test_patient_lookups_are_capped_per_person_per_hour(): void
+    {
+        $partner = $this->linked();
+        $this->refraction();
+        $this->as('clinic');
+        app(OpticalLinkService::class)->setPatientLookup($partner->id, true, auth()->user());
+
+        $user = $this->as('optical');
+        $this->assertCount(1, app(OpticalLinkService::class)->lookupPatients($partner->id, '0201234567', $user));
+        $limiter = 'optical-lookup:'.$user->id.':'.$partner->id;
+        for ($i = 1; $i < OpticalLinkService::LOOKUPS_PER_HOUR; $i++) \Illuminate\Support\Facades\RateLimiter::hit($limiter, 3600);
+        try {
+            app(OpticalLinkService::class)->lookupPatients($partner->id, '0201234567', $user);
+            $this->fail('Looked up more patients than the hourly cap.');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('in the last hour', $e->errors()['lookupQuery'][0]);
+        }
+        // Another member of staff has their own count.
+        [$clinic, $branch] = $this->clinics['optical'];
+        $colleague = $this->as('optical', $this->staff($clinic, $branch, 'Super Admin', 'Optical colleague'));
+        $this->assertCount(1, app(OpticalLinkService::class)->lookupPatients($partner->id, '0201234567', $colleague));
+    }
+
+    public function test_relinking_through_another_partner_record_keeps_the_old_jobs_on_one_account(): void
+    {
+        $partner = $this->linked();
+        $this->acceptedJob($partner, 300);
+        $this->as('clinic');
+        app(OpticalLinkService::class)->setLinkStatus($partner, 'ended', auth()->user());
+
+        // The centre invites from a new partner record: refused, the old jobs would drop off the clinic's side.
+        $this->as('optical');
+        $other = OpticalPartnerClinic::create(['name' => 'Hill Eye (new)', 'phone' => '0240000009', 'billing_terms' => 'on_account']);
+        $invite = app(OpticalLinkService::class)->createInvite($other, auth()->user());
+        $this->as('clinic');
+        try {
+            app(OpticalLinkService::class)->acceptInvite($invite->code, auth()->user());
+            $this->fail('Linked through a second partner record while the first holds jobs.');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('as "Hill Eye Clinic"', $e->errors()['code'][0]);
+        }
+        $this->assertSame($this->clinics['clinic'][0]->id, (int) OpticalPartnerClinic::withoutGlobalScopes()->find($partner->id)->linked_clinic_id);
+
+        // From the original record it links again, and the old job is still owed there.
+        $this->as('optical');
+        $invite = app(OpticalLinkService::class)->createInvite($partner->fresh(), auth()->user());
+        $this->as('clinic');
+        app(OpticalLinkService::class)->acceptInvite($invite->code, auth()->user());
+        $this->assertSame(300.0, app(OpticalLinkPaymentService::class)->summary()->firstWhere('link.id', $partner->id)['to_pay']);
+    }
+
+    public function test_ending_a_link_closes_orders_not_yet_started_but_started_jobs_carry_on(): void
+    {
+        $partner = $this->linked();
+        $job = $this->acceptedJob($partner, 300);
+        $new = $this->send($this->refraction(), $partner->id);
+        $quoted = $this->send($this->refraction(), $partner->id);
+        $this->priceInForm($quoted, 200)->assertHasNoErrors();
+        $approved = $this->send($this->refraction(), $partner->id);
+        $this->priceInForm($approved, 150)->assertHasNoErrors();
+        $this->as('clinic');
+        app(OpticalLinkService::class)->approveQuote($approved->fresh(), auth()->user());
+
+        Livewire::test(OpticalCentresComponent::class)->call('setLink', $partner->id, 'ended');
+
+        $this->assertSame(['rejected', 'quote_declined', 'quote_declined', 'accepted'],
+            [$new->fresh()->status, $quoted->fresh()->status, $approved->fresh()->status, $job->fresh()->status]);
+        $this->assertSame('The clinic ended the link.', $new->fresh()->reject_reason);
+        try {
+            app(OpticalLinkService::class)->approveQuote($quoted->fresh(), auth()->user());
+            $this->fail('Approved a quote after the link ended.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException) {
+        }
+        $this->as('optical');
+        try {
+            app(OpticalLinkService::class)->startJob($approved->fresh());
+            $this->fail('Started a job after the link ended.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException) {
+        }
+        // Its quotations wait under Quotes to be tidied away.
+        Livewire::test(IncomingRequestsComponent::class)->call('setTab', 'quotes')->assertSee('Ama Mensah');
+    }
+
+    public function test_link_actions_are_recorded_and_refused_while_a_clinic_is_read_only(): void
+    {
+        $partner = $this->linked();
+        $first = $this->send($this->refraction(), $partner->id);
+        $second = $this->send($this->refraction(), $partner->id);
+        $clinicId = $this->clinics['clinic'][0]->id;
+        $opticalId = $this->clinics['optical'][0]->id;
+        // Both on plans with the audit trail, where these lines are kept.
+        foreach ([$clinicId, $opticalId] as $id) {
+            $subscription = ClinicSubscription::where('clinic_id', $id)->first();
+            $features = array_merge((array) $subscription->feature_snapshot, ['audit_trail']);
+            $subscription->forceFill(['feature_snapshot' => $features])->save();
+            SubscriptionPlan::whereKey($subscription->subscription_plan_id)->update(['features' => json_encode($features)]);
+        }
+
+        $this->as('optical');
+        app(OpticalLinkService::class)->raiseQuery($first, 'Which frame colour?', auth()->user());
+        app(OpticalLinkService::class)->reject($second, 'We do not make this lens', auth()->user());
+        $this->as('clinic');
+        app(OpticalLinkService::class)->answerQuery($first->fresh(), 'Black', auth()->user());
+        app(OpticalLinkService::class)->cancel($first->fresh(), auth()->user());
+
+        $events = fn (int $clinic) => \App\Models\AuditTrail::withoutGlobalScopes()->where('clinic_id', $clinic)->pluck('event')->all();
+        foreach (['optical.query_raised', 'optical.request_rejected'] as $event) $this->assertContains($event, $events($opticalId));
+        foreach (['optical.query_answered', 'optical.request_cancelled'] as $event) $this->assertContains($event, $events($clinicId));
+
+        // A clinic whose subscription has run out can look but not act.
+        $third = $this->send($this->refraction(), $partner->id);
+        ClinicSubscription::where('clinic_id', $clinicId)->update(['current_period_ends_at' => now()->subDays(2)]);
+        app(\App\Services\SubscriptionService::class)->forgetCurrent();
+        $this->as('clinic');
+        try {
+            app(OpticalLinkService::class)->cancel($third, auth()->user());
+            $this->fail('A read-only clinic cancelled a request.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(403, $e->getStatusCode());
+        }
+        $this->assertSame('sent', $third->fresh()->status);
+    }
+
+    public function test_a_job_started_from_a_patient_lookup_says_so_on_the_clinics_side(): void
+    {
+        $partner = $this->linked();
+        $refraction = $this->refraction();
+        $this->as('clinic');
+        app(OpticalLinkService::class)->setPatientLookup($partner->id, true, auth()->user());
+        $this->as('optical');
+        app(OpticalLinkService::class)->requestFromLookup($partner->id, $refraction->id, auth()->user());
+
+        $this->as('clinic');
+        Livewire::test(SentToOpticalComponent::class)->assertSee('Started at Bright Optics from your records')
+            ->assertDontSee('Bright Optics owner');
+    }
+
+    public function test_wrong_pins_lock_only_the_device_they_come_from_until_too_many_overall(): void
+    {
+        [$partner, $token, $pin] = $this->orderPage();
+        $service = app(\App\Services\OpticalLinks\OpticalOrderPageService::class);
+        $wrong = fn (string $device) => (function () use ($service, $partner, $device) {
+            try { $service->checkPin($partner->fresh(), '000001', $device); } catch (ValidationException $e) { return $e->errors()['pin'][0]; }
+            return null;
+        })();
+
+        foreach (range(1, 5) as $try) $last = $wrong('10.0.0.1');
+        $this->assertStringContainsString('locked for 15 minutes', $last);
+        // That device waits even with the right PIN; the partner's own desk signs in.
+        try {
+            $service->checkPin($partner->fresh(), $pin, '10.0.0.1');
+            $this->fail('A locked device signed in.');
+        } catch (ValidationException) {
+        }
+        $service->checkPin($partner->fresh(), $pin, '10.0.0.2');
+
+        // Wrong tries from many devices together lock the whole page for an hour.
+        foreach (range(1, \App\Services\OpticalLinks\OpticalOrderPageService::MAX_TRIES_ALL) as $try) $last = $wrong('10.1.0.'.$try);
+        $this->assertStringContainsString('locked for an hour', $last);
+        try {
+            $service->checkPin($partner->fresh(), $pin, '10.0.0.2');
+            $this->fail('Signed in while the whole page is locked.');
+        } catch (ValidationException) {
+        }
+        $this->travel(61)->minutes();
+        $service->checkPin($partner->fresh(), $pin, '10.0.0.2');
+        $this->assertNull($partner->fresh()->page_locked_until);
+    }
 }

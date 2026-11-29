@@ -12,6 +12,7 @@
     @include('livewire.secretary.partials.optical-tabs', ['current' => 'secretary.optical-sent'])
 
     <x-ui.flash />
+    @error('quote')<div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{{ $message }}</div>@enderror
 
     @unless($hasLinks || $counts->sum())
         <div class="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">
@@ -34,7 +35,7 @@
                 <tbody>
                     @forelse($requests as $request)
                         <tr wire:key="sent-{{ $request->id }}">
-                            <td>{{ $request->created_at->format('d M Y') }}<div class="text-xs text-slate-500">{{ $request->sender?->name }}</div></td>
+                            <td>{{ $request->created_at->format('d M Y') }}<div class="text-xs text-slate-500">@if($request->source === 'lookup')Started at {{ $request->opticalClinic?->name ?? 'the optical centre' }} from your records @else{{ $request->sender?->name }}@endif</div></td>
                             <td><b>{{ $request->patient_name }}</b>@if($request->isRemake()) <span class="inline-flex rounded bg-amber-100 px-1.5 text-xs font-semibold text-amber-900">Remake</span>@endif<div class="text-xs text-slate-500">{{ $request->sender_reference }}</div></td>
                             <td class="tabular-nums text-xs">R {{ $request->eyeLine('od') }}<br>L {{ $request->eyeLine('os') }}</td>
                             <td>{{ $request->opticalClinic?->name }}@if($request->urgency === 'urgent')<div class="text-xs font-semibold text-red-700">Urgent</div>@endif</td>

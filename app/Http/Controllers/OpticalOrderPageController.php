@@ -36,7 +36,7 @@ class OpticalOrderPageController extends Controller
     {
         $partner = $this->partner($token);
         $request->validate(['pin' => 'required|string|max:12'], ['pin.required' => 'Enter the PIN.']);
-        $this->pages->checkPin($partner, (string) $request->input('pin'));
+        $this->pages->checkPin($partner, (string) $request->input('pin'), (string) $request->ip());
         $request->session()->regenerate();
         $request->session()->put($this->key($partner), ['at' => now()->timestamp, 'pin' => $partner->fresh()->page_pin_set_at?->timestamp]);
 

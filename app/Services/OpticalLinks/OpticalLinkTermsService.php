@@ -130,10 +130,11 @@ class OpticalLinkTermsService
             'link_paused_by_clinic_id' => null,
             'link_status_reason' => $status === 'active' ? null : mb_substr($reason, 0, 500),
         ])->save();
+        $closed = $status === 'ended' ? OpticalLinkService::closeOpenWork($partner, 'Nexus support ended the link: '.mb_substr($reason, 0, 300)) : 0;
         // Platform actions go in the platform's own log, against both clinics.
         foreach (array_unique([(int) $partner->clinic_id, (int) $partner->linked_clinic_id]) as $clinicId) {
             app(\App\Services\PlatformAuditService::class)->record('OPTICAL_LINK_'.strtoupper($status), $clinicId,
-                ['link_status' => $old], ['link_status' => $status, 'partner_id' => $partner->id, 'optical_clinic_id' => $partner->clinic_id, 'clinic_id' => $partner->linked_clinic_id], $reason !== '' ? $reason : null);
+                ['link_status' => $old], ['link_status' => $status, 'partner_id' => $partner->id, 'optical_clinic_id' => $partner->clinic_id, 'clinic_id' => $partner->linked_clinic_id, 'closed_requests' => $closed], $reason !== '' ? $reason : null);
         }
     }
 
