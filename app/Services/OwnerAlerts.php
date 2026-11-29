@@ -73,12 +73,12 @@ class OwnerAlerts
     {
         $user = User::where('email', $request->email)->first();
         if (! $user) return;
-        $clinics = $user->clinics()->where('clinics.status', 'active')->wherePivot('status', 'active')->get();
-        foreach ($clinics as $clinic) {
+        foreach ($this->resetInboxes($user) as [$clinic, $branches]) {
             $this->notice($clinic, 'password_reset_request', 'password_reset:' . $request->id,
                 'Password reset waiting for approval',
                 "{$user->name} forgot their password and asked for a reset. They can't sign in until you approve it.",
-                ['Staff member' => $user->name, 'Email' => $user->email, 'Requested' => $request->created_at?->timezone($this->timezone($clinic))->format('d M Y, g:i A')],
+                array_filter(['Staff member' => $user->name, 'Email' => $user->email, 'Branches' => $branches,
+                    'Requested' => $request->created_at?->timezone($this->timezone($clinic))->format('d M Y, g:i A')]),
                 'Review request', route('admin.approvals', ['type' => 'password_reset']),
                 "If {$user->name} didn't ask for this, reject it and let them know.");
         }
@@ -92,16 +92,34 @@ class OwnerAlerts
     public function passwordResetEmailed(User $user, ?User $by): void
     {
         if ($by?->hasRole('Super Admin')) return;
-        $clinics = $user->clinics()->where('clinics.status', 'active')->wherePivot('status', 'active')->get();
-        foreach ($clinics as $clinic) {
+        foreach ($this->resetInboxes($user) as [$clinic, $branches]) {
             $this->notice($clinic, 'password_reset_emailed', 'password_reset_emailed:' . $user->id . ':' . now()->format('YmdHi'),
                 'Password reset link sent',
                 $by ? "{$by->name} emailed {$user->name} a link to choose a new password." : "{$user->name} used \"Forgot password\", so a link to choose a new password went to their email.",
-                array_filter(['Staff member' => $user->name, 'Email' => $user->email, 'Sent by' => $by?->name,
+                array_filter(['Staff member' => $user->name, 'Email' => $user->email, 'Branches' => $branches, 'Sent by' => $by?->name,
                     'When' => now()->timezone($this->timezone($clinic))->format('d M Y, g:i A')]),
                 'View staff', route('admin.users'),
                 "Nothing to do if this was expected. If {$user->name} didn't ask for it, their password has not changed; check with them.");
         }
+    }
+
+    /**
+     * Who hears about a person's password reset: one email per owner inbox, not one per branch (an
+     * owner's branches share an inbox), and never the person's own inbox: their reset email already
+     * tells them. Each entry is [the first clinic for that inbox, its branch names when there are several].
+     */
+    private function resetInboxes(User $user): array
+    {
+        $own = strtolower(trim((string) $user->email));
+        $byInbox = [];
+        $clinics = $user->clinics()->where('clinics.status', 'active')->wherePivot('status', 'active')->orderBy('clinics.id')->get();
+        foreach ($clinics as $clinic) {
+            $inbox = OwnerMailer::ownerEmail($clinic);
+            if ($inbox === null || $inbox === $own) continue;
+            $byInbox[$inbox][] = $clinic;
+        }
+
+        return array_values(array_map(fn (array $list) => [$list[0], count($list) > 1 ? collect($list)->pluck('name')->implode(', ') : null], $byInbox));
     }
 
     /** The platform approved or rejected the clinic's request to change plan. */

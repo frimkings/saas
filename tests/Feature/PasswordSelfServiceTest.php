@@ -88,12 +88,33 @@ class PasswordSelfServiceTest extends TestCase
         $this->assertCount(1, $this->sentTo('kofi@clinic-a.test'));
 
         // The link sets the password; they chose it, so no change screen after.
-        $this->get($mail[0]->buttonUrl)->assertRedirect(route('password.offline.form'));
+        $this->get($mail[0]->buttonUrl)->assertOk()->assertSee('You opened the link from your email');
         $this->post(route('password.offline.update'), ['password' => 'MyOwn1234', 'password_confirmation' => 'MyOwn1234'])->assertRedirect(route('login'));
         $staff->refresh();
         $this->assertTrue(Hash::check('MyOwn1234', $staff->password));
         $this->assertFalse($staff->must_change_password);
         $this->assertNotNull($staff->last_password_changed_at);
+    }
+
+    public function test_an_owner_with_branches_gets_one_alert_and_none_about_their_own_reset(): void
+    {
+        // A second clinic row (another branch) with the same owner inbox.
+        $second = $this->activeClinic(['name' => 'Clinic A Kasoa', 'slug' => 'clinic-a-kasoa', 'deployment_mode' => 'hosted', 'billing_email' => self::OWNER]);
+        $staff = $this->member('Doctor', ['name' => 'Kofi Doctor', 'email' => 'kofi@clinic-a.test']);
+        $second->users()->attach($staff->id, ['status' => 'active', 'is_default' => false]);
+
+        $this->post('/forgot-password', ['email' => 'kofi@clinic-a.test']);
+        $owner = $this->sentTo(self::OWNER);
+        $this->assertCount(1, $owner, 'one alert per inbox, not one per branch');
+        $this->assertSame('Clinic A, Clinic A Kasoa', $owner[0]->details['Branches']);
+
+        // The owner resetting their own password gets only the reset email, not an alert about it.
+        $me = $this->member('Super Admin', ['name' => 'Owner', 'email' => self::OWNER]);
+        $second->users()->attach($me->id, ['status' => 'active', 'is_default' => false]);
+        $this->post('/forgot-password', ['email' => self::OWNER]);
+        $mine = $this->sentTo(self::OWNER);
+        $this->assertCount(2, $mine);
+        $this->assertSame('Reset your password', $mine[1]->heading);
     }
 
     public function test_a_newer_link_replaces_the_older_one(): void
@@ -107,9 +128,9 @@ class PasswordSelfServiceTest extends TestCase
         $mails = $this->sentTo('kofi@clinic-a.test');
         $this->assertCount(2, $mails);
 
-        $this->get($first)->assertRedirect(route('password.request'));
+        $this->get($first)->assertOk()->assertSee('This reset link no longer works');
         $this->flushSession();
-        $this->get($mails[1]->buttonUrl)->assertRedirect(route('password.offline.form'));
+        $this->get($mails[1]->buttonUrl)->assertOk()->assertSee('You opened the link from your email');
     }
 
     public function test_offline_installs_keep_the_managers_approval(): void
