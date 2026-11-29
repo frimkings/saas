@@ -116,7 +116,7 @@
                             @else
                                 <span class="ui-hint">Paused by one of the clinics; they resume it.</span>
                             @endif
-                            <button type="button" class="ui-button ui-button-danger ui-button-sm" wire:click="setStatus('ended')" wire:confirm="End the link between {{ $link->clinic?->name }} and {{ $link->linkedClinic?->name }}? The clinic can't send new jobs, and a new invite is needed to link again.">End link</button>
+                            <button type="button" class="ui-button ui-button-danger ui-button-sm" wire:click="setStatus('ended')" wire:confirm="End the link between {{ $link->clinic?->name }} and {{ $link->linkedClinic?->name }}? The clinic can't send new jobs; orders not yet started are closed and quotes declined. A new invite is needed to link again.">End link</button>
                         </div>
                     @else
                         <p class="ui-hint" style="margin-top:16px">This link has ended{{ $link->link_status_reason ? ': '.$link->link_status_reason : '' }}.</p>

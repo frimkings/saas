@@ -150,7 +150,9 @@ class OpticalOrderRequest extends Model
     /** Ready or collected: the clinic may ask for a remake. */
     public function canAskRemake(): bool
     {
-        return $this->status === 'accepted' && in_array($this->order_status, ['Ready for Collection', 'Ready', 'Collected'], true);
+        // A job stopped and charged at the clinic's request is marked Collected but was never made.
+        return $this->status === 'accepted' && ! $this->cancel_charged_at
+            && in_array($this->order_status, ['Ready for Collection', 'Ready', 'Collected'], true);
     }
 
     /** "R -1.25 / -0.50 x 180 Add +2.00" for one eye. */

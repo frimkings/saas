@@ -213,7 +213,7 @@
                                 @else
                                     <span class="pc-hint" style="align-self:center">The clinic paused this link, so only they can resume it.</span>
                                 @endif
-                                <button type="button" class="oo-btn danger" wire:click="setLink({{ $viewPartner->id }}, 'ended')" wire:confirm="Unlink {{ $viewPartner->linkedClinic?->name ?? 'this clinic' }}? They can't send new orders. Jobs already sent stay on both sides.">Unlink</button>
+                                <button type="button" class="oo-btn danger" wire:click="setLink({{ $viewPartner->id }}, 'ended')" wire:confirm="Unlink {{ $viewPartner->linkedClinic?->name ?? 'this clinic' }}? They can't send new orders. Orders you have not started are turned down and quotes declined; jobs already started carry on.">Unlink</button>
                             </div>
                         @endif
                     @elseif($viewInvite)
