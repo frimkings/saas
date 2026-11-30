@@ -952,7 +952,10 @@
             <div class="attendance-person space-y-4">
                 @if($manager)
                 <form wire:submit="saveStaff" class="space-y-4 rounded-lg bg-slate-50 p-4">
-                    <label class="flex items-center gap-2 text-sm font-medium text-slate-800"><input type="checkbox" wire:model="staffTracked"> Follow this person's attendance</label>
+                    <div>
+                        <label class="flex items-center gap-2 text-sm font-medium text-slate-800"><input type="checkbox" wire:model="staffTracked"> Follow this person's attendance</label>
+                        <p class="!mb-0 mt-1 pl-6 text-xs text-slate-500">Not followed: their punches are kept, but they are never late or absent, are left out of totals, pay and emails, and do not count towards your plan's staff. Owners on the terminal start not followed.</p>
+                    </div>
                     {{-- Fields side by side, each the width of its column. --}}
                     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.75rem 1rem;align-items:start">
                         <div>

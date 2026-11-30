@@ -87,8 +87,9 @@ class AttendancePushTest extends TestCase
 
         $staff = AttendanceStaff::withoutGlobalScopes()->sole();
         $this->assertSame(['001', 'Ama Mensah', $this->branchId, $this->clinic->id], [$staff->employee_no, $staff->name, $staff->branch_id, $staff->clinic_id]);
-        // Someone new on the terminal is linked to the user of the same name.
+        // Someone new on the terminal is linked to the user of the same name; that user is the owner, so not followed.
         $this->assertSame($this->admin->id, $staff->user_id);
+        $this->assertFalse($staff->is_tracked);
         $this->assertSame(['2026-10-12 07:55:03'], $this->punches());
 
         $device = AttendanceDevice::withoutGlobalScopes()->sole();
@@ -317,8 +318,9 @@ class AttendancePushTest extends TestCase
 
     public function test_the_board_shows_where_everyone_is_right_now(): void
     {
-        // Wednesday the 14th. Ama is in, Kofi came late and stepped out, Esi has not come, Yaw is on leave.
-        $this->push($this->event('001', '2026-10-14T07:58:00+00:00'))->assertOk();
+        // Wednesday the 14th. Abena is in, Kofi came late and stepped out, Esi has not come, Yaw is on leave.
+        // (Not "Ama Mensah": that is the owner, who is not followed.)
+        $this->push($this->event('001', '2026-10-14T07:58:00+00:00', ['name' => 'Abena Asante']))->assertOk();
         $this->push($this->event('002', '2026-10-14T08:40:00+00:00', ['name' => 'Kofi Boateng']))->assertOk();
         $this->push($this->event('002', '2026-10-14T09:30:00+00:00', ['name' => 'Kofi Boateng']))->assertOk();
         $this->asAdmin();
@@ -330,14 +332,14 @@ class AttendancePushTest extends TestCase
         $board = fn (string $time) => collect(app(AttendanceAnalyzer::class)->today(CarbonImmutable::parse($time)))
             ->mapWithKeys(fn ($person) => [$person['staff']->name => $person['state'].($person['left'] ? ' left' : '').' '.$person['time']])->all();
 
-        $this->assertSame(['Ama Mensah' => 'in 07:58', 'Esi Owusu' => 'missing ', 'Kofi Boateng' => 'out 09:30', 'Yaw Darko' => 'leave '], $board('2026-10-14 10:00'));
+        $this->assertSame(['Abena Asante' => 'in 07:58', 'Esi Owusu' => 'missing ', 'Kofi Boateng' => 'out 09:30', 'Yaw Darko' => 'leave '], $board('2026-10-14 10:00'));
         // Before the grace period is up, someone not in yet is not late.
         $this->assertSame('due ', $board('2026-10-14 08:10')['Esi Owusu']);
         // After closing time, the last punch out is them gone for the day.
         $this->assertSame('out left 09:30', $board('2026-10-14 17:30')['Kofi Boateng']);
         // The next day nobody has punched yet; a Saturday is a day off.
-        $this->assertSame('due ', $board('2026-10-15 07:00')['Ama Mensah']);
-        $this->assertSame('off ', $board('2026-10-17 10:00')['Ama Mensah']);
+        $this->assertSame('due ', $board('2026-10-15 07:00')['Abena Asante']);
+        $this->assertSame('off ', $board('2026-10-17 10:00')['Abena Asante']);
 
         $this->pretendItIs('2026-10-14 10:00:00');
         $this->asAdmin();
