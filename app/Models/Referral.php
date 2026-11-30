@@ -15,13 +15,16 @@ class Referral extends Model
         'letter_type',
         'referred_by',
         'patient_id',
+        'consultation_id',
         'referral_to',
+        'urgency',
         'referral_date',
         'patient_name',
         'patient_age_sex',
         'patient_contact',
         // Referral fields
         'complaint',
+        'history',
         'va_od',
         'va_os',
         'refraction',
@@ -46,6 +49,18 @@ class Referral extends Model
         'printed_by',
         'printed_at',
     ];
+
+    /** How soon the patient should be seen; the usual three referral priorities. */
+    public const URGENCIES = [
+        'routine' => 'Routine',
+        'urgent' => 'Urgent (within a week)',
+        'emergency' => 'Emergency (same day)',
+    ];
+
+    public function consultation()
+    {
+        return $this->belongsTo(Consultations::class, 'consultation_id');
+    }
 
     /** The longest excuse from duty one letter may give; longer needs a medical report and review. */
     public const MAX_EXCUSE_DAYS = 60;

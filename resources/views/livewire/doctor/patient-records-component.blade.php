@@ -80,6 +80,13 @@
                         <i class="fas fa-file-pdf"></i> PDF
                     </button>
                 @endif
+                @if($consultationID && \App\Services\LicenseService::has(\App\Support\Feature::REFERRALS))
+                    {{-- A referral letter filled from this visit: the doctor adds where to and why. --}}
+                    <a href="{{ route('doctor.referrals', ['consultation' => $consultationID]) }}"
+                        class="px-btn px-btn--ghost" title="Write a referral letter from this visit">
+                        <i class="fas fa-paper-plane"></i> Refer
+                    </a>
+                @endif
                 <a href="{{ route('doctor.patient-timeline', $patient) }}"
                     class="px-btn px-btn--icon" title="View Clinical Timeline">
                     <i class="fas fa-stream"></i>
@@ -419,6 +426,21 @@
                         $managementHasErrors = $errors->has('diagnoses') || $errors->has('selectedDiagnoses');
                         $consultationErrorCount = $errors->count();
                     @endphp
+                    @if($newVisitBlock = $this->newVisitBlock)
+                        {{-- No service request for a new visit today: the form is not offered; earlier visits open from History. --}}
+                        <div class="consultation-lock-panel mb-4" role="status" data-new-visit-block>
+                            <div class="flex items-start">
+                                <div class="consultation-lock-icon"><i class="fas fa-lock"></i></div>
+                                <div>
+                                    <div class="font-semibold">{{ $newVisitBlock['title'] }}</div>
+                                    <div>{{ $newVisitBlock['body'] }}</div>
+                                    @if($consultationCount > 0)
+                                        <button type="button" wire:click="switchTab('history')" class="ui-button ui-button-secondary ui-button-sm mt-2"><i class="fas fa-history mr-1"></i>Open an earlier visit</button>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+                    @else
                     <form wire:submit="{{ $isEditMode ? 'updateConsultation' : 'createConsultation' }}" x-data="{dirty:false,saving:false,destroy(){window.consultationDirty=false}}" @consultation-form-clean.window="dirty=false; saving=false; window.consultationDirty=false" @input.capture="dirty=true" @change.capture="dirty=true" @submit="saving=true" x-init="$watch('dirty',v=>window.consultationDirty=v); window.consultationDirty=false">
                         <nav class="consultation-step-nav" data-tour="cx-steps" aria-label="Consultation sections">
                             <a href="#consultation-section-history" class="{{ $historyHasErrors ? 'has-error' : '' }}"><span>1</span> History @if($historyHasErrors)<i class="fas fa-exclamation-circle"></i>@endif</a>
@@ -934,6 +956,7 @@
                             </button>
                         </div>
                     </form>
+                    @endif
                 </div>
             @endif
 
@@ -1121,13 +1144,16 @@
                                                 $isDispensed = $item['is_dispensed'] ?? false;
                                                 $isPurchased = $item['purchased'] ?? false;
                                                 $isRefunded  = $item['is_refunded'] ?? false;
-                                                $isLocked    = $isDispensed || $isPurchased || $isRefunded;
+                                                // Another doctor's line: seen here, changed or removed only by them.
+                                                $isOthers    = filled($item['added_by'] ?? null) && (int) $item['added_by'] !== (int) auth()->id();
+                                                $isLocked    = $isDispensed || $isPurchased || $isRefunded || $isOthers;
                                                 $isEditingFreq = $editingFrequencyIndex === $index;
                                                 $categoryName = strtolower(trim($item['category_name'] ?? ''));
                                                 $isDrug = ($item['is_drug'] ?? false) || in_array($categoryName, ['drug', 'drugs'], true);
                                                 $lineForm = $isDrug ? \App\Support\Clinical\DrugCourse::form($item) : null;
                                                 $eyeMode = \App\Enums\DosageForm::eyeMode($lineForm);
-                                                $billableLineTotal = $isLocked ? 0 : (float) ($item['total'] ?? 0);
+                                                $isSettled = $isDispensed || $isPurchased || $isRefunded;
+                                                $billableLineTotal = $isSettled ? 0 : (float) ($item['total'] ?? 0);
                                             @endphp
                                             <tr class="prescription-row {{ $isLocked ? 'prescription-row--dispensed table-secondary' : '' }}">
                                                 <td class="text-center py-1 px-1 align-middle">{{ $index + 1 }}</td>
@@ -1290,7 +1316,10 @@
                                                 
                                                 <td class="py-1 px-1 align-middle"><small class="font-semibold" style="font-size: 11px;">{{ currency() }} {{ number_format($item['price'], 2) }}</small></td>
                                                 <td class="py-1 px-1 align-middle">
-                                                    @if($isLocked)
+                                                    @if($isOthers && ! $isSettled)
+                                                        <strong class="text-teal-700 font-semibold" style="font-size: 12px;">{{ currency() }} {{ number_format($billableLineTotal, 2) }}</strong>
+                                                        <small class="block text-slate-500" style="font-size: 9px;" title="Only the doctor who prescribed it can change or remove it">Another doctor's</small>
+                                                    @elseif($isLocked)
                                                         @if($isRefunded)
                                                             <span class="inline-flex items-center rounded text-xs font-semibold bg-red-100 text-red-800 px-1.5 py-0.5" style="font-size: 9px;"><i class="fas fa-undo"></i> Refunded</span>
                                                         @elseif($isDispensed)
@@ -1410,9 +1439,13 @@
                                                 </div>
                                             </td>
                                             <td class="text-center py-1 px-1 align-middle">
+                                                @if(filled($drug['prescribed_by'] ?? null) && (int) $drug['prescribed_by'] !== (int) auth()->id())
+                                                    <span class="text-xs text-slate-500" title="Only the doctor who prescribed it can remove it">Another doctor's</span>
+                                                @else
                                                 <button type="button" wire:click="removeOutsideDrug({{ $index }})" class="ui-button ui-button-sm ui-button-danger py-0 px-1" title="Remove {{ $drug['name'] }}" aria-label="Remove {{ $drug['name'] }}">
                                                     <i class="fas fa-trash"></i>
                                                 </button>
+                                                @endif
                                             </td>
                                         </tr>
                                         @include('livewire.doctor.partials.drug-note-row', ['list' => 'outside', 'index' => $index, 'line' => $drug, 'locked' => false, 'colspan' => 5])
@@ -1485,7 +1518,7 @@
                         @if($refractionMode === 'locked')
                             <div class="mb-3 rounded-lg border px-3 py-2 text-sm border-amber-200 bg-amber-50 text-amber-900" role="status">
                                 <i class="fas fa-lock mr-1" aria-hidden="true"></i>
-                                <strong>View only.</strong> A spectacle order was made from this refraction, so it can no longer be changed. Use a clinical addendum for later findings.
+                                <strong>View only.</strong> The glasses made from this refraction have been sent to the lab, so it can no longer be changed. Use a clinical addendum for later findings.
                             </div>
                         @elseif($refractionMode === 'correction')
                             <div class="mb-3 rounded-lg border px-3 py-2 text-sm border-amber-200 bg-amber-50 text-amber-900" role="status">

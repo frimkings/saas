@@ -320,6 +320,69 @@ class LensOrder extends Model
         return $this->hasMany(LensOrderEvent::class)->orderBy('id');
     }
 
+    /** From the lab on (sent, in production, ready, collected) the glasses are being made: the refraction is fixed. */
+    public const RX_FIXED = ['Sent to Lab', 'In Lab', 'In Production', 'Ready for Collection', 'Ready', 'Collected'];
+
+    /** Orders made from a refraction, directly or through the optical prescription copied from it. */
+    public function scopeFromRefraction($query, int $refractionId)
+    {
+        return $query->where(fn ($q) => $q->where('refraction_id', $refractionId)
+            ->orWhereIn('optical_prescription_id', OpticalPrescription::withoutGlobalScopes()->where('refraction_id', $refractionId)->select('id')));
+    }
+
+    /** A refraction can be edited until an order made from it is sent to the lab (a cancelled order does not count). */
+    public static function lockingRefraction(int $refractionId): ?self
+    {
+        return static::withoutGlobalScopes()->fromRefraction($refractionId)->where('status', '!=', 'Cancelled')
+            ->where(fn ($q) => $q->whereNotNull('sent_to_lab_at')->orWhereIn('status', self::RX_FIXED))
+            ->first();
+    }
+
+    /**
+     * A refraction was edited while orders made from it wait to go to the lab: their copy of the prescription
+     * (sphere, cylinder, axis, ADD per eye) takes the new values, fitting measurements stay, and each changed
+     * order says so in its history, since a lens set aside for the old power may no longer fit.
+     *
+     * @return int orders changed
+     */
+    public static function refreshPrescriptionFrom(Refractions $refraction): int
+    {
+        $new = [
+            'od' => ['sph' => $refraction->subjective_od_sphere, 'cyl' => $refraction->subjective_od_cylinder, 'axis' => $refraction->subjective_od_axis, 'add' => $refraction->subjective_od_add],
+            'os' => ['sph' => $refraction->subjective_os_sphere, 'cyl' => $refraction->subjective_os_cylinder, 'axis' => $refraction->subjective_os_axis, 'add' => $refraction->subjective_os_add],
+        ];
+        $same = fn ($a, $b) => is_numeric($a) && is_numeric($b) ? abs((float) $a - (float) $b) < 0.001 : (string) $a === (string) $b;
+        $changed = 0;
+
+        $orders = static::withoutGlobalScopes()->fromRefraction($refraction->id)->whereNotIn('status', ['Cancelled', ...self::RX_FIXED])
+            ->whereNull('sent_to_lab_at')->get();
+        foreach ($orders as $order) {
+            $snapshot = $order->prescription_snapshot ?? [];
+            $differs = false;
+            foreach ($new as $eye => $values) {
+                foreach ($values as $field => $value) {
+                    if (! $same(data_get($snapshot, "$eye.$field"), $value)) $differs = true;
+                    data_set($snapshot, "$eye.$field", $value);
+                }
+            }
+            if (! $differs) continue;
+            $order->forceFill(['prescription_snapshot' => $snapshot])->saveQuietly();
+            $order->events()->create([
+                'clinic_id' => $order->clinic_id, 'branch_id' => $order->branch_id, 'user_id' => auth()->id(),
+                'from_status' => $order->status, 'to_status' => (string) $order->status,
+                'note' => 'Prescription changed on the refraction by '.(auth()->user()?->name ?? 'the doctor').'. Check the lens chosen still fits the new power.',
+            ]);
+            $changed++;
+        }
+        foreach (OpticalPrescription::withoutGlobalScopes()->where('refraction_id', $refraction->id)->get() as $rx) {
+            $measurements = $rx->measurements ?? [];
+            foreach ($new as $eye => $values) foreach ($values as $field => $value) data_set($measurements, "$eye.$field", $value);
+            $rx->forceFill(['measurements' => $measurements])->saveQuietly();
+        }
+
+        return $changed;
+    }
+
     protected static function booted(): void
     {
         // Every screen and service changes status through the model, so record each change here.
