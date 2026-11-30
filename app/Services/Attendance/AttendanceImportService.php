@@ -53,14 +53,35 @@ class AttendanceImportService
         });
     }
 
-    /** Someone new on the terminal is linked to the one clinic user with the same name, unless that user is linked already. */
+    /**
+     * Someone new on the terminal is linked to the one clinic user with the same name, unless that user is linked
+     * already. An owner (on the terminal to open the door, say) is not staff to be counted: they start not followed,
+     * and a manager can tick "Follow this person's attendance" to count them after all.
+     */
     public function linkAccount(AttendanceStaff $staff, $accounts): void
     {
         $matches = $accounts->filter(fn ($user) => self::plainName($user->name) === self::plainName($staff->name));
         if ($matches->count() !== 1 || AttendanceStaff::query()->where('user_id', $matches->first()->id)->exists()) {
             return;
         }
-        $staff->update(['user_id' => $matches->first()->id]);
+        $userId = $matches->first()->id;
+        $staff->update(['user_id' => $userId] + (self::isOwner($userId) ? ['is_tracked' => false] : []));
+    }
+
+    /** Is this user an Owner of the clinic in use (by their place in the clinic, or their role at one of its branches)? */
+    public static function isOwner(int $userId): bool
+    {
+        $clinicId = app(\App\Support\Tenancy\TenantContext::class)->clinicId();
+        if (! $clinicId) {
+            return false;
+        }
+        $owner = \App\Support\Access\RoleMap::OWNER;
+
+        return DB::table('clinic_user')->where('clinic_id', $clinicId)->where('user_id', $userId)->where('status', 'active')
+            ->where('clinic_role', 'like', '%'.$owner.'%')->exists()
+            || DB::table('branch_user_role')->join('roles', 'roles.id', '=', 'branch_user_role.role_id')
+                ->join('branches', 'branches.id', '=', 'branch_user_role.branch_id')
+                ->where('branches.clinic_id', $clinicId)->where('branch_user_role.user_id', $userId)->where('roles.name', $owner)->exists();
     }
 
     /** "Dr. Ama  MENSAH" -> "AMA MENSAH": names compared without titles, case, dots or extra spaces. */

@@ -635,6 +635,27 @@ class AttendanceTest extends TestCase
         $this->assertSame($ama->id, AttendanceStaff::where('employee_no', '001')->value('user_id'));
         $this->assertNull(AttendanceStaff::where('employee_no', '002')->value('user_id'));
         $this->assertNull(AttendanceStaff::where('employee_no', '004')->value('user_id'));
+        $this->assertTrue((bool) AttendanceStaff::where('employee_no', '001')->value('is_tracked'), 'staff are followed');
+    }
+
+    /** An owner on the terminal (to open the door, say) is not staff to be counted: not followed until a manager says so. */
+    public function test_an_owner_found_on_the_terminal_starts_not_followed(): void
+    {
+        $owner = $this->clinicUser('Dr. Ama MENSAH');
+        $ownerRole = \Spatie\Permission\Models\Role::firstOrCreate(['name' => \App\Support\Access\RoleMap::OWNER, 'guard_name' => 'web']);
+        $branchId = (int) app(\App\Support\Tenancy\TenantContext::class)->branch()->id;
+        \Illuminate\Support\Facades\DB::table('branch_user_role')->insert(['branch_id' => $branchId, 'user_id' => $owner->id, 'role_id' => $ownerRole->id]);
+        $this->assertTrue(AttendanceImportService::isOwner($owner->id));
+
+        $this->importFixture();
+
+        $ama = AttendanceStaff::where('employee_no', '001')->firstOrFail();
+        $this->assertSame([$owner->id, false], [$ama->user_id, $ama->is_tracked]);
+        $this->assertTrue(AttendanceStaff::where('employee_no', '002')->firstOrFail()->is_tracked, 'everyone else is followed');
+
+        // A manager can follow the owner after all.
+        Livewire::test(AttendanceComponent::class)->call('openStaff', $ama->id)->set('staffTracked', true)->call('saveStaff')->assertHasNoErrors();
+        $this->assertTrue($ama->fresh()->is_tracked);
     }
 
     public function test_a_person_is_linked_to_a_user_account_by_hand(): void
