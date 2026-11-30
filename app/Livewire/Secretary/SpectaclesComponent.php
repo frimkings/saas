@@ -80,6 +80,8 @@ class SpectaclesComponent extends Component
     public array $branchLabOptions = [];
     public ?int $branchLabOptionsFor = null;
     public string $branchLabLensKey = '';
+    /** Create Order dialog: '' = here or an outside lab (Lab fields), else the clinic's lab branch id that makes it. */
+    public $makeAt = '';
     public $showFrameResults = false;
     public $showLensResults  = false;
 
@@ -582,7 +584,35 @@ class SpectaclesComponent extends Component
         $this->labCost              = 0;
         $this->showFrameResults     = false;
         $this->showLensResults      = false;
+        // A branch without a lab usually sends to the clinic's lab branch: chosen already when there is one.
+        $labs = app(\App\Services\Optical\BranchLabService::class)->labBranches(app(\App\Support\Tenancy\TenantContext::class)->branchId());
+        $this->makeAt               = $labs->count() === 1 ? (string) $labs->first()->id : '';
+        $this->resetBranchLabCheck();
         $this->resetErrorBag();
+    }
+
+    public function updatedMakeAt(): void
+    {
+        $this->resetBranchLabCheck();
+    }
+
+    /** In the Create Order dialog: the lab branch's stock lenses for this refraction. */
+    public function checkLensesForNewOrder(): void
+    {
+        if ($this->makeAt === '' || !$this->selectedRefractionId) return;
+        $draft = (new LensOrder)->forceFill([
+            'refraction_id' => (int) $this->selectedRefractionId,
+            'branch_id' => app(\App\Support\Tenancy\TenantContext::class)->branchId(),
+        ]);
+        $this->resetBranchLabCheck();
+        try {
+            $this->branchLabOptions = app(\App\Services\Optical\BranchLabService::class)->checkLenses($draft, (int) $this->makeAt);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->addError('makeAt', collect($e->errors())->flatten()->first());
+            return;
+        }
+        $this->branchLabOptionsFor = 0; // 0 = the order being created
+        $this->branchLabLensKey = (string) (collect($this->branchLabOptions)->firstWhere('status', 'available')['key'] ?? '');
     }
 
     public function closeOrderModal()
@@ -722,7 +752,22 @@ class SpectaclesComponent extends Component
             'pickUpDate'  => $order->pickUpDate,
         ]);
 
+        // Made at the clinic's lab branch: sent there at once, with the lenses picked in the dialog held for it.
+        $labBranchId = !$this->bulkRunning && $this->makeAt !== '' ? (int) $this->makeAt : null;
+        $picked = $labBranchId && $this->branchLabOptionsFor === 0 && $this->branchLabLensKey !== ''
+            ? collect($this->branchLabOptions)->firstWhere('key', $this->branchLabLensKey) : null;
+
         $this->closeOrderModal();
+        if ($labBranchId) {
+            try {
+                $order = app(\App\Services\Optical\BranchLabService::class)->send($order, $labBranchId, Auth::user(), '', $picked['key'] ?? null, $picked['split'] ?? []);
+                $this->resetBranchLabCheck();
+                $this->dispatch('notify', ...['type' => 'success', 'message' => "Order {$orderId} created and sent to the ".$order->labBranch?->name.' lab'.($picked ? ', lenses held there' : '').'.']);
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $this->dispatch('notify', ...['type' => 'warning', 'message' => "Order {$orderId} created but not sent: ".collect($e->errors())->flatten()->first().' Send it from the order.']);
+            }
+            return;
+        }
         if (!$this->bulkRunning) $this->dispatch('notify', ...['type' => 'success', 'message' => "Order {$orderId} created for {$refraction->consultation->patient->name}!"]);
     }
 

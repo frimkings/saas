@@ -765,9 +765,53 @@
                                 <label class="so-form-field"><span>Lens <strong>*</strong></span><select wire:model.live="selectedLensId"><option value="">Select lens</option>@foreach($availableLenses as $lens)<option value="{{ $lens->id }}">{{ $lens->name }} ({{ $lens->made_to_order ? 'Made to order' : $lens->quantity }})</option>@endforeach</select>@error('selectedLensId')<small>{{ $message }}</small>@enderror</label>
                             @endif
                         </div>
+                        @if($labBranches->isNotEmpty())
+                            <div class="so-form-field so-order-notes" data-tour="sp-make-at">
+                                <span>Who makes the glasses?</span>
+                                <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Who makes the glasses">
+                                    @foreach($labBranches as $labBranch)
+                                        <label class="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm cursor-pointer {{ $makeAt === (string) $labBranch->id ? 'border-teal-600 bg-teal-50 font-semibold' : 'border-slate-200' }}">
+                                            <input type="radio" wire:model.live="makeAt" value="{{ $labBranch->id }}"> Our {{ $labBranch->name }} lab
+                                        </label>
+                                    @endforeach
+                                    <label class="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm cursor-pointer {{ $makeAt === '' ? 'border-teal-600 bg-teal-50 font-semibold' : 'border-slate-200' }}">
+                                        <input type="radio" wire:model.live="makeAt" value=""> Here, or an outside lab
+                                    </label>
+                                </div>
+                                @error('makeAt')<small>{{ $message }}</small>@enderror
+                                @if($makeAt !== '')
+                                    @php $makeAtName = $labBranches->firstWhere('id', (int) $makeAt)?->name; @endphp
+                                    <div class="mt-2">
+                                        <button type="button" wire:click="checkLensesForNewOrder" class="so-btn so-btn-sm"><i class="fas fa-search"></i> Check {{ $makeAtName }} lenses</button>
+                                        <small class="so-field-hint">Optional. Nothing else to fill in: the {{ $makeAtName }} lab gets the prescription, frame and lens from this order.</small>
+                                        @if($branchLabOptionsFor === 0)
+                                            <div class="mt-2 space-y-1" role="radiogroup" aria-label="Lenses at the lab">
+                                                @forelse($branchLabOptions as $lensOption)
+                                                    <label class="flex items-start gap-2 rounded border px-2 py-1 text-xs {{ $branchLabLensKey === $lensOption['key'] ? 'border-teal-500 bg-teal-50' : 'border-slate-200' }}" wire:key="new-lab-lens-{{ md5($lensOption['key']) }}">
+                                                        <input type="radio" wire:model.live="branchLabLensKey" value="{{ $lensOption['key'] }}" class="mt-0.5">
+                                                        <span><b>{{ $lensOption['design'] }}</b> ·
+                                                            @foreach(['od' => 'R', 'os' => 'L'] as $eyeKey => $eyeLabel)
+                                                                {{ $eyeLabel }}: @if($lensOption[$eyeKey]['source'] === 'stock')<span class="font-semibold text-green-700">In stock ({{ $lensOption[$eyeKey]['free'] }})</span>@else<span class="font-semibold text-amber-700">Order in</span>@endif{{ $eyeKey === 'od' ? ' · ' : '' }}
+                                                            @endforeach
+                                                        </span>
+                                                    </label>
+                                                @empty
+                                                    <small class="block text-amber-800">No stock lens at the {{ $makeAtName }} lab fits this prescription. Send it anyway: they order the lenses in.</small>
+                                                @endforelse
+                                                @if($branchLabOptions)
+                                                    <label class="flex items-center gap-2 text-xs"><input type="radio" wire:model.live="branchLabLensKey" value=""> Let the lab choose</label>
+                                                @endif
+                                            </div>
+                                        @endif
+                                    </div>
+                                @endif
+                            </div>
+                        @endif
+                        @if($makeAt === '' || $labBranches->isEmpty())
                         <label class="so-form-field"><span>Lab</span><input type="text" wire:model="labName"></label>
                         <label class="so-form-field"><span>Lab reference</span><input type="text" wire:model="labReference"></label>
                         <label class="so-form-field"><span>Lab cost</span><input type="number" min="0" step="0.01" wire:model="labCost">@error('labCost')<small>{{ $message }}</small>@enderror</label>
+                        @endif
                         <label class="so-form-field">
                             <span>Pickup date <strong>*</strong></span>
                             <input type="date" wire:model.live="pickUpDate" min="{{ date('Y-m-d') }}">
@@ -783,7 +827,7 @@
                     <footer class="so-modal-footer no-pad">
                         <button type="button" wire:click="closeOrderModal" class="so-btn so-btn-light">Cancel</button>
                         <button type="submit" wire:loading.attr="disabled" wire:target="createOrder" class="so-btn so-btn-primary">
-                            <span wire:loading.remove wire:target="createOrder"><i class="fas fa-check"></i> Create Order</span>
+                            <span wire:loading.remove wire:target="createOrder"><i class="fas fa-check"></i> {{ $makeAt !== '' && $labBranches->isNotEmpty() ? 'Create and send to '.($labBranches->firstWhere('id', (int) $makeAt)?->name ?? 'the').' lab' : 'Create Order' }}</span>
                             <span wire:loading wire:target="createOrder"><i class="fas fa-circle-notch fa-spin"></i> Creating</span>
                         </button>
                     </footer>

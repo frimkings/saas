@@ -41,7 +41,7 @@ final class TourCatalog
         'clinic.insurer-payments' => 1,
         'clinic.scans' => 2,
         'clinic.optical-sent' => 6,
-        'clinic.spectacles' => 3,
+        'clinic.spectacles' => 4,
         'clinic.optical-owed' => 1,
         'clinic.patient-history' => 1,
         'clinic.consultation' => 1,
@@ -153,7 +153,7 @@ final class TourCatalog
             $send ? ['target' => 'send-to-optical', 'title' => 'Send to an optical centre', 'body' => 'The paper plane sends the prescription to a linked optical centre instead of ordering here. Follow it under Optical Centres in the menu. A sent patient cannot also be ordered here.'] : null,
             ['target' => 'sp-tick', 'title' => 'Several at once', 'body' => 'Tick rows, or this box for the whole page. On To order, create orders for all of them with one pickup date (only patients whose frame and lens are on the POS sale)'.($send ? ', or send them all to one optical centre' : '').'. On the orders lists, move them to the next status together. Any that cannot be done are listed with the reason.'],
             ['title' => 'Changed your mind?', 'body' => 'Cancel an order with a reason: the stock it took goes back and the patient returns to To order, to order again or send out. Money paid at POS is refunded at the POS, not here.'.($send ? ' A job already started at an optical centre: use Ask to cancel under Optical Centres.' : '')],
-            ($c['labBranch'] ?? null) ? ['target' => 'sp-list', 'title' => 'Made at '.($c['labBranch'] === 'another branch' ? "another branch's lab" : 'the '.$c['labBranch'].' lab'), 'body' => 'Open a Pending order. In the Workflow box, Check lenses shows which lenses the lab has for this prescription, In stock or Order in for each eye: pick one and it is held for you. Then press Send to '.($c['labBranch'] === 'another branch' ? 'lab' : $c['labBranch'].' lab').'. The order shows where it is (waiting, on the bench, sent back) and you can call it back until they start it; held lenses go back on the lab\'s shelf. When the glasses arrive, press Ready as usual: the patient is told, and the bill and collection stay here.'] : null,
+            ($c['labBranch'] ?? null) ? ['target' => 'sp-list', 'title' => 'Made at '.($c['labBranch'] === 'another branch' ? "another branch's lab" : 'the '.$c['labBranch'].' lab'), 'body' => 'When you create an order, Who makes the glasses? is already set to the '.($c['labBranch'] === 'another branch' ? 'lab branch' : $c['labBranch'].' lab').': the Lab fields go away and Create sends it there at once. Check lenses shows which lenses the lab has for this prescription, In stock or Order in for each eye: pick one and it is held for you. An order made here first can still be sent from its Workflow box. The order shows where it is (waiting, on the bench, sent back) and you can call it back until they start it; held lenses go back on the lab\'s shelf. When the glasses arrive, press Ready as usual: the patient is told, and the bill and collection stay here.'] : null,
             ($c['branches'] ?? false) ? ['title' => 'Glasses made for another branch', 'body' => 'Under Ready, find a patient whose glasses are ready at another branch and press Hand over here. The bill must be paid first, at any branch (Outstanding Balances, All branches). The other branch sees it as collected.'] : null,
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];

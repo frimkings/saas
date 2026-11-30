@@ -227,6 +227,48 @@ class BranchLabTest extends TestCase
         $this->assertSame(['consumed', 'consumed'], $this->lensLines($order)->pluck('status')->all());
     }
 
+    public function test_the_create_dialog_sends_to_the_lab_branch_in_one_step(): void
+    {
+        $this->clinicWithLabBranch();
+        $this->lab->update(['is_lab' => true]);
+        $this->accraLensStock(2);
+        $order = $this->pendingOrder();
+        $refractionId = $order->refraction_id;
+        $order->forceDelete(); // the refraction waits for its order again
+
+        // A paid glasses bill for it.
+        $category = \App\Models\Category::firstOrCreate(['name' => 'Frames'], ['type' => 'frame', 'user_id' => auth()->id()]);
+        $lensCategory = \App\Models\Category::firstOrCreate(['name' => 'Lenses'], ['type' => 'lens', 'user_id' => auth()->id()]);
+        $refraction = Refractions::with('consultation')->findOrFail($refractionId);
+        $sale = \App\Models\Sales::create(['user_id' => auth()->id(), 'patient_id' => $refraction->consultation->patient_id, 'consultation_id' => $refraction->consultation_id,
+            'transaction_id' => 'TXN-BL-1', 'business_line' => 'clinic', 'total_amount' => 500, 'amount_paid' => 500, 'payment_status' => 'paid', 'bill_status' => 'open']);
+        foreach ([['Kumasi Frame', $category], ['SV Lens', $lensCategory]] as [$name, $cat]) {
+            $product = \App\Models\Product::create(['user_id' => auth()->id(), 'name' => $name, 'category_id' => $cat->id, 'batch_number' => 'B-'.random_int(1000, 9999),
+                'manufacture_date' => now()->subYear()->toDateString(), 'expiry_date' => now()->addYears(3)->toDateString(), 'quantity' => 5, 'cost_price' => 20, 'selling_price' => 250]);
+            \App\Models\SaleItem::create(['sale_id' => $sale->id, 'product_id' => $product->id, 'prescribed_quantity' => 1, 'dispensed_quantity' => 0, 'selling_price' => 250, 'subtotal' => 0]);
+        }
+
+        // Accra is already chosen, the outside-lab fields are gone, and the lens check works before the order exists.
+        $page = Livewire::test(SpectaclesComponent::class)->call('openOrderModal', $refractionId)
+            ->assertSet('makeAt', (string) $this->lab->id)->assertSee('Who makes the glasses?')->assertSee('Create and send to Accra lab')
+            ->assertDontSee('Lab reference')
+            ->call('checkLensesForNewOrder')->assertSee('In stock (2)');
+        $this->assertNotSame('', $page->get('branchLabLensKey'));
+        $page->call('createOrder')->assertHasNoErrors()->assertSet('showOrderModal', false);
+
+        $created = LensOrder::where('refraction_id', $refractionId)->sole();
+        $this->assertSame(['In Lab', $this->lab->id, 'sent'], [$created->status, (int) $created->lab_branch_id, $created->branch_lab_status]);
+        $this->assertSame(['held', 'held'], $this->lensLines($created)->pluck('status')->all());
+
+        // "Here, or an outside lab" brings the Lab fields back and makes a plain Pending order.
+        $created->update(['status' => 'Cancelled']);
+        app(BranchLabService::class)->releaseLenses($created);
+        Livewire::test(SpectaclesComponent::class)->call('openOrderModal', $refractionId)
+            ->set('makeAt', '')->assertSee('Lab reference')->assertSee('Create Order')->call('createOrder')->assertHasNoErrors();
+        $plain = LensOrder::where('refraction_id', $refractionId)->where('status', '!=', 'Cancelled')->sole();
+        $this->assertSame(['Pending', null], [$plain->status, $plain->lab_branch_id]);
+    }
+
     public function test_held_lenses_go_back_when_the_order_is_called_back_or_cancelled(): void
     {
         $this->clinicWithLabBranch();
