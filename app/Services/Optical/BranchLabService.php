@@ -7,6 +7,7 @@ use App\Models\AuditTrail;
 use App\Models\Branch;
 use App\Models\LensOrder;
 use App\Models\User;
+use App\Services\OpticalLensAvailabilityService;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -47,14 +48,46 @@ class BranchLabService
     }
 
     /** Kumasi sends a waiting order to the Accra lab. */
-    public function send(LensOrder $order, int $labBranchId, User $by, string $note = ''): LensOrder
+    /** The order's prescription as lens measurements (sph/cyl/add per eye), for the stock check. */
+    public function measurements(LensOrder $order): array
+    {
+        if ($order->prescription_snapshot) return (array) $order->prescription_snapshot;
+        $refraction = $order->refraction;
+        if (! $refraction) return [];
+
+        return \App\Services\OpticalLinks\OpticalLinkService::rxFromRefraction($refraction);
+    }
+
+    /**
+     * The lab branch's lens stock for this prescription: one option per lens design, each eye
+     * "stock" (with how many are free) or "special_order". Same lenses the lab itself would offer.
+     */
+    public function checkLenses(LensOrder $order, int $labBranchId): array
+    {
+        $lab = $this->labBranches((int) $order->branch_id)->firstWhere('id', $labBranchId);
+        if (! $lab) throw ValidationException::withMessages(['labBranchId' => 'Choose a branch with an optical lab.']);
+        $measurements = $this->measurements($order);
+        if (! is_numeric(data_get($measurements, 'od.sph')) || ! is_numeric(data_get($measurements, 'os.sph'))) {
+            throw ValidationException::withMessages(['labBranchId' => 'The refraction has no sphere for both eyes, so lenses cannot be checked. The lab can still choose them.']);
+        }
+
+        return app(TenantContext::class)->atBranch(Branch::findOrFail($lab->id), fn () => collect(app(OpticalLensAvailabilityService::class)->stockOptions($measurements, $order->id))
+            ->filter(fn ($option) => ! empty($option['split']))
+            ->map(fn ($option) => [
+                'key' => $option['key'], 'design' => $option['design'], 'status' => $option['status'], 'split' => $option['split'],
+                'od' => ['source' => $option['split']['od'], 'free' => (int) $option['od_quantity']],
+                'os' => ['source' => $option['split']['os'], 'free' => (int) $option['os_quantity']],
+            ])->take(12)->values()->all());
+    }
+
+    public function send(LensOrder $order, int $labBranchId, User $by, string $note = '', ?string $lensKey = null, array $lensSplit = []): LensOrder
     {
         $lab = $this->labBranches((int) $order->branch_id)->firstWhere('id', $labBranchId);
         if (! $lab) {
             throw ValidationException::withMessages(['labBranchId' => 'Choose a branch with an optical lab.']);
         }
 
-        return DB::transaction(function () use ($order, $lab, $by, $note) {
+        return DB::transaction(function () use ($order, $lab, $by, $note, $lensKey, $lensSplit) {
             $order = LensOrder::withoutGlobalScope('branch')->whereKey($order->id)->lockForUpdate()->firstOrFail();
             if ($order->status !== 'Pending') {
                 throw ValidationException::withMessages(['labBranchId' => 'Only an order that has not gone to a lab yet can be sent ('.$order->order_id.' is '.$order->status.').']);
@@ -69,6 +102,8 @@ class BranchLabService
                 'sent_to_lab_at' => now(),
                 'status_changed_at' => now(),
             ]);
+            $lensText = $lensKey ? $this->holdLabLenses($order, Branch::findOrFail($lab->id), $lensKey, $lensSplit) : null;
+            if ($lensText) $note = trim(trim($note).' Lenses: '.$lensText.'.');
             $this->note($order, 'Sent to the '.$lab->name.' lab by '.$by->name.' - '.now()->format('d M Y H:i').(trim($note) !== '' ? ': '.trim($note) : ''));
             $order->save();
             $this->audit('spectacles.sent_to_branch_lab', $order, ['status' => 'Pending'], ['status' => 'In Lab', 'lab_branch' => $lab->name]);
@@ -87,6 +122,40 @@ class BranchLabService
     public function start(LensOrder $order, User $by): LensOrder
     {
         return $this->labStep($order, ['sent'], 'bench', $by, 'Started at the %s lab by %s');
+    }
+
+    /**
+     * Hold the picked lenses in the lab branch's stock for this order (as the lab's own jobs do).
+     * Eyes the lab doesn't stock become lenses to order in. Returns what was picked, for the note.
+     */
+    private function holdLabLenses(LensOrder $order, Branch $lab, string $key, array $split): string
+    {
+        $measurements = $this->measurements($order);
+        $availability = app(OpticalLensAvailabilityService::class);
+
+        return app(TenantContext::class)->atBranch($lab, function () use ($order, $key, $split, $measurements, $availability) {
+            $option = $availability->resolveStockOption($measurements, $key, $split, $order->id);
+            $productIds = collect($option['eyes'] ?? [])->where('source', 'stock')->pluck('product_id')->unique()->all();
+            \App\Models\OpticalProductStock::whereIn('optical_product_id', $productIds)->lockForUpdate()->get();
+            $option = $availability->resolveStockOption($measurements, $key, $option['split'], $order->id);
+            $availability->writeLensLines($order, $option, true);
+
+            return $option['design'].' (R '.($option['split']['od'] === 'stock' ? 'from stock' : 'to order').', L '.($option['split']['os'] === 'stock' ? 'from stock' : 'to order').')';
+        });
+    }
+
+    /** Lenses held at the lab for this order go back on the shelf (called back or cancelled). */
+    public function releaseLenses(LensOrder $order): void
+    {
+        \App\Models\OpticalOrderLensLine::withoutGlobalScope('branch')->where('lens_order_id', $order->id)
+            ->whereIn('status', ['held', 'quoted', 'ordered'])->update(['status' => 'released']);
+    }
+
+    /** The lens lines for this order at its lab: held, taken from stock, or to order. */
+    public static function lensLines(LensOrder $order)
+    {
+        return \App\Models\OpticalOrderLensLine::withoutGlobalScope('branch')->with('product:id,name')
+            ->where('lens_order_id', $order->id)->where('status', '!=', 'released')->orderBy('eye')->get();
     }
 
     /** The lab is done: the glasses go back to the branch that took the order. */
@@ -116,6 +185,7 @@ class BranchLabService
             $lab = $order->labBranch()->value('name');
             $order->fill(['status' => 'Pending', 'lab_branch_id' => null, 'branch_lab_status' => null,
                 'branch_lab_sent_at' => null, 'sent_to_lab_at' => null, 'status_changed_at' => now()]);
+            $this->releaseLenses($order);
             $this->note($order, 'Called back from the '.$lab.' lab by '.$by->name.' - '.now()->format('d M Y H:i'));
             $order->save();
             $this->audit('spectacles.branch_lab_recalled', $order, ['status' => 'In Lab', 'lab_branch' => $lab], ['status' => 'Pending']);
@@ -151,6 +221,8 @@ class BranchLabService
                 throw ValidationException::withMessages(['job' => 'This job has already moved on ('.(self::STATUSES[$order->branch_lab_status] ?? $order->branch_lab_status).').']);
             }
             $old = $order->branch_lab_status;
+            // Glazing takes the held lenses out of this lab's stock (the lab is the branch working now).
+            if ($old === 'sent') app(OpticalLensAvailabilityService::class)->consumeForGlazing($order);
             $order->branch_lab_status = $to;
             if ($to === 'returned') $order->branch_lab_returned_at = now();
             $this->note($order, sprintf($noteFormat, $order->labBranch()->value('name'), $by->name).' - '.now()->format('d M Y H:i'));

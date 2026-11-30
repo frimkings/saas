@@ -503,6 +503,31 @@
                                         @foreach($labBranches as $labBranch)<option value="{{ $labBranch->id }}">{{ $labBranch->name }}</option>@endforeach
                                     </select>
                                 @endif
+                                @php $oneLab = $labBranches->count() === 1 ? $labBranches->first() : null; @endphp
+                                <button type="button" wire:click="checkBranchLabLenses({{ $activeOrder->id }}{{ $oneLab ? ', '.$oneLab->id : '' }})" class="so-btn so-btn-sm mb-1" data-tour="sp-branch-lab-check">
+                                    <i class="fas fa-search"></i> Check {{ $oneLab ? $oneLab->name.' ' : '' }}lenses
+                                </button>
+                                @if($branchLabOptionsFor === $activeOrder->id)
+                                    <div class="mb-2 space-y-1" role="radiogroup" aria-label="Lenses at the lab">
+                                        @forelse($branchLabOptions as $lensOption)
+                                            <label class="flex items-start gap-2 rounded border px-2 py-1 text-xs {{ $branchLabLensKey === $lensOption['key'] ? 'border-teal-500 bg-teal-50' : 'border-slate-200' }}" wire:key="lab-lens-{{ md5($lensOption['key']) }}">
+                                                <input type="radio" wire:model.live="branchLabLensKey" value="{{ $lensOption['key'] }}" class="mt-0.5">
+                                                <span><b>{{ $lensOption['design'] }}</b>
+                                                    <span class="block">
+                                                        @foreach(['od' => 'R', 'os' => 'L'] as $eyeKey => $eyeLabel)
+                                                            {{ $eyeLabel }}: @if($lensOption[$eyeKey]['source'] === 'stock')<span class="font-semibold text-green-700">In stock ({{ $lensOption[$eyeKey]['free'] }})</span>@else<span class="font-semibold text-amber-700">Order in</span>@endif{{ $eyeKey === 'od' ? ' · ' : '' }}
+                                                        @endforeach
+                                                    </span>
+                                                </span>
+                                            </label>
+                                        @empty
+                                            <p class="text-xs text-amber-800 !mb-0">No stock lens at the lab fits this prescription. Send it anyway: the lab orders the lenses in.</p>
+                                        @endforelse
+                                        @if($branchLabOptions)
+                                            <label class="flex items-center gap-2 text-xs"><input type="radio" wire:model.live="branchLabLensKey" value=""> Let the lab choose</label>
+                                        @endif
+                                    </div>
+                                @endif
                                 <input type="text" wire:model="branchLabNote" class="ui-input mb-1" maxlength="500" placeholder="Note for the lab (optional)" aria-label="Note for the lab">
                                 @error('branchLabId')<small class="text-red-700 block">{{ $message }}</small>@enderror
                                 <button type="button"

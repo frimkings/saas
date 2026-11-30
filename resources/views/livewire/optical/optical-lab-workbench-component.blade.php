@@ -49,20 +49,43 @@
         </div>
     @endif
 
-    @if($branchJobs->isNotEmpty())
+    @if($branchJobCounts->isNotEmpty())
         <section class="ui-panel bg-white p-4 wb-noprint" data-tour="opt-lab-branch-jobs" aria-label="Jobs from other branches">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <h2 class="text-base font-bold text-slate-900"><i class="fas fa-code-branch mr-1 text-indigo-700"></i>From other branches <span class="ui-muted text-sm font-normal">· {{ $branchJobs->count() }} {{ \Illuminate\Support\Str::plural('job', $branchJobs->count()) }} to make and send back</span></h2>
-                <span class="ui-muted text-xs">Their branch keeps the bill and hands the glasses over.</span>
+                <h2 class="text-base font-bold text-slate-900"><i class="fas fa-code-branch mr-1 text-indigo-700"></i>From other branches</h2>
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="inline-flex rounded-lg border border-slate-200 overflow-hidden text-xs" role="group" aria-label="Open or sent back">
+                        <button type="button" wire:click="setBranchJobView('open')" class="px-3 py-1.5 {{ $branchJobView === 'open' ? 'bg-teal-700 text-white' : 'bg-white' }}" aria-pressed="{{ $branchJobView === 'open' ? 'true' : 'false' }}">To make</button>
+                        <button type="button" wire:click="setBranchJobView('done')" class="px-3 py-1.5 {{ $branchJobView === 'done' ? 'bg-teal-700 text-white' : 'bg-white' }}" aria-pressed="{{ $branchJobView === 'done' ? 'true' : 'false' }}">Sent back · 30 days</button>
+                    </div>
+                    @if($branchJobCounts->count() > 1)
+                        <select wire:model.live="branchJobFrom" class="ui-input !w-44 text-xs" aria-label="From which branch">
+                            <option value="">All branches</option>
+                            @foreach($branchJobCounts as $count)<option value="{{ $count['id'] }}">{{ $count['name'] }}</option>@endforeach
+                        </select>
+                    @endif
+                </div>
             </div>
+            <div class="flex flex-wrap gap-2 mb-3" data-tour="opt-lab-branch-counts">
+                @foreach($branchJobCounts as $count)
+                    <button type="button" wire:click="$set('branchJobFrom', '{{ $branchJobFrom === (string) $count['id'] ? '' : $count['id'] }}')" class="rounded-lg border px-3 py-2 text-left text-xs {{ $branchJobFrom === (string) $count['id'] ? 'border-teal-600 bg-teal-50' : 'border-slate-200 bg-white' }}" aria-pressed="{{ $branchJobFrom === (string) $count['id'] ? 'true' : 'false' }}">
+                        <b class="block text-sm text-slate-900">{{ $count['name'] }}</b>
+                        {{ $count['waiting'] }} waiting · {{ $count['bench'] }} on the bench · {{ $count['sent_back'] }} sent back
+                        @if($count['avg_days'] !== null)<span class="block ui-muted">about {{ $count['avg_days'] }} {{ $count['avg_days'] == 1 ? 'day' : 'days' }} at the lab</span>@endif
+                    </button>
+                @endforeach
+            </div>
+            @if($branchJobs->isEmpty())
+                <p class="ui-muted text-sm !mb-0">{{ $branchJobView === 'open' ? 'Nothing to make for other branches right now.' : 'Nothing sent back in the last 30 days.' }}</p>
+            @else
             <div class="overflow-x-auto">
                 <table class="ui-table mb-0 text-sm">
-                    <thead><tr><th>Job</th><th>Patient</th><th>Prescription</th><th>Frame / lens</th><th>Due</th><th></th></tr></thead>
+                    <thead><tr><th>Job</th><th>Patient</th><th>Prescription</th><th>Frame / lenses</th><th>{{ $branchJobView === 'open' ? 'Due' : 'Sent back' }}</th><th></th></tr></thead>
                     <tbody>
                     @foreach($branchJobs as $job)
-                        @php $rx = $job->refraction; @endphp
+                        @php $rx = $job->refraction; $jobLenses = $branchJobLenses->get($job->id, collect()); @endphp
                         <tr wire:key="branch-job-{{ $job->id }}">
-                            <td><b>{{ $job->order_id }}</b><span class="block text-xs font-semibold text-indigo-800">from {{ $job->branch?->name }}</span><span class="block text-xs ui-muted">{{ \App\Services\Optical\BranchLabService::STATUSES[$job->branch_lab_status] ?? '' }}</span></td>
+                            <td><b>{{ $job->order_id }}</b><span class="block text-xs font-semibold text-indigo-800">from {{ $job->branch?->name }}</span><span class="block text-xs ui-muted">{{ $job->status === 'Cancelled' ? 'Cancelled' : (\App\Services\Optical\BranchLabService::STATUSES[$job->branch_lab_status] ?? '') }}</span></td>
                             <td>{{ $rx?->consultation?->patient?->name ?? $job->customer_name ?? '—' }}<span class="block text-xs ui-muted">{{ $rx?->consultation?->patient?->pxnumber }}</span></td>
                             <td class="text-xs">
                                 @if($rx)
@@ -73,13 +96,22 @@
                             </td>
                             <td class="text-xs">
                                 <span class="block">{{ $job->own_frame ? 'Own frame' : ($job->frameProduct?->name ?? $job->frame_model_number ?? '—') }}@if($job->frame_model_number && ! $job->own_frame && $job->frameProduct) · {{ $job->frame_model_number }}@endif</span>
-                                <span class="block">{{ $job->lensProduct?->name ?? '—' }}</span>
-                                @if($lastNote = collect(explode("
-", (string) $job->notes))->last(fn ($line) => str_contains($line, 'lab by') && str_contains($line, ': ')))<span class="block ui-muted">{{ \Illuminate\Support\Str::after(trim($lastNote, '[]'), ': ') }}</span>@endif
+                                @forelse($jobLenses as $lensLine)
+                                    <span class="block">{{ strtoupper($lensLine->eye) === 'OD' ? 'R' : 'L' }}: {{ $lensLine->product?->name ?? 'Lens' }} · <span class="{{ $lensLine->source === 'stock' ? 'text-green-700' : 'text-amber-700' }} font-semibold">{{ match($lensLine->status) { 'held' => 'held in stock', 'consumed' => 'taken from stock', 'ordered' => 'to order in', 'received' => 'arrived', default => $lensLine->status } }}</span></span>
+                                @empty
+                                    <span class="block">{{ $job->lensProduct?->name ?? 'Lenses: lab chooses' }}</span>
+                                @endforelse
+                                @if($lastNote = collect(explode("\n", (string) $job->notes))->last(fn ($line) => str_contains($line, 'lab by') && str_contains($line, ': ')))<span class="block ui-muted">{{ \Illuminate\Support\Str::after(trim($lastNote, '[]'), ': ') }}</span>@endif
                             </td>
-                            <td class="text-xs">{{ $job->pickUpDate ? \Carbon\Carbon::parse($job->pickUpDate)->format('d M') : '—' }}<span class="block ui-muted">sent {{ $job->branch_lab_sent_at?->format('d M H:i') }}</span></td>
+                            <td class="text-xs">
+                                @if($branchJobView === 'open')
+                                    {{ $job->pickUpDate ? \Carbon\Carbon::parse($job->pickUpDate)->format('d M') : '—' }}<span class="block ui-muted">sent {{ $job->branch_lab_sent_at?->format('d M H:i') }}</span>
+                                @else
+                                    {{ $job->branch_lab_returned_at?->format('d M H:i') }}<span class="block ui-muted">{{ $job->branch_lab_sent_at && $job->branch_lab_returned_at ? 'took '.$job->branch_lab_sent_at->diffForHumans($job->branch_lab_returned_at, true) : '' }}</span>
+                                @endif
+                            </td>
                             <td class="text-right whitespace-nowrap">
-                                @if($canBench)
+                                @if($canBench && $branchJobView === 'open')
                                     @if($job->branch_lab_status === 'sent')
                                         <button type="button" class="oo-btn" wire:click="startBranchJob({{ $job->id }})">Start</button>
                                     @endif
@@ -91,6 +123,7 @@
                     </tbody>
                 </table>
             </div>
+            @endif
         </section>
     @endif
 

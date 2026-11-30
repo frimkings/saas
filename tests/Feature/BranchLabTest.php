@@ -49,7 +49,8 @@ class BranchLabTest extends TestCase
         $clearance = CashierPatientClearance::create(['user_id' => auth()->id(), 'patient_id' => $patient->id, 'clearance_date' => now()->toDateString(), 'payment_status' => 'Paid']);
         $consultation = Consultations::create(['user_id' => auth()->id(), 'patient_id' => $patient->id, 'clearance_id' => $clearance->id, 'chiefComplaint' => 'Glasses']);
         $refraction = Refractions::create(['user_id' => auth()->id(), 'consultation_id' => $consultation->id, 'refractionOD' => '-1.25/-0.50x180', 'refractionOS' => '-1.00', 'refractionOD_distance_va' => '6/6', 'refractionOS_distance_va' => '6/6',
-            'pd' => 62, 'lensType' => 'Single vision', 'dispensing_required' => true, 'dispensing_authorized_at' => now()]);
+            'pd' => 62, 'lensType' => 'Single vision', 'dispensing_required' => true, 'dispensing_authorized_at' => now(),
+            'subjective_od_sphere' => 0.25, 'subjective_od_cylinder' => 0, 'subjective_os_sphere' => 0.25, 'subjective_os_cylinder' => 0]);
 
         return LensOrder::create(['user_id' => auth()->id(), 'refraction_id' => $refraction->id, 'order_id' => $orderId, 'status' => 'Pending',
             'frame_model_number' => 'RB-2140', 'frame_price' => 300, 'lens_price' => 100, 'pickUpDate' => now()->addWeek()->toDateString()]);
@@ -100,7 +101,7 @@ class BranchLabTest extends TestCase
             ->assertSee('from Main')->assertSee('-1.25/-0.50x180')->assertSee('Ama Kumasi')
             ->call('startBranchJob', $order->id);
         $this->assertSame('bench', LensOrder::withoutGlobalScope('branch')->find($order->id)->branch_lab_status);
-        $bench->call('sendBackBranchJob', $order->id)->assertDontSee('to make and send back');
+        $bench->call('sendBackBranchJob', $order->id)->assertSee('Nothing to make for other branches right now.');
         $back = LensOrder::withoutGlobalScope('branch')->find($order->id);
         $this->assertSame(['returned', 'In Lab'], [$back->branch_lab_status, $back->status]);
         $this->assertNotNull($back->branch_lab_returned_at);
@@ -170,6 +171,111 @@ class BranchLabTest extends TestCase
         $service->send($order, $this->lab->id, auth()->user());
         $order->update(['status' => 'Cancelled']);
         $this->at($this->lab);
-        Livewire::test(OpticalLabWorkbenchComponent::class)->assertDontSee('to make and send back');
+        Livewire::test(OpticalLabWorkbenchComponent::class)->assertDontSee('ORD-BL1');
+    }
+
+    /** +0.25 single vision lenses on the Accra lab's shelf. */
+    private function accraLensStock(int $shelf): \App\Models\OpticalProduct
+    {
+        $this->at($this->lab);
+        $lens = app(\App\Services\OpticalLensReceivingService::class)->receive(
+            ['range' => 'Accra SV', 'design' => 'Single Vision', 'index' => '1.56', 'coating' => 'AR', 'diameter' => 65, 'sphere' => '0.25', 'power' => '0.00'],
+            $shelf, ['unit_cost' => 10, 'unit_price' => 30]);
+        $this->at($this->branch);
+
+        return $lens;
+    }
+
+    private function accraShelf(\App\Models\OpticalProduct $lens): int
+    {
+        return (int) \App\Models\OpticalProductStock::withoutGlobalScope('branch')->where('branch_id', $this->lab->id)->where('optical_product_id', $lens->id)->value('quantity');
+    }
+
+    private function lensLines(LensOrder $order)
+    {
+        return \App\Models\OpticalOrderLensLine::withoutGlobalScope('branch')->where('lens_order_id', $order->id)->orderBy('eye')->get();
+    }
+
+    public function test_kumasi_checks_accra_lenses_holds_a_pair_and_accra_uses_them(): void
+    {
+        $this->clinicWithLabBranch();
+        $this->lab->update(['is_lab' => true]);
+        $lens = $this->accraLensStock(3);
+        $order = $this->pendingOrder();
+
+        // Main sees the Accra shelf (Main has no lens stock of its own) and the pair is picked for it.
+        $page = Livewire::test(SpectaclesComponent::class)->call('selectRefraction', $order->refraction_id)->assertSee('Check Accra lenses')
+            ->call('checkBranchLabLenses', $order->id, $this->lab->id)->assertHasNoErrors()
+            ->assertSee('Accra SV')->assertSee('In stock (3)');
+        $this->assertNotSame('', $page->get('branchLabLensKey'));
+        $page->call('sendToBranchLab', $order->id, $this->lab->id)->assertHasNoErrors();
+
+        $lines = $this->lensLines($order);
+        $this->assertSame(['held', 'held'], $lines->pluck('status')->all());
+        $this->assertSame([$this->lab->id], $lines->pluck('branch_id')->map(fn ($id) => (int) $id)->unique()->values()->all());
+        $this->assertStringContainsString('Lenses: Accra SV', $order->fresh()->notes);
+        $this->assertSame(3, $this->accraShelf($lens), 'held, not taken yet');
+
+        // Another check now sees one free lens at Accra.
+        $second = $this->pendingOrder('ORD-BL2');
+        $this->assertSame(1, app(BranchLabService::class)->checkLenses($second, $this->lab->id)[0]['od']['free']);
+
+        // Accra starts the job: the pair leaves Accra's shelf.
+        $this->at($this->lab);
+        Livewire::test(OpticalLabWorkbenchComponent::class)->assertSee('held in stock')->call('startBranchJob', $order->id);
+        $this->assertSame(1, $this->accraShelf($lens));
+        $this->assertSame(['consumed', 'consumed'], $this->lensLines($order)->pluck('status')->all());
+    }
+
+    public function test_held_lenses_go_back_when_the_order_is_called_back_or_cancelled(): void
+    {
+        $this->clinicWithLabBranch();
+        $this->lab->update(['is_lab' => true]);
+        $lens = $this->accraLensStock(2);
+        $order = $this->pendingOrder();
+        $service = app(BranchLabService::class);
+        $pick = $service->checkLenses($order, $this->lab->id)[0];
+
+        $service->send($order, $this->lab->id, auth()->user(), '', $pick['key'], $pick['split']);
+        $service->recall($order->fresh(), auth()->user());
+        $this->assertSame(0, $this->lensLines($order)->where('status', 'held')->count());
+        $this->assertSame(2, $service->checkLenses($order->fresh(), $this->lab->id)[0]['od']['free']);
+
+        $service->send($order->fresh(), $this->lab->id, auth()->user(), '', $pick['key'], $pick['split']);
+        Livewire::test(SpectaclesComponent::class)->call('openCancelConfirm', $order->id)->set('cancelReason', 'Patient changed mind')->call('confirmCancelOrder');
+        $this->assertSame('Cancelled', $order->fresh()->status);
+        $this->assertSame(0, $this->lensLines($order)->where('status', 'held')->count());
+        $this->assertSame(2, $this->accraShelf($lens));
+    }
+
+    public function test_the_lab_tracks_jobs_by_branch_and_the_owner_sees_them_on_all_branches(): void
+    {
+        $this->clinicWithLabBranch();
+        $this->lab->update(['is_lab' => true]);
+        $third = $this->clinic->branches()->create(['code' => 'TKD', 'name' => 'Takoradi', 'is_default' => false, 'is_active' => true]);
+        $third->users()->attach(auth()->id(), ['status' => 'active', 'is_default' => false]);
+        DB::table('branch_user_role')->insert(['branch_id' => $third->id, 'user_id' => auth()->id(), 'role_id' => Role::findByName('Super Admin')->id, 'created_at' => now(), 'updated_at' => now()]);
+        $all = [$this->branch->id, $this->lab->id, $third->id];
+        $service = app(BranchLabService::class);
+
+        app(TenantContext::class)->set(auth()->user(), $this->clinic, $this->branch, $all);
+        $service->send($this->pendingOrder('ORD-MAIN1'), $this->lab->id, auth()->user());
+        $done = $this->pendingOrder('ORD-MAIN2');
+        $service->send($done, $this->lab->id, auth()->user());
+        app(TenantContext::class)->set(auth()->user(), $this->clinic, $third, $all);
+        $service->send($this->pendingOrder('ORD-TKD1'), $this->lab->id, auth()->user());
+
+        app(TenantContext::class)->set(auth()->user(), $this->clinic, $this->lab, $all);
+        $service->sendBack(LensOrder::withoutGlobalScope('branch')->find($done->id), auth()->user());
+
+        Livewire::test(OpticalLabWorkbenchComponent::class)
+            ->assertSee('Takoradi')->assertSee('1 waiting · 0 on the bench · 1 sent back')
+            ->assertSee('ORD-MAIN1')->assertSee('ORD-TKD1')->assertDontSee('ORD-MAIN2')
+            ->set('branchJobFrom', (string) $third->id)->assertSee('ORD-TKD1')->assertDontSee('ORD-MAIN1')
+            ->set('branchJobFrom', '')->call('setBranchJobView', 'done')->assertSee('ORD-MAIN2')->assertDontSee('ORD-TKD1');
+
+        app(TenantContext::class)->set(auth()->user(), $this->clinic, $this->branch, $all);
+        Livewire::test(\App\Livewire\Admin\BranchesOverviewComponent::class)
+            ->assertSee('made at another branch')->assertSee('Takoradi');
     }
 }

@@ -59,6 +59,23 @@
             </table>
         </div>
     </section>
+
+    @if($labRows->isNotEmpty())
+        <section class="ui-panel bg-white" data-tour="branches-lab">
+            <div class="ui-section-heading"><strong><i class="fas fa-flask mr-1" aria-hidden="true"></i>Glasses made at another branch's lab</strong></div>
+            <div class="ui-table-wrap">
+                <table class="ui-table w-full text-xs">
+                    <thead><tr><th>From</th><th>Lab</th><th class="ui-number">Sent</th><th class="ui-number">Back</th><th class="ui-number">At the lab now</th><th class="ui-number">Average time at the lab</th></tr></thead>
+                    <tbody>
+                        @foreach($labRows as $labRow)
+                            <tr><td><b>{{ $labRow['from'] }}</b></td><td>{{ $labRow['lab'] }}</td><td class="ui-number">{{ $labRow['sent'] }}</td><td class="ui-number">{{ $labRow['back'] }}</td><td class="ui-number">{{ $labRow['at_lab'] }}</td>
+                                <td class="ui-number">{{ $labRow['avg_days'] !== null ? $labRow['avg_days'].' '.($labRow['avg_days'] == 1 ? 'day' : 'days') : '—' }}</td></tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    @endif
     @endif
     <p class="ui-muted text-xs">Billed is what each branch charged (before refunds). Cash taken is money received at that branch's till, including bills from other branches paid there. Reports, cash book and day close on the other pages are for the branch that is open; use Open to switch.</p>
 </div>

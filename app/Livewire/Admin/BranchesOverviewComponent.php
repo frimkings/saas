@@ -97,8 +97,26 @@ class BranchesOverviewComponent extends Component
         ]);
         $totals = collect(['billed', 'cash', 'expenses', 'visits', 'owed', 'ready'])->mapWithKeys(fn ($key) => [$key => $rows->sum($key)])->all();
 
+        // Glasses one branch sent to another's lab (BranchLabService): sent and back in the period, at the lab now.
+        $labJobs = LensOrder::withoutGlobalScope('branch')->whereIn('branch_id', $ids)->whereNotNull('lab_branch_id')
+            ->where(fn ($q) => $q->whereBetween('branch_lab_sent_at', [$start, $end])->orWhereBetween('branch_lab_returned_at', [$start, $end])
+                ->orWhere(fn ($open) => $open->whereIn('branch_lab_status', ['sent', 'bench'])->whereNotIn('status', ['Cancelled', 'Collected'])))
+            ->selectRaw('branch_id, lab_branch_id,
+                SUM(branch_lab_sent_at BETWEEN ? AND ?) AS sent,
+                SUM(branch_lab_status IN (\'sent\', \'bench\') AND status NOT IN (\'Cancelled\', \'Collected\')) AS at_lab,
+                SUM(branch_lab_returned_at BETWEEN ? AND ?) AS back,
+                AVG(CASE WHEN branch_lab_returned_at BETWEEN ? AND ? THEN TIMESTAMPDIFF(HOUR, branch_lab_sent_at, branch_lab_returned_at) END) AS avg_hours',
+                [$start, $end, $start, $end, $start, $end])
+            ->groupBy('branch_id', 'lab_branch_id')->get();
+        $labNames = Branch::withoutGlobalScopes()->whereIn('id', $labJobs->pluck('lab_branch_id'))->pluck('name', 'id');
+        $labRows = $labJobs->map(fn ($row) => [
+            'from' => $names[$row->branch_id] ?? 'Branch', 'lab' => $labNames[$row->lab_branch_id] ?? 'Lab',
+            'sent' => (int) $row->sent, 'at_lab' => (int) $row->at_lab, 'back' => (int) $row->back,
+            'avg_days' => $row->avg_hours !== null ? round($row->avg_hours / 24, 1) : null,
+        ])->sortBy('from')->values();
+
         return view('livewire.admin.branches-overview-component', [
-            'rows' => $rows, 'totals' => $totals, 'start' => $start, 'end' => $end,
+            'rows' => $rows, 'totals' => $totals, 'start' => $start, 'end' => $end, 'labRows' => $labRows,
             'current' => app(TenantContext::class)->branchId(),
             'single' => count($ids) < 2,
         ])->layout('layouts.admin.admin-layout');
