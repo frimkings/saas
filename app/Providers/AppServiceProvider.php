@@ -47,6 +47,9 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->registerIndexedDateFilters();
 
+        // One password rule everywhere a password is chosen: at least 6 characters, with letters and numbers.
+        \Illuminate\Validation\Rules\Password::defaults(fn () => \Illuminate\Validation\Rules\Password::min(6)->letters()->numbers());
+
         // Kept report figures for past months refresh when a row dated in them changes.
         \Illuminate\Support\Facades\Event::listen(['eloquent.saved: *', 'eloquent.deleted: *'], function (string $event, array $payload): void {
             if (($payload[0] ?? null) instanceof \Illuminate\Database\Eloquent\Model) \App\Support\FinanceCache::touched($payload[0]);

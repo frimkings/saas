@@ -13,7 +13,7 @@
                 @method('PUT')
                 <label style="display:block;margin:14px 0 6px;font-weight:700">Temporary password</label>
                 <input type="password" name="current_password" required autocomplete="current-password" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid #cbd5e1;border-radius:8px">
-                <label style="display:block;margin:14px 0 6px;font-weight:700">New password</label>
+                <label style="display:block;margin:14px 0 6px;font-weight:700">New password <span style="font-weight:400;color:#64748b">(6+ characters, letters and numbers)</span></label>
                 <input type="password" name="password" required autocomplete="new-password" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid #cbd5e1;border-radius:8px">
                 <label style="display:block;margin:14px 0 6px;font-weight:700">Confirm new password</label>
                 <input type="password" name="password_confirmation" required autocomplete="new-password" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid #cbd5e1;border-radius:8px">

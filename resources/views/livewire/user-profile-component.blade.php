@@ -232,7 +232,7 @@
                                        id="pwField"
                                        wire:model="password"
                                        class="ui-input @error('password') is-invalid @enderror"
-                                       placeholder="Min 8 characters"
+                                       placeholder="6+ characters, letters and numbers"
                                        oninput="updateStrength(this.value)">
                                 <div class="flex">
                                     <button type="button" class="ui-button ui-button-secondary" onclick="togglePw('pwField',this)">

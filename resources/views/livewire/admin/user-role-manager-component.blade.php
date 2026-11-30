@@ -377,7 +377,7 @@
                                 @enderror
                             </div>
                             <small class="mt-1 block text-xs text-slate-500">
-                                {{ $isEdit ? 'Leave blank to keep the current password. ' : '' }}At least 6 characters. This is a starting password: they must choose their own when they first sign in.
+                                {{ $isEdit ? 'Leave blank to keep the current password. ' : '' }}At least 6 characters, with letters and numbers. This is a starting password: they must choose their own when they first sign in.
                             </small>
                         </div>
 
@@ -681,7 +681,7 @@
                                     id="reset-password"
                                     wire:model.live.debounce.400ms="newPassword"
                                     class="ui-input @error('newPassword') is-invalid @enderror"
-                                    placeholder="Min. 6 characters">
+                                    placeholder="6+ characters, letters and numbers">
                                 <div class="flex">
                                     <button type="button"
                                         class="ui-button ui-button-secondary password-toggle"
@@ -695,7 +695,7 @@
                                     <div class="ui-error">{{ $message }}</div>
                                 @enderror
                             </div>
-                            <small class="mt-1 block text-xs text-slate-500">At least 6 characters. Give it to them in person: they must change it when they next sign in.</small>
+                            <small class="mt-1 block text-xs text-slate-500">At least 6 characters, with letters and numbers. Give it to them in person: they must change it when they next sign in.</small>
                         </div>
 
                         <div class="mb-0">

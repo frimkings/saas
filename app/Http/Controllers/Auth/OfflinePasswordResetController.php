@@ -138,7 +138,7 @@ class OfflinePasswordResetController extends Controller
         $viaLink = $this->viaLink($req);
         $request->validate([
             'code'                  => [$viaLink ? 'nullable' : 'required', 'string', 'max:12'],
-            'password'              => ['required', 'confirmed', Password::min(6)],
+            'password'              => ['required', 'confirmed', Password::defaults()],
             'password_confirmation' => 'required',
         ]);
 

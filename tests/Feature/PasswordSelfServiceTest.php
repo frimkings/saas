@@ -117,6 +117,19 @@ class PasswordSelfServiceTest extends TestCase
         $this->assertSame('Reset your password', $mine[1]->heading);
     }
 
+    public function test_a_new_password_needs_letters_and_numbers_and_six_characters(): void
+    {
+        $staff = $this->member('Doctor', ['name' => 'Kofi Doctor', 'email' => 'kofi@clinic-a.test']);
+        $this->post('/forgot-password', ['email' => 'kofi@clinic-a.test']);
+        $this->get($this->sentTo('kofi@clinic-a.test')[0]->buttonUrl)->assertOk();
+
+        foreach (['abcdef', '123456', 'ab12'] as $weak) {
+            $this->post(route('password.offline.update'), ['password' => $weak, 'password_confirmation' => $weak])->assertSessionHasErrors('password');
+        }
+        $this->post(route('password.offline.update'), ['password' => 'abc123', 'password_confirmation' => 'abc123'])->assertRedirect(route('login'));
+        $this->assertTrue(Hash::check('abc123', $staff->fresh()->password));
+    }
+
     public function test_a_newer_link_replaces_the_older_one(): void
     {
         $staff = $this->member('Doctor', ['email' => 'kofi@clinic-a.test']);

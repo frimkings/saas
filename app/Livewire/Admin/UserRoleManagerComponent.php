@@ -88,8 +88,8 @@ class UserRoleManagerComponent extends Component
             'name'           => 'required|min:3',
             'email'          => 'required|email|unique:users,email,' . $this->userId,
             'password'       => $this->isEdit
-                ? ['nullable', 'confirmed', Password::min(6)]
-                : ['required', 'confirmed', Password::min(6)],
+                ? ['nullable', 'confirmed', Password::defaults()]
+                : ['required', 'confirmed', Password::defaults()],
             'password_confirmation' => $this->isEdit ? 'nullable' : 'required',
             'roleAssignmentMode' => 'required|in:shared,custom',
             'selectedRoles'  => 'required_if:roleAssignmentMode,shared|array',
@@ -552,7 +552,7 @@ class UserRoleManagerComponent extends Component
     {
         abort_if(!$this->canManageUsers(), 403);
         $this->validate([
-            'newPassword'             => ['required', 'same:newPasswordConfirmation', Password::min(6)],
+            'newPassword'             => ['required', 'same:newPasswordConfirmation', Password::defaults()],
             'newPasswordConfirmation' => 'required',
         ], [
             'newPassword.same' => 'Passwords do not match.',
@@ -658,8 +658,8 @@ class UserRoleManagerComponent extends Component
                 continue;
             }
 
-            if (mb_strlen($password) < 6) {
-                $results['errors'][] = "Row {$rowNum}: password must be at least 6 characters.";
+            if (mb_strlen($password) < 6 || ! preg_match('/\pL/u', $password) || ! preg_match('/\pN/u', $password)) {
+                $results['errors'][] = "Row {$rowNum}: password must be at least 6 characters, with letters and numbers.";
                 $results['skipped']++;
                 continue;
             }
