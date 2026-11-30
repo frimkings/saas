@@ -22,7 +22,7 @@
             <h1 class="text-xl font-bold text-slate-900">Lab Workbench</h1>
             <p class="ui-muted text-sm">Glazing, frame transfers, repairs and quality checks. Most urgent jobs are listed first.</p>
         </div>
-        <div class="flex flex-wrap items-center gap-2"><x-guide-tour page="optical.lab" class="oo-btn" /><a data-tour="opt-lab-print" href="{{ route('optical.lab-workbench.print', array_filter(['stage' => $stage !== 'active' ? $stage : null, 'typeFilter' => $typeFilter, 'searchTerm' => $searchTerm])) }}" target="_blank" rel="noopener" class="oo-btn wb-noprint" style="padding:9px 14px" title="Every job in this view with Rx, measurements and frame details">Print bench sheet</a></div>
+        <div class="flex flex-wrap items-center gap-2"><x-guide-tour page="optical.lab" class="oo-btn" :context="['labForBranches' => (bool) app(\App\Support\Tenancy\TenantContext::class)->branch()?->is_lab]" /><a data-tour="opt-lab-print" href="{{ route('optical.lab-workbench.print', array_filter(['stage' => $stage !== 'active' ? $stage : null, 'typeFilter' => $typeFilter, 'searchTerm' => $searchTerm])) }}" target="_blank" rel="noopener" class="oo-btn wb-noprint" style="padding:9px 14px" title="Every job in this view with Rx, measurements and frame details">Print bench sheet</a></div>
     </div>
 
     <x-ui.flash />
@@ -47,6 +47,51 @@
                 </div>
             </div>
         </div>
+    @endif
+
+    @if($branchJobs->isNotEmpty())
+        <section class="ui-panel bg-white p-4 wb-noprint" data-tour="opt-lab-branch-jobs" aria-label="Jobs from other branches">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <h2 class="text-base font-bold text-slate-900"><i class="fas fa-code-branch mr-1 text-indigo-700"></i>From other branches <span class="ui-muted text-sm font-normal">· {{ $branchJobs->count() }} {{ \Illuminate\Support\Str::plural('job', $branchJobs->count()) }} to make and send back</span></h2>
+                <span class="ui-muted text-xs">Their branch keeps the bill and hands the glasses over.</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="ui-table mb-0 text-sm">
+                    <thead><tr><th>Job</th><th>Patient</th><th>Prescription</th><th>Frame / lens</th><th>Due</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach($branchJobs as $job)
+                        @php $rx = $job->refraction; @endphp
+                        <tr wire:key="branch-job-{{ $job->id }}">
+                            <td><b>{{ $job->order_id }}</b><span class="block text-xs font-semibold text-indigo-800">from {{ $job->branch?->name }}</span><span class="block text-xs ui-muted">{{ \App\Services\Optical\BranchLabService::STATUSES[$job->branch_lab_status] ?? '' }}</span></td>
+                            <td>{{ $rx?->consultation?->patient?->name ?? $job->customer_name ?? '—' }}<span class="block text-xs ui-muted">{{ $rx?->consultation?->patient?->pxnumber }}</span></td>
+                            <td class="text-xs">
+                                @if($rx)
+                                    <span class="block">R {{ $rx->refractionOD ?: '—' }}@if($rx->refractionOD_ADD) · add {{ $rx->refractionOD_ADD }}@endif</span>
+                                    <span class="block">L {{ $rx->refractionOS ?: '—' }}@if($rx->refractionOS_ADD) · add {{ $rx->refractionOS_ADD }}@endif</span>
+                                    <span class="block ui-muted">{{ collect([$rx->pd ? 'PD '.$rx->pd : null, $rx->lensType])->filter()->implode(' · ') }}</span>
+                                @else — @endif
+                            </td>
+                            <td class="text-xs">
+                                <span class="block">{{ $job->own_frame ? 'Own frame' : ($job->frameProduct?->name ?? $job->frame_model_number ?? '—') }}@if($job->frame_model_number && ! $job->own_frame && $job->frameProduct) · {{ $job->frame_model_number }}@endif</span>
+                                <span class="block">{{ $job->lensProduct?->name ?? '—' }}</span>
+                                @if($lastNote = collect(explode("
+", (string) $job->notes))->last(fn ($line) => str_contains($line, 'lab by') && str_contains($line, ': ')))<span class="block ui-muted">{{ \Illuminate\Support\Str::after(trim($lastNote, '[]'), ': ') }}</span>@endif
+                            </td>
+                            <td class="text-xs">{{ $job->pickUpDate ? \Carbon\Carbon::parse($job->pickUpDate)->format('d M') : '—' }}<span class="block ui-muted">sent {{ $job->branch_lab_sent_at?->format('d M H:i') }}</span></td>
+                            <td class="text-right whitespace-nowrap">
+                                @if($canBench)
+                                    @if($job->branch_lab_status === 'sent')
+                                        <button type="button" class="oo-btn" wire:click="startBranchJob({{ $job->id }})">Start</button>
+                                    @endif
+                                    <button type="button" class="oo-btn primary" wire:click="sendBackBranchJob({{ $job->id }})" wire:confirm="Glasses for {{ $job->order_id }} done? {{ $job->branch?->name }} is told they're on the way.">Done · send back</button>
+                                @endif
+                            </td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </section>
     @endif
 
     <div class="wb-tiles wb-noprint" data-tour="opt-lab-stages" role="group" aria-label="Workshop stage">

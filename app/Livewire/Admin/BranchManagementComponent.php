@@ -61,6 +61,32 @@ class BranchManagementComponent extends Component
         $branch->update(['is_active' => ! $branch->is_active]);
     }
 
+    /**
+     * Mark a branch whose optical lab glazes for the clinic's other branches (e.g. Accra for
+     * Kumasi). Their Spectacle Orders then offer "Send to Accra lab" (App\Services\Optical\BranchLabService).
+     */
+    public function toggleLab(int $id): void
+    {
+        $clinic = $this->context()->requireClinic();
+        abort_unless(\App\Services\LicenseService::has(\App\Support\Feature::OPTICAL), 403);
+        $branch = $clinic->branches()->whereKey($id)->firstOrFail();
+        if (! $branch->is_lab && ! $branch->is_active) {
+            $this->dispatch('notify', type: 'error', message: 'Enable the branch first.');
+            return;
+        }
+        $open = $branch->is_lab ? \App\Models\LensOrder::withoutGlobalScope('branch')->where('lab_branch_id', $branch->id)
+            ->whereIn('branch_lab_status', ['sent', 'bench'])->whereNotIn('status', ['Cancelled', 'Collected'])->count() : 0;
+        if ($open) {
+            $this->dispatch('notify', type: 'error', message: "{$branch->name} still has {$open} ".\Illuminate\Support\Str::plural('job', $open).' from other branches. Send them back first.');
+            return;
+        }
+        $branch->update(['is_lab' => ! $branch->is_lab]);
+        \App\Models\AuditTrail::record('branch.lab_'.($branch->is_lab ? 'on' : 'off'), $branch->name.($branch->is_lab ? ' glazes for the other branches' : ' no longer glazes for the other branches'), $branch);
+        $this->dispatch('notify', type: 'success', message: $branch->is_lab
+            ? "{$branch->name} now makes glasses for your other branches. They see \"Send to {$branch->name} lab\" on Spectacle Orders."
+            : "{$branch->name} no longer takes glasses from other branches.");
+    }
+
     public function render()
     {
         $clinic = $this->context()->requireClinic();
@@ -69,6 +95,7 @@ class BranchManagementComponent extends Component
             'clinic' => $clinic,
             'branches' => $clinic->branches()->withCount('users')->orderByDesc('is_default')->orderBy('name')->get(),
             'allowance' => $allowance,
+            'labSwitch' => \App\Services\LicenseService::has(\App\Support\Feature::OPTICAL) && $clinic->branches()->count() > 1,
         ])->layout('layouts.admin.admin-layout');
     }
 

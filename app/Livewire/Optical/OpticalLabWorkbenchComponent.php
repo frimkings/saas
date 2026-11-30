@@ -125,6 +125,36 @@ class OpticalLabWorkbenchComponent extends Component
         ];
     }
 
+    /** A job another branch of the clinic sent here (e.g. Kumasi → Accra) goes onto the bench. */
+    public function startBranchJob(int $orderId): void
+    {
+        $this->branchJobStep($orderId, 'start', 'on the bench');
+    }
+
+    /** Done: the glasses go back to the branch that took the order; it tells the patient. */
+    public function sendBackBranchJob(int $orderId): void
+    {
+        $this->branchJobStep($orderId, 'sendBack', 'sent back');
+    }
+
+    private function branchJobStep(int $orderId, string $step, string $done): void
+    {
+        abort_unless(OpticalAccess::bench(auth()->user()), 403, 'Lab staff do this.');
+        $service = app(\App\Services\Optical\BranchLabService::class);
+        $order = $service->incomingQuery((int) app(\App\Support\Tenancy\TenantContext::class)->branchId())->find($orderId);
+        if (! $order) {
+            session()->flash('error', 'This job is no longer at this lab (it may have been cancelled or called back).');
+            return;
+        }
+        try {
+            $order = $service->{$step}($order, auth()->user());
+        } catch (ValidationException $e) {
+            session()->flash('error', collect($e->errors())->flatten()->first());
+            return;
+        }
+        session()->flash('success', $order->order_id.' '.$done.'.'.($step === 'sendBack' ? ' '.$order->branch?->name.' was told.' : ''));
+    }
+
     public function openBulkSendToLab(): void
     {
         abort_unless(OpticalAccess::bench(auth()->user()), 403, 'Lab staff do this.');
@@ -292,6 +322,12 @@ class OpticalLabWorkbenchComponent extends Component
             'labs' => $this->showBulkLab ? \App\Models\Supplier::where('is_active', true)->orderBy('name')->get(['id', 'name', 'lead_time_days']) : collect(),
             'stageCounts' => collect(array_keys(self::STAGES))->mapWithKeys(fn ($key) => [$key => $this->stageQuery($key)->count()]),
             'lateCount' => $lateCount,
+            // Jobs from the clinic's other branches (BranchLabService), while they are here.
+            'branchJobs' => app(\App\Services\Optical\BranchLabService::class)
+                ->incomingQuery((int) app(\App\Support\Tenancy\TenantContext::class)->branchId())
+                ->whereIn('branch_lab_status', ['sent', 'bench'])
+                ->with(['branch:id,name', 'refraction.consultation.patient', 'lensProduct:id,name', 'frameProduct:id,name'])
+                ->orderByRaw('pickUpDate IS NULL')->orderBy('pickUpDate')->oldest('branch_lab_sent_at')->limit(50)->get(),
         ])->layout('layouts.optical');
     }
 }

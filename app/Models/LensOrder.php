@@ -81,6 +81,10 @@ class LensOrder extends Model
         'collection_reminders_sent',
         'last_collection_reminder_at',
         'lab_supplier_id',
+        'lab_branch_id',
+        'branch_lab_status',
+        'branch_lab_sent_at',
+        'branch_lab_returned_at',
         'sent_to_lab_at',
         'expected_back_at',
         'status_changed_at',
@@ -136,6 +140,8 @@ class LensOrder extends Model
         'renewal_date'             => 'date',
         'renewal_reminder_sent_at' => 'datetime',
         'sent_to_lab_at' => 'datetime',
+        'branch_lab_sent_at' => 'datetime',
+        'branch_lab_returned_at' => 'datetime',
         'expected_back_at' => 'date',
         'status_changed_at' => 'datetime',
         'quote_valid_until' => 'date',
@@ -159,6 +165,18 @@ class LensOrder extends Model
     public function purchaseOrderLines()
     {
         return $this->hasMany(OpticalPurchaseOrderLine::class, 'lens_order_id');
+    }
+
+    /** The clinic's own branch lab glazing this order for the branch that took it. */
+    public function labBranch()
+    {
+        return $this->belongsTo(Branch::class, 'lab_branch_id');
+    }
+
+    /** Sent to another branch's lab and not back yet. */
+    public function isAtBranchLab(): bool
+    {
+        return $this->lab_branch_id !== null && in_array($this->branch_lab_status, ['sent', 'bench'], true);
     }
 
     public function remakeOf()

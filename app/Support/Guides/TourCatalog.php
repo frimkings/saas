@@ -22,7 +22,7 @@ final class TourCatalog
         'optical.orders' => 2,
         'optical.order-create' => 3,
         'optical.special-order' => 1,
-        'optical.lab' => 2,
+        'optical.lab' => 3,
         'optical.catalogue' => 1,
         'optical.pos' => 2,
         'optical.requests' => 8,
@@ -41,7 +41,7 @@ final class TourCatalog
         'clinic.insurer-payments' => 1,
         'clinic.scans' => 2,
         'clinic.optical-sent' => 6,
-        'clinic.spectacles' => 2,
+        'clinic.spectacles' => 3,
         'clinic.optical-owed' => 1,
         'clinic.patient-history' => 1,
         'clinic.consultation' => 1,
@@ -76,7 +76,7 @@ final class TourCatalog
             'optical.orders' => self::opticalOrders(),
             'optical.order-create' => self::opticalOrderCreate(),
             'optical.special-order' => self::opticalSpecialOrder($context),
-            'optical.lab' => self::opticalLab(),
+            'optical.lab' => self::opticalLab($context),
             'optical.catalogue' => self::opticalCatalogue($context),
             'optical.pos' => self::opticalPos(),
             'optical.requests' => self::opticalRequests(),
@@ -153,6 +153,7 @@ final class TourCatalog
             $send ? ['target' => 'send-to-optical', 'title' => 'Send to an optical centre', 'body' => 'The paper plane sends the prescription to a linked optical centre instead of ordering here. Follow it under Optical Centres in the menu. A sent patient cannot also be ordered here.'] : null,
             ['target' => 'sp-tick', 'title' => 'Several at once', 'body' => 'Tick rows, or this box for the whole page. On To order, create orders for all of them with one pickup date (only patients whose frame and lens are on the POS sale)'.($send ? ', or send them all to one optical centre' : '').'. On the orders lists, move them to the next status together. Any that cannot be done are listed with the reason.'],
             ['title' => 'Changed your mind?', 'body' => 'Cancel an order with a reason: the stock it took goes back and the patient returns to To order, to order again or send out. Money paid at POS is refunded at the POS, not here.'.($send ? ' A job already started at an optical centre: use Ask to cancel under Optical Centres.' : '')],
+            ($c['labBranch'] ?? null) ? ['target' => 'sp-list', 'title' => 'Made at '.($c['labBranch'] === 'another branch' ? "another branch's lab" : 'the '.$c['labBranch'].' lab'), 'body' => 'Open a Pending order and press Send to '.($c['labBranch'] === 'another branch' ? 'lab' : $c['labBranch'].' lab').' in the Workflow box. The order shows where it is (waiting, on the bench, sent back) and you can call it back until they start it. When the glasses arrive, press Ready as usual: the patient is told, and the bill and collection stay here.'] : null,
             ($c['branches'] ?? false) ? ['title' => 'Glasses made for another branch', 'body' => 'Under Ready, find a patient whose glasses are ready at another branch and press Hand over here. The bill must be paid first, at any branch (Outstanding Balances, All branches). The other branch sees it as collected.'] : null,
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];
@@ -297,7 +298,7 @@ final class TourCatalog
         ]];
     }
 
-    private static function opticalLab(): array
+    private static function opticalLab(array $c = []): array
     {
         return ['key' => 'optical.lab', 'title' => 'Lab Workbench', 'steps' => [
             ['title' => 'The lab\'s to-do list', 'body' => 'Every job to glaze, fit, transfer or repair, the most urgent first. Late jobs are at the top.'],
@@ -306,6 +307,7 @@ final class TourCatalog
             ['target' => 'opt-lab-list', 'title' => 'Work a job', 'body' => 'Each job shows its lenses and whether special-order ones have arrived. Mark a lens as arrived, move the job on, or click it for the full docket.'],
             ['target' => 'opt-lab-select', 'title' => 'Several at once', 'body' => 'Tick jobs (or this box for the whole page) to start edging, send them to one lab, pass QC or print their dockets together. A job that cannot move is skipped with the reason and stays ticked. After sending to a lab you can WhatsApp the lab the whole list.'],
             ['target' => 'opt-lab-print', 'title' => 'On paper', 'body' => 'Print the list for the bench.'],
+            ($c['labForBranches'] ?? false) ? ['title' => 'Jobs from your other branches', 'body' => 'Glasses your other branches send here appear above the stages under From other branches, with the prescription, frame and lens. Press Start when you take one, then Done · send back when it is glazed: that branch is told the glasses are on the way and hands them over. Their bill stays with them.'] : null,
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];
     }
