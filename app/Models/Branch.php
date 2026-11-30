@@ -27,6 +27,7 @@ class Branch extends Model
         'whatsapp_link',
         'is_default',
         'is_active',
+        'is_lab',
     ];
 
     protected $casts = [
@@ -34,6 +35,8 @@ class Branch extends Model
         'till_float' => 'decimal:2',
         'is_active' => 'boolean',
         'online_booking_enabled' => 'boolean',
+        // Glazes spectacle orders for the clinic's other branches (App\Services\Optical\BranchLabService).
+        'is_lab' => 'boolean',
         // SMS limit (App\Services\Messaging\BranchSmsLimits); set through that service, not mass assignment.
         'sms_limit' => 'integer',
         'sms_used' => 'integer',

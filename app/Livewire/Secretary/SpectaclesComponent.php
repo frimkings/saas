@@ -73,6 +73,13 @@ class SpectaclesComponent extends Component
     public $labReference     = '';
     public $labCost          = 0;
     public $statusOverrideReason = '';
+    /** 30 Nov 2026: a branch without a lab sends orders to the clinic's lab branch (BranchLabService). */
+    public $branchLabId = '';
+    public string $branchLabNote = '';
+    /** Lens options at the lab branch for the open order (BranchLabService::checkLenses), and the one picked. */
+    public array $branchLabOptions = [];
+    public ?int $branchLabOptionsFor = null;
+    public string $branchLabLensKey = '';
     public $showFrameResults = false;
     public $showLensResults  = false;
 
@@ -408,6 +415,13 @@ class SpectaclesComponent extends Component
             return;
         }
 
+        // Still at the clinic's other branch's lab: it comes back first, unless a manager overrides with a reason.
+        if ($order->isAtBranchLab() && in_array($newStatus, ['Ready', 'Collected'], true)
+            && !(\App\Support\Access\Access::can('spectacles.override') && trim($this->statusOverrideReason) !== '')) {
+            $this->dispatch('notify', ...['type' => 'warning', 'message' => 'This order is still at the '.($order->labBranch?->name ?? 'other branch').' lab. Mark it Ready once they send it back.']);
+            return;
+        }
+
         if (!$this->canTransition($order, $newStatus)) return;
 
         // The glasses leave only once the bill is paid (as on the optical side).
@@ -432,6 +446,15 @@ class SpectaclesComponent extends Component
         }
 
         $updateData = ['status' => $newStatus];
+        // Back from the lab branch (or a manager pulled it back): the lab no longer holds it.
+        if ($order->lab_branch_id && in_array($newStatus, ['Pending', 'Ready', 'Collected'], true) && $order->branch_lab_status !== 'returned') {
+            $updateData['branch_lab_status'] = $newStatus === 'Pending' ? null : 'returned';
+            if ($newStatus !== 'Pending') $updateData['branch_lab_returned_at'] = now();
+            if ($newStatus === 'Pending') {
+                $updateData['lab_branch_id'] = null;
+                app(\App\Services\Optical\BranchLabService::class)->releaseLenses($order);
+            }
+        }
 
         if ($newStatus === 'Collected' && !$order->collected_at) {
             $updateData['collected_at']  = now();
@@ -495,6 +518,9 @@ class SpectaclesComponent extends Component
     public function nextRequiredAction(?LensOrder $order): string
     {
         if (!$order) return 'Create spectacle order';
+        if ($order->status === 'In Lab' && $order->lab_branch_id) {
+            return $order->isAtBranchLab() ? 'Wait for the '.($order->labBranch?->name ?? 'other branch').' lab' : 'Mark ready when it arrives';
+        }
         return match ($order->status) {
             'Pending' => 'Send to lab', 'In Lab' => 'Mark ready', 'Ready' => 'Collect after balance check',
             'Collected' => 'Completed', 'Cancelled' => 'Cancelled', default => 'Review order',
@@ -736,6 +762,8 @@ class SpectaclesComponent extends Component
                 ]);
             }
             $order->update(['status' => 'Cancelled', 'cancelled_at' => now()]);
+            // Lenses held for it at the clinic's lab branch go back on their shelf (ones already cut stay used).
+            if ($order->lab_branch_id) app(\App\Services\Optical\BranchLabService::class)->releaseLenses($order);
             $this->appendOrderNote($order, 'Cancelled - ' . $cancelReason . ' - ' . (Auth::user()->name ?? 'staff'));
 
             // Items sold at POS are returned to stock by a POS refund, not here.
@@ -928,6 +956,7 @@ class SpectaclesComponent extends Component
                 'consultation.sale.items.product.category',
                 'lensOrder.frameProduct',
                 'lensOrder.lensProduct',
+                'lensOrder.labBranch:id,name',
                 'dispensingAuthorizedBy',
             ])
             ->when($this->searchTerm, function ($q) {
@@ -1136,6 +1165,72 @@ class SpectaclesComponent extends Component
         $this->dispatch('notify', ...['type' => 'success', 'message' => "Order {$order->order_id} from {$from} handed over here."]);
     }
 
+    /** Send a waiting order to the clinic's lab branch (e.g. Kumasi → Accra). */
+    public function sendToBranchLab(int $orderId, ?int $labBranchId = null): void
+    {
+        $this->authorizeStatusChange();
+        if ($labBranchId) $this->branchLabId = $labBranchId;
+        $order = LensOrder::findOrFail($orderId);
+        $this->validate(['branchLabId' => 'required|integer', 'branchLabNote' => 'nullable|string|max:500'],
+            ['branchLabId.required' => 'Choose the lab branch.']);
+        $picked = $this->branchLabOptionsFor === $order->id && $this->branchLabLensKey !== ''
+            ? collect($this->branchLabOptions)->firstWhere('key', $this->branchLabLensKey) : null;
+        try {
+            $order = app(\App\Services\Optical\BranchLabService::class)->send($order, (int) $this->branchLabId, Auth::user(), $this->branchLabNote,
+                $picked['key'] ?? null, $picked['split'] ?? []);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => collect($e->errors())->flatten()->first()]);
+            return;
+        }
+        $this->branchLabNote = '';
+        $this->resetBranchLabCheck();
+        $this->dispatch('notify', ...['type' => 'success', 'message' => 'Order '.$order->order_id.' sent to the '.$order->labBranch?->name.' lab'.($picked ? ', lenses held there' : '').'.']);
+    }
+
+    /** What lenses the lab branch has for this order's prescription, like a partner's Check lenses. */
+    public function checkBranchLabLenses(int $orderId, ?int $labBranchId = null): void
+    {
+        $this->authorizeStatusChange();
+        if ($labBranchId) $this->branchLabId = $labBranchId;
+        $this->resetBranchLabCheck();
+        $this->validate(['branchLabId' => 'required|integer'], ['branchLabId.required' => 'Choose the lab branch.']);
+        try {
+            $this->branchLabOptions = app(\App\Services\Optical\BranchLabService::class)->checkLenses(LensOrder::findOrFail($orderId), (int) $this->branchLabId);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->addError('branchLabId', collect($e->errors())->flatten()->first());
+            return;
+        }
+        $this->branchLabOptionsFor = $orderId;
+        // The first option with both lenses in stock is picked; staff can change it or pick none.
+        $this->branchLabLensKey = (string) (collect($this->branchLabOptions)->firstWhere('status', 'available')['key'] ?? '');
+    }
+
+    private function resetBranchLabCheck(): void
+    {
+        $this->branchLabOptions = [];
+        $this->branchLabOptionsFor = null;
+        $this->branchLabLensKey = '';
+    }
+
+    /** Take an order back from the lab branch before they start it. */
+    public function recallFromBranchLab(int $orderId): void
+    {
+        $this->authorizeStatusChange();
+        $this->resetBranchLabCheck();
+        try {
+            $order = app(\App\Services\Optical\BranchLabService::class)->recall(LensOrder::findOrFail($orderId), Auth::user());
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => collect($e->errors())->flatten()->first()]);
+            return;
+        }
+        $this->dispatch('notify', ...['type' => 'success', 'message' => 'Order '.$order->order_id.' called back. It is waiting here again.']);
+    }
+
+    private function authorizeStatusChange(): void
+    {
+        abort_unless(\App\Support\Access\Access::can('spectacles.manage') || \App\Support\Access\Access::can('spectacles.override'), 403);
+    }
+
     private function appendOrderNote(LensOrder $order, string $note): void
     {
         $order->notes = trim((string) $order->notes . "\n[" . $note . "]");
@@ -1242,6 +1337,8 @@ class SpectaclesComponent extends Component
 
         return view('livewire.secretary.spectacle-component', [
             'opticalTargets'     => $links->sendTargets()->count(),
+            // The clinic's own branch with a lab (e.g. Accra for Kumasi), when this branch has none.
+            'labBranches'        => app(\App\Services\Optical\BranchLabService::class)->labBranches(app(\App\Support\Tenancy\TenantContext::class)->branchId()),
             'bulkTargets'        => $this->bulkSendOpen ? $links->sendTargets() : collect(),
             // The optical shop's order page opens only on plans with Optical and for roles it covers; clinic plans start orders from a refraction here.
             'canOpenOpticalOrders' => app(\App\Services\ClinicAccessService::class)->access('optical')['allowed']

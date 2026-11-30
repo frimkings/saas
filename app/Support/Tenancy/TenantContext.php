@@ -72,6 +72,25 @@ class TenantContext
         $this->availableBranches = null;
     }
 
+    /**
+     * Run one piece of work as another branch of the same clinic, then come back: for example
+     * Kumasi checking or holding lenses in the Accra lab's stock (App\Services\Optical\BranchLabService).
+     * Only for work the caller has already allowed; it does not widen what the person may open.
+     */
+    public function atBranch(Branch $branch, callable $work): mixed
+    {
+        if (! $this->clinic || (int) $branch->clinic_id !== (int) $this->clinic->id) {
+            throw new LogicException('Work can only be done at a branch of the same clinic.');
+        }
+        $previous = $this->branch;
+        $this->branch = $branch;
+        try {
+            return $work();
+        } finally {
+            $this->branch = $previous;
+        }
+    }
+
     public function resolved(): bool
     {
         return $this->clinic !== null && $this->branch !== null;

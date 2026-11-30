@@ -24,7 +24,7 @@
         </div>
 
         <div class="so-top-actions">
-            <x-guide-tour page="clinic.spectacles" :context="['send' => (bool) $opticalTargets, 'branches' => $clinicHasBranches]" />
+            <x-guide-tour page="clinic.spectacles" :context="['send' => (bool) $opticalTargets, 'branches' => $clinicHasBranches, 'labBranch' => $labBranches->count() === 1 ? $labBranches->first()->name : ($labBranches->isNotEmpty() ? 'another branch' : null)]" />
             @if($canOpenOpticalOrders)
             <a href="{{ route('optical.orders.create') }}" class="so-btn text-white" style="background:#087e83;">
                 <i class="fas fa-glasses"></i>
@@ -273,6 +273,7 @@
                             </span>
                             @if($order)
                                 <small>{{ $order->order_id }}</small>
+                                @if($branchLabLine = \App\Services\Optical\BranchLabService::label($order))<small class="font-semibold text-indigo-800">{{ $branchLabLine }}</small>@endif
                             @endif
                             @php $rowSent = $order ? null : ($sentRequests[$refraction->id] ?? null); @endphp
                             @if($rowSent && in_array($rowSent->status, \App\Models\OpticalOrderRequest::ACTIVE, true))
@@ -483,6 +484,60 @@
                                 </button>
                             @endforeach
                         </div>
+                        @if($activeOrder->lab_branch_id && $activeOrder->branch_lab_status)
+                            <div class="mt-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-900" data-tour="sp-branch-lab">
+                                <i class="fas fa-flask mr-1"></i><b>{{ \App\Services\Optical\BranchLabService::label($activeOrder) }}</b>
+                                @if($activeOrder->branch_lab_sent_at)<span class="block text-xs">Sent {{ $activeOrder->branch_lab_sent_at->format('d M Y H:i') }}</span>@endif
+                                @if($activeOrder->branch_lab_status === 'sent')
+                                    <button type="button" wire:click="recallFromBranchLab({{ $activeOrder->id }})" wire:confirm="Call order {{ $activeOrder->order_id }} back from the {{ $activeOrder->labBranch?->name }} lab? It waits here again." class="so-btn so-btn-sm mt-2">Call it back</button>
+                                @elseif($activeOrder->branch_lab_status === 'returned' && $activeOrder->status === 'In Lab')
+                                    <span class="block text-xs">When the glasses arrive, press <b>Ready</b> above. The patient is told as usual.</span>
+                                @endif
+                            </div>
+                        @elseif($activeOrder->status === 'Pending' && $labBranches->isNotEmpty())
+                            <div class="mt-2 rounded-lg border border-slate-200 px-3 py-2 text-sm" data-tour="sp-branch-lab">
+                                <b class="block mb-1"><i class="fas fa-flask mr-1"></i>Make it at {{ $labBranches->count() === 1 ? 'the '.$labBranches->first()->name.' lab' : "another branch's lab" }}</b>
+                                @if($labBranches->count() > 1)
+                                    <select wire:model="branchLabId" class="ui-input mb-1" aria-label="Lab branch">
+                                        <option value="">Choose the lab branch</option>
+                                        @foreach($labBranches as $labBranch)<option value="{{ $labBranch->id }}">{{ $labBranch->name }}</option>@endforeach
+                                    </select>
+                                @endif
+                                @php $oneLab = $labBranches->count() === 1 ? $labBranches->first() : null; @endphp
+                                <button type="button" wire:click="checkBranchLabLenses({{ $activeOrder->id }}{{ $oneLab ? ', '.$oneLab->id : '' }})" class="so-btn so-btn-sm mb-1" data-tour="sp-branch-lab-check">
+                                    <i class="fas fa-search"></i> Check {{ $oneLab ? $oneLab->name.' ' : '' }}lenses
+                                </button>
+                                @if($branchLabOptionsFor === $activeOrder->id)
+                                    <div class="mb-2 space-y-1" role="radiogroup" aria-label="Lenses at the lab">
+                                        @forelse($branchLabOptions as $lensOption)
+                                            <label class="flex items-start gap-2 rounded border px-2 py-1 text-xs {{ $branchLabLensKey === $lensOption['key'] ? 'border-teal-500 bg-teal-50' : 'border-slate-200' }}" wire:key="lab-lens-{{ md5($lensOption['key']) }}">
+                                                <input type="radio" wire:model.live="branchLabLensKey" value="{{ $lensOption['key'] }}" class="mt-0.5">
+                                                <span><b>{{ $lensOption['design'] }}</b>
+                                                    <span class="block">
+                                                        @foreach(['od' => 'R', 'os' => 'L'] as $eyeKey => $eyeLabel)
+                                                            {{ $eyeLabel }}: @if($lensOption[$eyeKey]['source'] === 'stock')<span class="font-semibold text-green-700">In stock ({{ $lensOption[$eyeKey]['free'] }})</span>@else<span class="font-semibold text-amber-700">Order in</span>@endif{{ $eyeKey === 'od' ? ' · ' : '' }}
+                                                        @endforeach
+                                                    </span>
+                                                </span>
+                                            </label>
+                                        @empty
+                                            <p class="text-xs text-amber-800 !mb-0">No stock lens at the lab fits this prescription. Send it anyway: the lab orders the lenses in.</p>
+                                        @endforelse
+                                        @if($branchLabOptions)
+                                            <label class="flex items-center gap-2 text-xs"><input type="radio" wire:model.live="branchLabLensKey" value=""> Let the lab choose</label>
+                                        @endif
+                                    </div>
+                                @endif
+                                <input type="text" wire:model="branchLabNote" class="ui-input mb-1" maxlength="500" placeholder="Note for the lab (optional)" aria-label="Note for the lab">
+                                @error('branchLabId')<small class="text-red-700 block">{{ $message }}</small>@enderror
+                                <button type="button"
+                                        wire:click="sendToBranchLab({{ $activeOrder->id }}{{ $labBranches->count() === 1 ? ', '.$labBranches->first()->id : '' }})"
+                                        class="so-btn so-btn-primary so-btn-sm">
+                                    <i class="fas fa-paper-plane"></i> Send to {{ $labBranches->count() === 1 ? $labBranches->first()->name.' lab' : 'lab' }}
+                                </button>
+                                <span class="block text-xs text-slate-500 mt-1">The bill and the collection stay here. They send it back when it's done.</span>
+                            </div>
+                        @endif
                         @if(\App\Support\Access\Access::can('spectacles.override'))
                             <label class="so-form-field mt-2"><span>Override reason (required only to skip a stage)</span><input aria-label="Reason for authorized override" type="text" wire:model="statusOverrideReason" placeholder="Reason for authorized override"></label>
                         @endif

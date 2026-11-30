@@ -39,6 +39,10 @@ class OpticalLabWorkbenchComponent extends Component
 
     public const BULK_LIMIT = 100;
 
+    /** Jobs from the clinic's other branches: which branch, and open work or what went back (last 30 days). */
+    public string $branchJobFrom = '';
+    public string $branchJobView = 'open';
+
     /** Bulk moves and the statuses each starts from (the same steps as the row buttons). */
     public const BULK_MOVES = [
         'In Production' => ['Start edging', ['Pending', 'Sent to Lab']],
@@ -122,6 +126,81 @@ class OpticalLabWorkbenchComponent extends Component
             'note' => $to === 'Ready for Collection' && ($texted || $notTexted)
                 ? $texted.' '.\Illuminate\Support\Str::plural('customer', $texted).' told by SMS'.($notTexted ? '; '.$notTexted.' SMS not sent (use WhatsApp from Awaiting Collection)' : '').'.'
                 : null,
+        ];
+    }
+
+    /** A job another branch of the clinic sent here (e.g. Kumasi → Accra) goes onto the bench. */
+    public function startBranchJob(int $orderId): void
+    {
+        $this->branchJobStep($orderId, 'start', 'on the bench');
+    }
+
+    /** Done: the glasses go back to the branch that took the order; it tells the patient. */
+    public function sendBackBranchJob(int $orderId): void
+    {
+        $this->branchJobStep($orderId, 'sendBack', 'sent back');
+    }
+
+    private function branchJobStep(int $orderId, string $step, string $done): void
+    {
+        abort_unless(OpticalAccess::bench(auth()->user()), 403, 'Lab staff do this.');
+        $service = app(\App\Services\Optical\BranchLabService::class);
+        $order = $service->incomingQuery((int) app(\App\Support\Tenancy\TenantContext::class)->branchId())->find($orderId);
+        if (! $order) {
+            session()->flash('error', 'This job is no longer at this lab (it may have been cancelled or called back).');
+            return;
+        }
+        try {
+            $order = $service->{$step}($order, auth()->user());
+        } catch (ValidationException $e) {
+            session()->flash('error', collect($e->errors())->flatten()->first());
+            return;
+        }
+        session()->flash('success', $order->order_id.' '.$done.'.'.($step === 'sendBack' ? ' '.$order->branch?->name.' was told.' : ''));
+    }
+
+    public function setBranchJobView(string $view): void
+    {
+        $this->branchJobView = in_array($view, ['open', 'done'], true) ? $view : 'open';
+    }
+
+    /**
+     * Jobs other branches of the clinic sent here (BranchLabService): open work or the last 30 days
+     * of jobs sent back, filtered by branch, with how many each branch has at each step.
+     */
+    private function branchJobData(): array
+    {
+        $service = app(\App\Services\Optical\BranchLabService::class);
+        $labBranchId = (int) app(\App\Support\Tenancy\TenantContext::class)->branchId();
+        $branch = $this->branchJobFrom !== '' ? (int) $this->branchJobFrom : null;
+
+        $everything = \App\Models\LensOrder::withoutGlobalScope('branch')->where('lab_branch_id', $labBranchId)->where('branch_id', '!=', $labBranchId);
+        $byBranch = (clone $everything)->where(fn ($q) => $q->whereIn('branch_lab_status', ['sent', 'bench'])->whereNotIn('status', ['Cancelled', 'Collected'])
+                ->orWhere(fn ($done) => $done->where('branch_lab_status', 'returned')->where('branch_lab_returned_at', '>=', now()->subDays(30))))
+            ->selectRaw("branch_id, SUM(branch_lab_status = 'sent' AND status NOT IN ('Cancelled','Collected')) AS waiting,
+                SUM(branch_lab_status = 'bench' AND status NOT IN ('Cancelled','Collected')) AS on_bench,
+                SUM(branch_lab_status = 'returned') AS sent_back,
+                AVG(CASE WHEN branch_lab_status = 'returned' THEN TIMESTAMPDIFF(HOUR, branch_lab_sent_at, branch_lab_returned_at) END) AS avg_hours")
+            ->groupBy('branch_id')->get();
+        $names = \App\Models\Branch::whereIn('id', $byBranch->pluck('branch_id'))->pluck('name', 'id');
+
+        $jobs = $this->branchJobView === 'done'
+            ? (clone $everything)->where('branch_lab_status', 'returned')->where('branch_lab_returned_at', '>=', now()->subDays(30))->latest('branch_lab_returned_at')
+            : $service->incomingQuery($labBranchId)->whereIn('branch_lab_status', ['sent', 'bench'])
+                ->orderByRaw('pickUpDate IS NULL')->orderBy('pickUpDate')->oldest('branch_lab_sent_at');
+        $jobs = $jobs->when($branch, fn ($q) => $q->where('branch_id', $branch))
+            ->with(['branch:id,name', 'refraction.consultation.patient', 'lensProduct:id,name', 'frameProduct:id,name'])->limit(50)->get();
+        $lenses = \App\Models\OpticalOrderLensLine::withoutGlobalScope('branch')->with('product:id,name')
+            ->whereIn('lens_order_id', $jobs->pluck('id'))->where('status', '!=', 'released')->orderBy('eye')->get()->groupBy('lens_order_id');
+
+        return [
+            'branchJobs' => $jobs,
+            'branchJobLenses' => $lenses,
+            'branchJobCounts' => $byBranch->map(fn ($row) => [
+                'id' => (int) $row->branch_id, 'name' => $names[$row->branch_id] ?? 'Branch',
+                'waiting' => (int) $row->waiting, 'bench' => (int) $row->on_bench, 'sent_back' => (int) $row->sent_back,
+                'avg_days' => $row->avg_hours !== null ? round($row->avg_hours / 24, 1) : null,
+            ])->sortBy('name')->values(),
         ];
     }
 
@@ -292,6 +371,7 @@ class OpticalLabWorkbenchComponent extends Component
             'labs' => $this->showBulkLab ? \App\Models\Supplier::where('is_active', true)->orderBy('name')->get(['id', 'name', 'lead_time_days']) : collect(),
             'stageCounts' => collect(array_keys(self::STAGES))->mapWithKeys(fn ($key) => [$key => $this->stageQuery($key)->count()]),
             'lateCount' => $lateCount,
+            ...$this->branchJobData(),
         ])->layout('layouts.optical');
     }
 }
