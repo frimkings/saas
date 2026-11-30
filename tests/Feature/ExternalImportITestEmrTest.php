@@ -457,6 +457,80 @@ class ExternalImportITestEmrTest extends TestCase
         $this->assertSame('completed', $first->fresh()->status);
     }
 
+    /** The insurance pages of a capture, and a directory naming Ama's insurer. */
+    private function insuranceUploads(): array
+    {
+        $rows = array_map(fn ($line) => str_getcsv($line), explode("\r\n", ltrim($this->patientsCsv(), "\u{FEFF}")));
+        $headers = array_shift($rows);
+        $people = array_map(fn ($r) => array_combine($headers, $r), $rows);
+        foreach ($people as &$p) if ($p['Patients ID'] === 'KAS/0002/26') { $p['Insurance Scheme'] = 'Glico Health Insurance'; $p['Insurance#'] = 'GL-77'; } else $p['Insurance Scheme'] = 'Non-Insured';
+
+        return [
+            UploadedFile::fake()->createWithContent('since-patients.csv', $this->csv($headers, $people)),
+            UploadedFile::fake()->createWithContent('insurance-companies.csv', $this->csv(['Insurance Name', 'Type', 'Address', 'Contact #1'], [
+                ['Insurance Name' => 'Glico Health Insurance', 'Type' => 'Private', 'Address' => 'Dfsdfdfsdsfds', 'Contact #1' => '3232323232'],
+                ['Insurance Name' => 'Newmont Ghana Gold Ltd', 'Type' => 'Corporate', 'Address' => 'Plot No 40/41 Senchi Street', 'Contact #1' => '0307011852'],
+                ['Insurance Name' => 'Non-Insured', 'Type' => 'None'],
+            ])),
+            UploadedFile::fake()->createWithContent('insured-services.csv', $this->csv(['ID', 'Insurance Company', 'Product/Service', 'Sell', 'Insured Price'], [
+                ['ID' => '1', 'Insurance Company' => 'Glico Health Insurance', 'Product/Service' => 'Registration', 'Sell' => '50.00', 'Insured Price' => '10.00'],
+                ['ID' => '2', 'Insurance Company' => 'Glico Health Insurance', 'Product/Service' => 'Registration', 'Sell' => '50.00', 'Insured Price' => '20.00'],
+                ['ID' => '3', 'Insurance Company' => 'Glico Health Insurance', 'Product/Service' => 'Cycloplegic Refraction', 'Sell' => '30.00', 'Insured Price' => '0.00'],
+                ['ID' => '4', 'Insurance Company' => 'Glico Health Insurance', 'Product/Service' => 'Laser Surgery', 'Sell' => '900.00', 'Insured Price' => '500.00'],
+            ])),
+            UploadedFile::fake()->createWithContent('insured-drugs.csv', $this->csv(['ID', 'Insurance Company', 'Drug Name', 'Sell', 'Insured Price'], [
+                ['ID' => '1', 'Insurance Company' => 'Glico Health Insurance', 'Drug Name' => 'Latmo', 'Sell' => '0.00', 'Insured Price' => '60.00'],
+            ])),
+            UploadedFile::fake()->createWithContent('insurance-owed.csv', $this->csv(['Insurance', 'Invoice #', 'Date', 'Patient', 'Insure Cover', 'Top Up', 'Total Bill', 'Status'], [
+                ['Insurance' => 'Glico Health Insurance', 'Invoice #' => '900', 'Date' => '2026-03-05', 'Patient' => 'Ama Serwaa', 'Insure Cover' => '₵40.00', 'Total Bill' => '₵40.00', 'Status' => 'Unpaid'],
+                ['Insurance' => 'Glico Health Insurance', 'Invoice #' => '900', 'Date' => '2026-03-05', 'Patient' => 'Ama Serwaa', 'Insure Cover' => '₵60.00', 'Total Bill' => '₵60.00', 'Status' => 'Unpaid'],
+                ['Insurance' => 'Glico Health Insurance', 'Invoice #' => '901', 'Date' => '2026-03-06', 'Patient' => 'Ama Serwaa', 'Insure Cover' => '₵70.00', 'Total Bill' => '₵70.00', 'Status' => 'Paid'],
+                ['Insurance' => 'Glico Health Insurance', 'Invoice #' => '902', 'Date' => '2026-03-06', 'Patient' => 'Someone Unknown', 'Insure Cover' => '₵10.00', 'Total Bill' => '₵10.00', 'Status' => 'Unpaid'],
+            ])),
+        ];
+    }
+
+    public function test_insurers_their_prices_patients_and_unpaid_insurance_invoices_come_in_with_a_top_up(): void
+    {
+        $this->importPart($this->amaBeforeHerLatestVisit());
+        $products = $this->importPart(array_slice($this->financeUploads(), 3)); // the price lists: Registration, Cycloplegic Refraction, Latmo
+        $topUp = $this->importPart(array_merge($this->insuranceUploads(), [$this->stage(['KAS/0002/26', 'KAS/0001/26'], 'since')[1]]));
+
+        $insurers = DB::table('insurers')->where('clinic_id', $this->clinic->id)->orderBy('name')->get();
+        $this->assertSame(['Glico Health Insurance', 'Newmont Ghana Gold Ltd'], $insurers->pluck('name')->all(), '"Non-Insured" is not an insurer');
+        $glico = $insurers->firstWhere('name', 'Glico Health Insurance');
+        $this->assertNull($glico->contact_phone, 'iTestEMR\'s sample number is left out');
+        $this->assertSame('0307011852', $insurers->firstWhere('name', 'Newmont Ghana Gold Ltd')->contact_phone);
+        $this->assertSame('Corporate', $insurers->firstWhere('name', 'Newmont Ghana Gold Ltd')->scheme_type);
+
+        $ama = DB::table('patients')->where('pxnumber', 'KAS/0002/26')->first();
+        $this->assertSame([(int) $glico->id, 'GL-77'], [(int) $ama->insurer_id, $ama->insurance_member_id], 'a patient from the first import is linked to her insurer');
+        $this->assertNull(DB::table('patients')->where('pxnumber', 'KAS/0001/26')->value('insurer_id'));
+
+        $rules = DB::table('insurer_coverage_rules as r')->join('products as p', 'p.id', '=', 'r.product_id')->where('r.insurer_id', $glico->id)->orderBy('p.name')->get(['p.name', 'r.coverage_type', 'r.coverage_value', 'r.tariff_price']);
+        $this->assertSame(['Latmo', 'Registration'], $rules->pluck('name')->all(), 'price 0 and a product not in the list are left out');
+        $this->assertEquals([60, 20], $rules->pluck('tariff_price')->map(fn ($v) => (float) $v)->all(), 'a product listed twice takes the higher price');
+        $this->assertSame(['percent'], $rules->pluck('coverage_type')->unique()->values()->all());
+
+        $claim = DB::table('insurance_claims')->sole();
+        $this->assertSame([(int) $ama->id, (int) $glico->id, null, 'submitted', '2026-03-05', 'GL-77'], [(int) $claim->patient_id, (int) $claim->insurer_id, $claim->sale_id, $claim->status, $claim->submission_date, $claim->member_id]);
+        $this->assertEquals(100, (float) $claim->claim_amount, 'the invoice\'s lines add up; paid invoices and unknown patients are left out');
+
+        // Again: nothing twice. Undo the newest first: the links come off, Ama stays.
+        $again = $this->importPart(array_merge($this->insuranceUploads(), [$this->stage(['KAS/0002/26', 'KAS/0001/26'], 'since-again')[1]]));
+        $this->assertSame(2, DB::table('insurers')->count());
+        $this->assertSame(2, DB::table('insurer_coverage_rules')->count());
+        $this->assertSame(1, DB::table('insurance_claims')->count());
+        $rollback = app(\App\Services\ExternalImport\ExternalImportRollback::class);
+        $rollback->undo($again->fresh());
+        $rollback->undo($topUp->fresh());
+        $this->assertSame(0, DB::table('insurers')->count());
+        $this->assertSame(0, DB::table('insurer_coverage_rules')->count());
+        $this->assertSame(0, DB::table('insurance_claims')->count());
+        $this->assertNull(DB::table('patients')->where('id', $ama->id)->value('insurer_id'));
+        $this->assertSame('completed', $products->fresh()->status);
+    }
+
     public function test_a_top_up_leaves_out_a_visit_on_a_day_the_clinic_already_saw_the_patient_here(): void
     {
         $this->importPart($this->amaBeforeHerLatestVisit());

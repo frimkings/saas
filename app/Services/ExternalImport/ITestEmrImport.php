@@ -46,7 +46,15 @@ class ITestEmrImport
         'spectacles' => ['Spectacle orders', ['Order ID', 'Patient ID', 'RE Rx', 'LE Rx', 'Frame Price'], 'Visit notes: spectacle orders (history, not the live board)'],
         'services' => ['Services and products price list', ['Product ID', 'Product/Service', 'Price', 'Type'], 'Products: services and registration with prices'],
         'drug_prices' => ['Drug inventory with prices', ['Drug Name', 'Quantity Bought', 'Unit Price (₵)', 'Selling Price (₵)'], 'Products: drugs with cost and selling price (stock 0)'],
+        // Insurance (administrator pages): the companies, what each pays per service and drug, and its invoices not yet paid.
+        'insurers' => ['Insurance companies', ['Insurance Name', 'Type', 'Contact #1'], 'Insurers; patients are linked to theirs from the directory'],
+        'insured_services' => ['Insured products and services', ['Insurance Company', 'Product/Service', 'Insured Price'], "Each insurer's price (tariff) for a service"],
+        'insured_drugs' => ['Insured drugs', ['Insurance Company', 'Drug Name', 'Insured Price'], "Each insurer's price (tariff) for a drug"],
+        'insurer_owed' => ['Insurance invoices not yet paid', ['Invoice #', 'Insurance', 'Insure Cover', 'Status'], 'Open insurance claims the clinic collects from the insurer'],
     ];
+
+    /** Scheme names that mean "no insurance". */
+    private const NOT_INSURED = ['', 'non-insured', 'non insured', 'none', 'n/a', 'nil', 'null', 'cash'];
 
     /** Options the platform admin can switch off before importing. */
     public const OPTIONAL = ['new_diagnoses' => 'Diagnosis names missing from the clinic list', 'appointments' => 'Upcoming review dates as appointments', 'items' => 'Frames, accessories, lenses, drugs and services as products',
@@ -232,8 +240,11 @@ class ITestEmrImport
         // Patients and visits an earlier part of the same clinic brought in: linked to, never added again.
         $earlier = $this->earlierPatients($this->clinicId);
         $this->visitIds = $this->earlierVisits($this->clinicId);
+        $step(4, 'insurers');
+        $insurers = $this->importInsurers($sheets);
         $step(5, 'patients');
         $patients = $this->importPatients($sheets['patients'] ?? [], $earlier);
+        $this->linkInsurance($sheets['patients'] ?? [], $patients, $earlier, $insurers);
         $step(20, 'consultations');
         $this->importVisits($sheets['records'] ?? [], $patients, $include['new_diagnoses'] ?? true, $include['appointments'] ?? true, $earlier);
         $linked = $patients + array_map(fn ($p) => $p['id'], $earlier);
@@ -244,6 +255,9 @@ class ITestEmrImport
         $this->importPayments($sheets['payments'] ?? [], $directory, $linked);
         if ($include['balances'] ?? true) { $step(88, 'balances'); $this->importBalances($sheets['balances'] ?? [], $linked); }
         if ($include['items'] ?? true) { $step(90, 'products'); $this->importItems($sheets); }
+        $step(95, 'insurance prices and claims');
+        $this->importInsurerPrices($sheets, $insurers);
+        $this->importInsurerOwed($sheets['insurer_owed'] ?? [], $insurers, $linked);
         $step(99, 'finishing');
 
         ksort($this->counts);
@@ -693,6 +707,137 @@ class ITestEmrImport
      * out of the period the clinic works in Nexus. It shows under Outstanding balances and is collected the usual
      * way; only the money collected then enters the books.
      */
+    private function insurerKey(?string $name): ?string
+    {
+        $key = mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string) $name)));
+
+        return in_array($key, self::NOT_INSURED, true) ? null : $key;
+    }
+
+    /**
+     * The clinic's insurers, adding the companies iTestEMR lists and any scheme named on a patient that is not
+     * there yet (an insurer the clinic already has, by name, is used as it is). Returns lower-cased name => id.
+     */
+    private function importInsurers(array $sheets): array
+    {
+        $map = [];
+        foreach (DB::table('insurers')->where('clinic_id', $this->clinicId)->whereNull('deleted_at')->orderBy('id')->get(['id', 'name']) as $i) $map[$this->insurerKey($i->name) ?? ''] ??= (int) $i->id;
+        $add = function (?string $name, string $type = 'Private', ?string $phone = null, ?string $notes = null) use (&$map) {
+            $key = $this->insurerKey($name);
+            if ($key === null) return;
+            if (isset($map[$key])) { $this->skip('insurers', 'already in the clinic'); return; }
+            $map[$key] = $this->insert('insurers', [
+                'clinic_id' => $this->clinicId, 'name' => Str::limit(trim(preg_replace('/\s+/u', ' ', $name)), 250, ''),
+                'scheme_type' => in_array($type, ['NHIS', 'Private', 'Corporate'], true) ? $type : 'Private',
+                'contact_phone' => $phone, 'notes' => $notes, 'active' => 1, 'patient_pays_difference' => 1, 'shortfall_action' => 'bill_patient',
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        };
+        foreach ($sheets['insurers'] ?? [] as $row) {
+            $type = Str::title(trim($row['Type'] ?? ''));
+            // iTestEMR's sample addresses and numbers ("Dfdfdf", "2323232323") are left out; only a real-looking phone is kept.
+            $phone = preg_match('/^0\d{9}$/', $p = preg_replace('/\D/', '', $row['Contact #1'] ?? '')) ? $p : null;
+            $add($row['Insurance Name'] ?? null, $type, $phone, 'From iTestEMR'.(($addr = $this->text($row['Address'] ?? null)) && preg_match('/\d|\bst(reet)?\b|road|area/i', $addr) ? '. Address: '.$addr : ''));
+        }
+        foreach ($sheets['patients'] ?? [] as $row) $add($row['Insurance Scheme'] ?? null);
+
+        return array_filter($map, fn ($id, $key) => $key !== '', ARRAY_FILTER_USE_BOTH);
+    }
+
+    /**
+     * Links each patient in the directory to their insurer and member number. A patient an earlier part brought in
+     * is linked too (a top-up), unless the clinic has already set an insurer on them here.
+     */
+    private function linkInsurance(array $rows, array $created, array $earlier, array $insurers): void
+    {
+        foreach ($rows as $row) {
+            $key = $this->insurerKey($row['Insurance Scheme'] ?? null);
+            if ($key === null) continue;
+            $number = mb_strtolower(trim($row['Patients ID'] ?? ''));
+            $id = $created[$number] ?? ($earlier[$number]['id'] ?? null);
+            if (! $id || ! isset($insurers[$key])) { $this->skip('insurance', 'patient or insurer not found'); continue; }
+            $patient = DB::table('patients')->where('id', $id)->first(['insurer_id', 'insurance_member_id']);
+            // An insurer already set here (by the clinic, or an earlier import) is left as it is.
+            if ($patient->insurer_id) { if ((int) $patient->insurer_id !== $insurers[$key]) $this->skip('insurance', 'patient already has another insurer here'); continue; }
+            $member = Str::limit(trim($row['Insurance#'] ?? ''), 250, '') ?: null;
+            // Not 'patients': undo deletes those rows. This entry only takes the insurer link off again.
+            if (! isset($created[$number])) $this->track('patients.insurance', (int) $id);
+            DB::table('patients')->where('id', $id)->update(['insurer_id' => $insurers[$key], 'insurance_member_id' => $patient->insurance_member_id ?: $member]);
+            $this->counts['patients linked to their insurer'] = ($this->counts['patients linked to their insurer'] ?? 0) + 1;
+        }
+    }
+
+    /**
+     * Each insurer's price for a service or drug becomes its tariff for that product: the insurer pays up to that
+     * price and the patient pays the rest of the clinic's price. A product listed twice for one insurer takes the
+     * higher price; a price of 0, a product not in the list, and a product the clinic already set a rule for are left out.
+     */
+    private function importInsurerPrices(array $sheets, array $insurers): void
+    {
+        $rows = array_merge(array_map(fn ($r) => [$r['Insurance Company'] ?? '', $r['Product/Service'] ?? '', $r['Insured Price'] ?? 0], $sheets['insured_services'] ?? []),
+            array_map(fn ($r) => [$r['Insurance Company'] ?? '', $r['Drug Name'] ?? '', $r['Insured Price'] ?? 0], $sheets['insured_drugs'] ?? []));
+        if (! $rows) return;
+        $products = DB::table('products')->where('clinic_id', $this->clinicId)->whereNull('deleted_at')->orderBy('id')->get(['id', 'name'])
+            ->reduce(function ($m, $p) { $m[mb_strtolower(trim(preg_replace('/\s+/u', ' ', $p->name)))] ??= (int) $p->id; return $m; }, []);
+        $want = [];
+        foreach ($rows as [$company, $name, $price]) {
+            $insurer = $insurers[$this->insurerKey($company) ?? ''] ?? null;
+            $product = $products[mb_strtolower(trim(preg_replace('/\s+/u', ' ', $name)))] ?? null;
+            $price = $this->money($price);
+            if (! $insurer) { $this->skip('insurer_prices', 'insurer not found'); continue; }
+            if (! $product) { $this->skip('insurer_prices', 'product not in the list'); continue; }
+            if ($price <= 0) { $this->skip('insurer_prices', 'price 0'); continue; }
+            $want[$insurer][$product] = max($want[$insurer][$product] ?? 0, $price);
+        }
+        foreach ($want as $insurer => $prices) {
+            $have = DB::table('insurer_coverage_rules')->where('insurer_id', $insurer)->whereNotNull('product_id')->pluck('product_id')->flip()->all();
+            foreach ($prices as $product => $price) {
+                if (isset($have[$product])) { $this->skip('insurer_prices', 'the clinic already has a rule'); continue; }
+                $this->insert('insurer_coverage_rules', ['clinic_id' => $this->clinicId, 'insurer_id' => $insurer, 'product_id' => $product, 'category_id' => null,
+                    'coverage_type' => 'percent', 'coverage_value' => 100, 'tariff_price' => $price, 'created_at' => now(), 'updated_at' => now()]);
+            }
+        }
+    }
+
+    /**
+     * Insurance invoices iTestEMR shows as not yet paid become open claims (submitted, no Nexus sale behind them)
+     * for the clinic to collect: one claim per invoice, for the insurer's share. The invoice names the patient
+     * without a number: matched to the one patient with that name on that insurer, or the only one with that name.
+     */
+    private function importInsurerOwed(array $rows, array $insurers, array $patients): void
+    {
+        if (! $rows) return;
+        $claims = [];
+        foreach ($rows as $row) {
+            if (preg_match('/^paid$/i', trim($row['Status'] ?? ''))) continue;
+            $no = trim($row['Invoice #'] ?? '');
+            $insurer = $insurers[$this->insurerKey($row['Insurance'] ?? null) ?? ''] ?? null;
+            if ($no === '' || ! $insurer) { $this->skip('insurer_owed', ! $insurer ? 'insurer not found' : 'no invoice number'); continue; }
+            $k = $insurer.'|'.$no;
+            $claims[$k] ??= ['insurer' => $insurer, 'no' => $no, 'date' => $this->date($row['Date'] ?? null), 'patient' => trim($row['Patient'] ?? ''), 'amount' => 0, 'status' => trim($row['Status'] ?? '')];
+            $claims[$k]['amount'] += $this->money($row['Insure Cover'] ?? 0);
+        }
+        $ids = array_values(array_unique($patients));
+        $people = [];
+        foreach (array_chunk($ids, 2000) as $chunk) foreach (DB::table('patients')->whereIn('id', $chunk)->get(['id', 'name', 'insurer_id', 'insurance_member_id']) as $p) $people[$this->nameKey($p->name)][] = $p;
+        foreach ($claims as $c) {
+            $reference = 'iTestEMR insurance invoice #'.$c['no'];
+            if ($c['amount'] <= 0) { $this->skip('insurer_owed', 'nothing owed'); continue; }
+            if (DB::table('insurance_claims')->where('clinic_id', $this->clinicId)->where('notes', 'like', $reference.'%')->exists()) { $this->skip('insurer_owed', 'already brought in'); continue; }
+            $named = $people[$this->nameKey($c['patient'])] ?? [];
+            $onInsurer = array_values(array_filter($named, fn ($p) => (int) $p->insurer_id === $c['insurer']));
+            $patient = count($onInsurer) === 1 ? $onInsurer[0] : (count($named) === 1 ? $named[0] : null);
+            if (! $patient) { $this->skip('insurer_owed', $named ? 'name shared by several patients' : 'patient not found'); continue; }
+            $this->insert('insurance_claims', [
+                'clinic_id' => $this->clinicId, 'branch_id' => $this->branchId, 'patient_id' => $patient->id, 'insurer_id' => $c['insurer'], 'sale_id' => null,
+                'member_id' => $patient->insurance_member_id, 'member_name' => Str::limit($c['patient'], 250, ''),
+                'claim_amount' => round($c['amount'], 2), 'status' => 'submitted', 'submission_date' => $c['date']?->toDateString(),
+                'notes' => $reference.' ('.($c['date']?->format('d M Y') ?? 'no date').', '.($c['status'] ?: 'not paid').' in iTestEMR). Brought in from the previous software: collect it from the insurer.',
+                'created_by' => $this->ownerId, 'created_at' => $c['date']?->copy()->setTime(12, 0) ?? now(), 'updated_at' => now(),
+            ]);
+        }
+    }
+
     private function importBalances(array $rows, array $patients): void
     {
         foreach ($rows as $row) {

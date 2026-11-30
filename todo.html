@@ -55,6 +55,25 @@
      the till's "Waiting to pay" queue shows only carts the dispenser has released.
 
 
+     TODO (added 26 Nov 2026, waiting on the clinic): ADVANCED EYE CARE - UNPLACED OLD PAYMENTS
+     2026 check: iTestEMR 6,278 payments (GHS 2,141,668); Nexus 5,890 (GHS 2,027,993).
+     387 payments (GHS 113,675) were not filed on a patient: the payer's name is shared by
+     2 or more patients and none was seen that day (iTestEMR's report gives no patient number).
+     List sent to the owner: storage/app/client-backups/advanced-eye-care-itestemr/unplaced-payments-2026.csv
+     (last column "Which one paid?" for the clinic to fill in).
+     When it comes back: add each filled line on live to clinic 11 as a patient_legacy_payments row
+     (source itestemr, reference ITE-PAY-[iTestEMR No], 12:00 on its date, recorded_by = Taken by),
+     with an external_import_rows line under the top-up batch 16, as done for Naa Kaaley (ITE-PAY-30981).
+     History only: not in the books, receipts or cash book.
+     Not done on purpose: matching by "visit within N days" (only 27 within 3 days, risk of wrong patient).
+
+     Same for DELCIELO (clinic 22, imported 26 Nov 2026 as import 17): iTestEMR 1,414 real payments
+     (GHS 640,114.54; plus 1,093 GHS 0.00 "N/A" lines, left out on purpose); Nexus 1,402 (GHS 634,249.54).
+     12 payments (GHS 5,865) not filed: each payer's name belongs to two patients (maybe the same person
+     registered twice). List for the owner: storage/app/client-backups/delcielo-itestemr/unplaced-payments.csv.
+     When it comes back: add as above, clinic 22, under import batch 17.
+
+
      Purchases
      consultation_id
 purchases

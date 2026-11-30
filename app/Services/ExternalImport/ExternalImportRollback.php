@@ -16,14 +16,14 @@ use RuntimeException;
 class ExternalImportRollback
 {
     /** Children before parents. */
-    private const ORDER = ['sales', 'patient_legacy_payments', 'legacy_expenses', 'patient_legacy_medications', 'consultation_diagnosis', 'refractions', 'consultations', 'cashier_patient_clearances',
-        'appointments', 'expenses', 'expense_categories', 'products', 'categories', 'diagnoses', 'patients'];
+    private const ORDER = ['insurance_claims', 'insurer_coverage_rules', 'sales', 'patient_legacy_payments', 'legacy_expenses', 'patient_legacy_medications', 'consultation_diagnosis', 'refractions', 'consultations', 'cashier_patient_clearances',
+        'appointments', 'expenses', 'expense_categories', 'products', 'categories', 'diagnoses', 'patients', 'insurers'];
 
     /** $keepFiles leaves the uploaded spreadsheets in place so a failed run can be tried again. */
     public function undo(ExternalImportBatch $batch, bool $keepFiles = false): array
     {
         $tables = DB::table('external_import_rows')->where('external_import_batch_id', $batch->id)->distinct()->pluck('table_name')->all();
-        $unknown = array_diff($tables, [...self::ORDER, 'consultations.notes']);
+        $unknown = array_diff($tables, [...self::ORDER, 'consultations.notes', 'patients.insurance']);
         if ($unknown) throw new RuntimeException('This import created rows this undo does not know about ('.implode(', ', $unknown).').');
         $this->refuseIfLaterPartsBuildOnIt($batch);
         $this->refuseIfBalancesCollected($batch);
@@ -32,6 +32,11 @@ class ExternalImportRollback
         try {
             DB::transaction(function () use ($batch, $tables, &$deleted) {
                 if (in_array('consultations.notes', $tables, true)) $deleted['spectacle order notes'] = $this->removeOrderNotes($batch);
+                // Patients an earlier part brought in that this one linked to an insurer: the link comes off, the patient stays.
+                DB::table('external_import_rows')->where('external_import_batch_id', $batch->id)->where('table_name', 'patients.insurance')
+                    ->orderBy('id')->chunkById(1000, function ($rows) use (&$deleted) {
+                        $deleted['insurer links'] = ($deleted['insurer links'] ?? 0) + DB::table('patients')->whereIn('id', $rows->pluck('record_id'))->update(['insurer_id' => null, 'insurance_member_id' => null]);
+                    });
                 foreach (array_intersect(self::ORDER, $tables) as $table) {
                     DB::table('external_import_rows')->where('external_import_batch_id', $batch->id)->where('table_name', $table)
                         ->orderBy('id')->chunkById(1000, function ($rows) use ($table, &$deleted) {
