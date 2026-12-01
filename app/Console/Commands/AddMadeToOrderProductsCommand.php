@@ -1,0 +1,145 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\AuditTrail;
+use App\Models\Branch;
+use App\Models\Category;
+use App\Models\Product;
+use App\Support\Tenancy\TenantContext;
+use Illuminate\Console\Command;
+
+/**
+ * Adds a list of made-to-order products (lenses, by default) to a clinic's catalogue from a CSV
+ * (1 Dec 2026: Delcielo's old software had no lens list, so the migration brought none across).
+ * Made to order means no stock is counted and the till sells them at any quantity, as the Products
+ * page does when "made to order" is ticked. A name the clinic already has is left alone, so running
+ * the file twice changes nothing.
+ *
+ * The CSV has a header row with "Name" and "Selling Price", and optionally "Cost Price" (default 0).
+ */
+class AddMadeToOrderProductsCommand extends Command
+{
+    protected $signature = 'products:add-made-to-order {clinic : The clinic id} {file : CSV of names and prices}
+        {--category=Lenses : The clinic\'s category to put them in}
+        {--prefix=LNS : Batch number prefix}
+        {--commit : Add them (otherwise a dry run)}';
+
+    private int $userId;
+
+    protected $description = 'Add made-to-order products (e.g. lenses) to a clinic from a CSV (dry run unless --commit)';
+
+    public function handle(): int
+    {
+        $branch = Branch::withoutGlobalScopes()->where('clinic_id', $this->argument('clinic'))->orderByDesc('is_default')->orderBy('id')->first();
+        if (! $branch) {
+            $this->error('No such clinic.');
+            return self::FAILURE;
+        }
+        $user = $branch->users()->wherePivot('status', 'active')->orderBy('users.id')->first();
+        if (! $user) {
+            $this->error('The clinic has no active staff to record the change under.');
+            return self::FAILURE;
+        }
+        $this->userId = (int) $user->id;
+        $rows = $this->readFile((string) $this->argument('file'));
+        if ($rows === null) return self::FAILURE;
+
+        $context = app(TenantContext::class);
+        $context->set($user, $branch->clinic, $branch, [$branch->id]);
+        try {
+            $category = Category::query()->where('name', $this->option('category'))->first();
+            if (! $category) {
+                $this->error('The clinic has no category called "'.$this->option('category').'".');
+                return self::FAILURE;
+            }
+
+            $commit = (bool) $this->option('commit');
+            $this->info(($commit ? 'ADDING' : 'DRY RUN').": {$branch->clinic->name}, category {$category->name}, recorded as {$user->name}");
+
+            $key = fn (string $s) => mb_strtolower(preg_replace('/\s+/u', ' ', trim($s)));
+            $existing = Product::withTrashed()->pluck('name')->map($key)->flip();
+            $report = [];
+            $added = 0;
+            foreach ($rows as [$name, $sell, $cost]) {
+                $status = match (true) {
+                    $existing->has($key($name)) => 'already in the catalogue: left alone',
+                    $sell <= 0 => 'no selling price: skipped',
+                    $cost > $sell => 'cost above selling price: skipped',
+                    default => 'ok',
+                };
+                if ($status === 'ok') {
+                    if ($commit) $this->add($category, $name, $sell, $cost);
+                    $existing->put($key($name), true);
+                    $added++;
+                    $status = $commit ? 'added' : 'will be added';
+                }
+                $report[] = [$name, number_format($sell, 2), number_format($cost, 2), $status];
+            }
+
+            $this->table(['Product', 'Selling', 'Cost', 'Result'], $report);
+            $this->info(($commit ? 'Added' : 'Would add')." {$added} of ".count($rows).' products.');
+            if (! $commit) $this->comment('Nothing was changed. Run again with --commit to add them.');
+        } finally {
+            $context->clear();
+        }
+
+        return self::SUCCESS;
+    }
+
+    private function add(Category $category, string $name, float $sell, float $cost): void
+    {
+        $prefix = strtoupper((string) $this->option('prefix'));
+        $n = 1;
+        do {
+            $batch = $prefix.'-'.str_pad((string) $n++, 3, '0', STR_PAD_LEFT);
+        } while (Product::withTrashed()->where('batch_number', $batch)->exists());
+
+        $product = Product::create([
+            'user_id' => $this->userId,
+            'name' => $name,
+            'category_id' => $category->id,
+            'batch_number' => $batch,
+            'quantity' => 0,
+            'made_to_order' => true,
+            'cost_price' => $cost,
+            'selling_price' => $sell,
+            'manufacture_date' => now()->toDateString(),
+            'expiry_date' => '2099-12-31',
+        ]);
+
+        AuditTrail::record('product.created', "Added {$name} ({$category->name}, made to order) from a catalogue file", $product,
+            [], ['selling_price' => $sell, 'cost_price' => $cost, 'made_to_order' => true], null, true);
+    }
+
+    /** @return list<array{0: string, 1: float, 2: float}>|null */
+    private function readFile(string $path): ?array
+    {
+        if (! is_file($path)) $path = base_path($path);
+        if (! is_file($path)) {
+            $this->error("File not found: {$path}");
+            return null;
+        }
+        $handle = fopen($path, 'r');
+        $header = array_map(fn ($h) => mb_strtolower(trim(preg_replace('/^\xEF\xBB\xBF/', '', (string) $h))), fgetcsv($handle) ?: []);
+        $nameAt = array_search('name', $header, true);
+        $sellAt = array_search('selling price', $header, true);
+        $costAt = array_search('cost price', $header, true);
+        if ($nameAt === false || $sellAt === false) {
+            $this->error('The file needs "Name" and "Selling Price" columns.');
+            fclose($handle);
+            return null;
+        }
+
+        $money = fn ($v) => (float) str_replace([',', ' '], '', (string) $v);
+        $rows = [];
+        while (($row = fgetcsv($handle)) !== false) {
+            $name = trim((string) ($row[$nameAt] ?? ''));
+            if ($name === '') continue;
+            $rows[] = [$name, $money($row[$sellAt] ?? 0), $costAt === false ? 0.0 : $money($row[$costAt] ?? 0)];
+        }
+        fclose($handle);
+
+        return $rows;
+    }
+}

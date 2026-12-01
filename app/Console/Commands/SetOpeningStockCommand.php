@@ -24,6 +24,7 @@ class SetOpeningStockCommand extends Command
 {
     protected $signature = 'stock:opening {clinic : The clinic id} {file : CSV of product names and quantities}
         {--branch= : Branch id (default: the clinic\'s main branch)} {--note= : Note kept on each movement}
+        {--user= : Staff user id to record the movements under (default: the first active staff)}
         {--set : Correct products that already have stock to the figure in the file (a recount)}
         {--commit : Book the stock (otherwise a dry run)}';
 
@@ -38,9 +39,11 @@ class SetOpeningStockCommand extends Command
             $this->error('No such clinic or branch.');
             return self::FAILURE;
         }
-        $user = $branch->users()->wherePivot('status', 'active')->orderBy('users.id')->first();
+        $user = $branch->users()->wherePivot('status', 'active')
+            ->when($this->option('user'), fn ($q, $id) => $q->where('users.id', $id))
+            ->orderBy('users.id')->first();
         if (! $user) {
-            $this->error('The branch has no active staff to record the movements under.');
+            $this->error($this->option('user') ? 'That user is not active staff at this branch.' : 'The branch has no active staff to record the movements under.');
             return self::FAILURE;
         }
         $rows = $this->readFile((string) $this->argument('file'));
