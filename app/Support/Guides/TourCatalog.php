@@ -43,8 +43,8 @@ final class TourCatalog
         'clinic.optical-sent' => 6,
         'clinic.spectacles' => 4,
         'clinic.optical-owed' => 1,
-        'clinic.patient-history' => 1,
-        'clinic.consultation' => 1,
+        'clinic.patient-history' => 2,
+        'clinic.consultation' => 2,
         'platform.dashboard' => 2,
         'platform.clinics' => 1,
         'platform.plans' => 1,
@@ -115,7 +115,7 @@ final class TourCatalog
         return ['key' => 'clinic.patient-history', 'title' => 'Patient file', 'steps' => [
             ['title' => 'The patient\'s file', 'body' => 'Everything about this patient in one place: past visits, prescriptions, refractions and scans, and today\'s visit. Here is a quick look round.'],
             ['target' => 'px-header', 'title' => 'Who you are seeing', 'body' => 'Name, patient number, age and total visits. Ready means today\'s visit is paid and waiting for you.'],
-            ['target' => 'emr-tabs', 'title' => 'Work left to right', 'body' => 'A visit goes '.$flow.'. Each Save takes you on to the next tab, so you don\'t come back here in between. With nothing to prescribe, press Next: Refraction on the Prescription tab.'],
+            ['target' => 'emr-tabs', 'title' => 'Work left to right', 'body' => 'A visit goes '.$flow.'. Each Save takes you on to the next tab, so you don\'t come back here in between. With nothing to prescribe, press Next: Refraction on the Prescription tab. Going back works too: Consultation reopens the visit you just saved.'],
             ['target' => 'hx-summary', 'title' => 'At a glance', 'body' => 'General health, eye disease risks worth watching, the latest refraction and allergies, from the patient\'s past visits.'],
             ['target' => 'hx-views', 'title' => 'More history', 'body' => 'Charts & Refraction History shows the eye pressure and vision trends'.($docs ? ', Diagnostic Scans the uploaded scans and documents,' : ',').' and Past Encounters & Records every earlier visit with its diagnoses: Open Consultation to read it or carry on with it.'],
             ['target' => 'hx-search', 'title' => 'Find an old visit', 'body' => 'Search past visits by complaint or notes.'],
@@ -124,7 +124,7 @@ final class TourCatalog
         ]];
     }
 
-    /** The Consultation tab: history, examination, diagnosis and plan, then save on to the prescription (28 Nov 2026). */
+    /** The Consultation tab: history, examination, diagnosis and plan, then save on to the prescription (28 Nov 2026); Switch visit header and Copy last visit (1 Dec 2026). */
     private static function clinicConsultation(array $c = []): array
     {
         $next = ($c['documents'] ?? false) ? 'the Prescription tab, then Refraction, then Clinical Documents' : 'the Prescription tab, then Refraction';
@@ -132,9 +132,11 @@ final class TourCatalog
             ['target' => 'cx-steps', 'title' => 'Four parts', 'body' => 'History, Examination, Diagnosis & Plan, then Review. Jump to a part here; a red mark shows a part with something missing.'],
             ['target' => 'cx-history', 'title' => 'Why they came', 'body' => 'The chief complaint is needed. Tick the symptoms the patient mentions and add how bad and which eye.'],
             ['target' => 'consultation-va-grid', 'title' => 'Visual acuity', 'body' => 'Unaided, pinhole and with their glasses, for each eye.'],
+            ['target' => 'cx-copy-last', 'title' => 'Seen before?', 'body' => "Copy last visit fills the empty examination fields with the findings from the patient's last visit, for you to check eye by eye. V/A and eye pressure are not copied: measure them again. Under Diagnoses, Add these brings back the last visit's diagnoses."],
             ['target' => 'cx-exam', 'title' => 'Examination', 'body' => 'Findings for each eye, lids to fundus, and eye pressure. Eye pressure taken at check-in is already filled in for you to confirm.'],
             ['target' => 'cx-diagnosis', 'title' => 'Diagnosis', 'body' => 'Search and pick at least one diagnosis. One that is not on the list can be added right here.'],
             ['target' => 'cx-review', 'title' => 'Review and save', 'body' => 'Check what is filled in, then save. Saving opens '.$next.', so the visit flows on without going back to History.'],
+            ['target' => 'visit-switch', 'title' => 'Which visit', 'body' => 'The visit you are working on, and whether you can still edit it. Click it to switch to another visit on any tab, without going back to History.'],
             ['target' => 'tour-replay-consult', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];
     }

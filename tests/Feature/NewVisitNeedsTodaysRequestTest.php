@@ -152,10 +152,98 @@ class NewVisitNeedsTodaysRequestTest extends TestCase
         // Reopened: the saved visit is open for editing, not blocked.
         Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->assertSet('isEditMode', true)->assertSet('newVisitBlock', null);
 
-        // "New visit" on the same request is not allowed.
+        // "New visit" on the same request is not allowed: Consultation reopens the saved visit instead.
         $page = Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('startNewConsultation')
-            ->call('switchTab', 'consultation')->assertSee('Today\'s visit is already recorded');
-        $this->fillAndSave($page);
+            ->call('switchTab', 'consultation')->assertSet('isEditMode', true)->assertDontSee('Today\'s visit is already recorded')
+            ->assertSet('canStartNewVisit', false)->assertDontSee("Today's service request");
+        $page->call('createConsultation');
         $this->assertSame(1, Consultations::count());
+    }
+
+    public function test_going_back_to_consultation_after_saving_reopens_that_visit(): void
+    {
+        $this->ownerOn('clinic-pro');
+        $this->signIn($this->staff('Doctor'));
+        $today = $this->request(today()->toDateString());
+        $page = $this->fillAndSave(Livewire::test(PatientRecordsComponent::class, ['clearance' => $today]))->assertHasNoErrors()
+            ->assertSet('activeTab', 'prescription')->assertSet('isEditMode', false);
+        $visit = Consultations::sole();
+
+        // Prescription -> Refraction (some refraction typed, not saved) -> Clinical Documents -> back to Consultation.
+        $page->call('switchTab', 'refraction')->set('state.subjective_od_sphere', '-1.25')
+            ->call('switchTab', 'bills')->call('switchTab', 'consultation')
+            ->assertSet('isEditMode', true)->assertSet('consultationID', $visit->id)
+            ->assertSet('state.chiefComplaint', 'Red eye')->assertSet('state.subjective_od_sphere', '-1.25')
+            ->assertDontSeeHtml('data-new-visit-block')->assertSee('Visit · Today')->assertSee('Editing');
+    }
+
+    public function test_switch_visit_changes_the_visit_and_keeps_the_tab(): void
+    {
+        $this->ownerOn('clinic-pro');
+        $this->signIn($this->staff('Doctor'));
+        $this->travel(-20)->days();
+        $old = $this->request(today()->toDateString());
+        $this->fillAndSave(Livewire::test(PatientRecordsComponent::class, ['clearance' => $old]))->assertHasNoErrors();
+        $this->travelBack();
+        $earlier = Consultations::sole();
+        $today = $this->request(today()->toDateString());
+
+        // Today's request is unused: the header offers a new visit and lists the earlier one.
+        $page = Livewire::test(PatientRecordsComponent::class, ['clearance' => $today])->call('switchTab', 'refraction')
+            ->assertSee('New consultation')->assertSee("Today's service request", false)->assertSee($earlier->created_at->format('j M Y'));
+
+        $page->call('switchVisit', $earlier->id)->assertSet('activeTab', 'refraction')->assertSet('consultationID', $earlier->id)
+            ->assertSet('isEditMode', true)->assertSee('Read only · addenda only');
+
+        // Back to a new visit for today's request.
+        $page->call('startNewConsultation')->assertSet('activeTab', 'consultation')->assertSet('consultationID', null)->assertSee('Save Consultation');
+    }
+
+    public function test_copy_last_visit_fills_empty_findings_but_never_va_or_iop(): void
+    {
+        $this->ownerOn('clinic-pro');
+        $this->signIn($this->staff('Doctor'));
+        $glaucoma = Diagnosis::firstOrCreate(['name' => 'Glaucoma suspect']);
+        $this->travel(-30)->days();
+        $old = $this->request(today()->toDateString());
+        Livewire::test(PatientRecordsComponent::class, ['clearance' => $old])->call('switchTab', 'consultation')
+            ->set('state.chiefComplaint', 'Review')->set('state.lidsOD', 'Blepharitis')->set('state.corneaOS', 'Arcus')
+            ->set('state.cdrOD', '0.6')->set('state.IOPOD', '24')->set('state.vaOD6m', '6/9')
+            ->call('addDiagnosis', $glaucoma->id, $glaucoma->name)->call('createConsultation')->assertHasNoErrors();
+        $this->travelBack();
+        $today = $this->request(today()->toDateString());
+
+        $page = Livewire::test(PatientRecordsComponent::class, ['clearance' => $today])->call('switchTab', 'consultation')
+            ->assertSeeHtml('data-tour="cx-copy-last"')->assertSeeHtml('data-last-diagnoses')->assertSee('Glaucoma suspect')
+            ->set('state.corneaOS', 'Clear')
+            ->call('copyPreviousExamination')
+            ->assertSet('state.lidsOD', 'Blepharitis')->assertSet('state.cdrOD', '0.6')
+            ->assertSet('state.corneaOS', 'Clear');
+        // Measured again at every visit.
+        $this->assertEmpty($page->get('state.IOPOD'));
+        $this->assertEmpty($page->get('state.vaOD6m'));
+
+        // A first visit has nothing to copy: no button.
+        $this->patient = Patient::createWithGeneratedPxNumber(['user_id' => auth()->id(), 'name' => 'Kofi Mensah', 'contact' => '0244111333', 'gender' => 'Male']);
+        $first = CashierPatientClearance::create(['user_id' => auth()->id(), 'patient_id' => $this->patient->id, 'clearance_date' => today()->toDateString(), 'payment_status' => 'Paid', 'doctor_status' => false]);
+        Livewire::test(PatientRecordsComponent::class, ['clearance' => $first])->call('switchTab', 'consultation')
+            ->assertDontSeeHtml('data-tour="cx-copy-last"')->assertDontSeeHtml('data-last-diagnoses');
+    }
+
+    public function test_editing_an_older_visit_copies_from_the_visit_before_it(): void
+    {
+        $this->ownerOn('clinic-pro');
+        $this->signIn($this->staff('Doctor'));
+        foreach ([60 => 'Pinguecula', 30 => 'Pterygium'] as $days => $finding) {
+            $this->travel(-$days)->days();
+            $c = $this->request(today()->toDateString());
+            $this->fillAndSave(Livewire::test(PatientRecordsComponent::class, ['clearance' => $c])->set('state.conjunctivaOD', $finding))->assertHasNoErrors();
+            $this->travelBack();
+        }
+        [$oldest, $middle] = Consultations::orderBy('created_at')->get()->all();
+
+        $page = Livewire::test(PatientRecordsComponent::class, ['clearance' => $this->request(today()->toDateString())])
+            ->call('editConsultation', $middle->id);
+        $this->assertSame($oldest->id, $page->instance()->previousVisit->id);
     }
 }

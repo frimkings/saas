@@ -381,9 +381,53 @@ public $isEditingAppointment = false;
      */
     public function getNewVisitBlockProperty(): ?array
     {
-        if ($this->isEditMode) {
+        return $this->isEditMode ? null : $this->newVisitBlockReason();
+    }
+
+    /** True when today's paid, unused service request allows a new consultation to be started. */
+    public function getCanStartNewVisitProperty(): bool
+    {
+        return $this->newVisitBlockReason() === null;
+    }
+
+    /** The visit the tabs are working on (opened, or just saved), for the header beside the tabs. */
+    public function getCurrentVisitProperty(): ?Consultations
+    {
+        if (! $this->consultationID) {
             return null;
         }
+        if ($this->consultation && (int) $this->consultation->id === (int) $this->consultationID) {
+            return $this->consultation->loadMissing('user:id,name');
+        }
+
+        return Consultations::with('user:id,name')->where('patient_id', $this->patient->id)->find($this->consultationID);
+    }
+
+    /** The latest visits offered by Switch visit, so a tab can change visit without going back to History. */
+    public function getRecentVisitsProperty(): \Illuminate\Support\Collection
+    {
+        return Consultations::chart($this->patient->id)->with('branch:id,name')
+            ->latest()->limit(8)->get(['id', 'created_at', 'branch_id', 'clearance_id']);
+    }
+
+    /**
+     * Opens another visit from the header's Switch visit list and stays on the same tab
+     * (History goes to Consultation). Locks and correction rules are the same as History → Open.
+     */
+    public function switchVisit(int $consultationId): void
+    {
+        $tab = $this->activeTab;
+        $this->editConsultation($consultationId);
+        if ($tab === 'refraction') {
+            $this->loadRefractionData($consultationId);
+        } elseif (in_array($tab, ['prescription', 'bills'], true)) {
+            $this->activeTab = $tab;
+        }
+    }
+
+    /** Why a new consultation cannot be started from this file's service request, or null when it can. */
+    private function newVisitBlockReason(): ?array
+    {
         $clearance = $this->clearance;
         if (! $clearance) {
             return ['title' => 'No service request', 'body' => 'This patient has no service request to see the doctor. Ask the front desk to register one to start a new consultation.'];
@@ -529,6 +573,15 @@ public $isEditingAppointment = false;
         if ($tab === 'bills' && !LicenseService::has(Feature::CLINICAL_DOCUMENTS) && $this->patientDocumentCount === 0) return;
         $previousTab = $this->activeTab;
         $leavingRefraction = $this->activeTab === 'refraction' && $tab !== 'refraction';
+        // Going back to Consultation when no new visit can be started: open the visit being worked on
+        // (just saved, or the one this request already has) instead of the "already recorded" lock.
+        if ($tab === 'consultation' && ! $this->isEditMode && $this->newVisitBlockReason() !== null) {
+            $visitId = $this->consultationID
+                ?: Consultations::where('clearance_id', $this->clearance->id)->where('patient_id', $this->patient->id)->value('id');
+            if ($visitId) {
+                $this->reopenVisit((int) $visitId);
+            }
+        }
         if ($tab === 'refraction' && $this->consultationID) {
             $this->loadRefractionData($this->consultationID);
         }
@@ -2144,6 +2197,62 @@ public function deleteAppointment($appointmentId)
         }
     }
 
+    /**
+     * The patient's visit before the one open here (any branch: the chart is shared), for
+     * "Copy last visit" on the examination and diagnoses. A new visit uses the latest one.
+     */
+    public function getPreviousVisitProperty(): ?Consultations
+    {
+        if (! $this->patient?->id) {
+            return null;
+        }
+        $openedAt = $this->isEditMode && $this->consultation ? $this->consultation->created_at : null;
+
+        return Consultations::chart($this->patient->id)->with('diagnoses:id,name')
+            ->when($this->consultationID, fn ($q) => $q->where('id', '!=', $this->consultationID))
+            ->when($openedAt, fn ($q) => $q->where('created_at', '<', $openedAt))
+            ->latest('created_at')->latest('id')->first();
+    }
+
+    /**
+     * Copies the last visit's descriptive findings (lids to fundus, C/D ratio) into the fields still empty.
+     * Visual acuity and eye pressure are measured again at every visit, so they are never copied.
+     */
+    public function copyPreviousExamination(): void
+    {
+        if ($this->getConsultationFieldsLockedProperty()) {
+            return;
+        }
+        $previous = $this->previousVisit;
+        if (! $previous) {
+            $this->dispatch('notify', ...['type' => 'warning', 'message' => 'This patient has no earlier visit to copy from.']);
+            return;
+        }
+
+        $copied = 0;
+        $kept = 0;
+        foreach ([...array_keys(self::NORMAL_EXAM_FINDINGS), 'cdr'] as $field) {
+            foreach (['OD', 'OS'] as $suffix) {
+                $key = $field.$suffix;
+                $value = trim((string) ($previous->{$key} ?? ''));
+                if ($value === '') {
+                    continue;
+                }
+                if (trim((string) ($this->state[$key] ?? '')) !== '') {
+                    $kept++;
+                    continue;
+                }
+                $this->state[$key] = $value;
+                $copied++;
+            }
+        }
+
+        $from = $previous->created_at->format('j M Y');
+        $this->dispatch('notify', ...$copied === 0
+            ? ['type' => 'info', 'message' => $kept ? "Nothing copied: the findings from {$from} are already filled in here." : "The visit of {$from} has no examination findings to copy."]
+            : ['type' => 'info', 'message' => "{$copied} findings copied from {$from}".($kept ? ", {$kept} you had filled in were kept" : '').'. Check each eye before saving. V/A and IOP are not copied.']);
+    }
+
     public function clearExaminationFindings(string $eye = 'both'): void
     {
         if ($this->getConsultationFieldsLockedProperty()) {
@@ -2174,6 +2283,15 @@ public function deleteAppointment($appointmentId)
         $this->activeTab = 'consultation';
         $this->dispatch('init-odq-select');
         $this->dispatch('sync-odq-select', ...['values' => []]);
+    }
+
+    /** Opens a visit for editing, keeping refraction typed (not saved yet) for that same visit. */
+    private function reopenVisit(int $consultationId): void
+    {
+        $sameVisit = (int) ($this->refractionLoadedFor ?? $this->consultationID) === $consultationId;
+        $typedRefraction = $sameVisit ? array_intersect_key($this->state, array_flip(self::REFRACTION_KEYS)) : [];
+        $this->editConsultation($consultationId);
+        $this->state = array_merge($this->state, $typedRefraction);
     }
 
     public function editConsultation($consultationId)

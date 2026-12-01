@@ -131,8 +131,58 @@
                 @endif
             </button>
             @endif
-            @if($activeTab === 'consultation')
-                <div class="consultation-tab-context"><div><strong><i class="fas fa-stethoscope"></i> {{ $isEditMode ? 'Edit Consultation' : 'New Consultation' }}</strong><small>{{ $isEditMode && $consultation ? 'Created by '.($consultation->user->name ?? 'N/A').' · '.$consultation->created_at->format('d M Y h:i A') : 'Clinical record in progress' }}</small></div><button type="button" onclick="if (window.consultationDirty) { event.stopImmediatePropagation(); appConfirm('Discard unsaved consultation changes?').then(ok => ok &amp;&amp; Livewire.find(this.closest('[wire\\:id]').getAttribute('wire:id')).cancelAndGoBack()) }" wire:click="cancelAndGoBack"><i class="fas fa-arrow-left"></i> Cancel</button></div>
+            @if($activeTab !== 'history')
+                @php
+                    $currentVisit = $this->currentVisit;
+                    $canStartNewVisit = $this->canStartNewVisit;
+                @endphp
+                {{-- The visit every tab is working on, and Switch visit to change it without going back to History. --}}
+                <div class="consultation-tab-context" data-tour="visit-switch"
+                    x-data="{open:false, pos:{top:0,right:0}, toggle(){ this.open=!this.open; if (this.open) { const r=this.$refs.visitBtn.getBoundingClientRect(); this.pos={top:r.bottom+4, right:Math.max(8, window.innerWidth-r.right)}; } }, go(method, ...args){ this.open=false; const run=()=>this.$wire.call(method, ...args); if (window.consultationDirty) { appConfirm('Discard unsaved consultation changes?').then(ok => { if (ok) { window.consultationDirty=false; run(); } }) } else { run(); } }}"
+                    @click.outside="open=false" @keydown.escape.window="open=false" @scroll.window="open=false" @resize.window="open=false">
+                    <button type="button" class="visit-switch-toggle" x-ref="visitBtn" @click="toggle()" :aria-expanded="open" aria-haspopup="true" title="Switch visit">
+                        @if($currentVisit)
+                            <strong><i class="fas fa-stethoscope"></i> Visit · {{ $currentVisit->created_at->isToday() ? 'Today' : $currentVisit->created_at->format('j M Y') }} <i class="fas fa-chevron-down visit-switch-caret"></i></strong>
+                            <small>
+                                @if($isEditMode && $this->consultationFieldsLocked) Read only · addenda only
+                                @elseif($isEditMode) Editing
+                                @else Saved
+                                @endif
+                                · {{ $currentVisit->user->name ?? 'N/A' }} · {{ $currentVisit->created_at->format('h:i A') }}
+                            </small>
+                        @else
+                            <strong><i class="fas fa-stethoscope"></i> {{ $canStartNewVisit ? 'New consultation' : 'No visit open' }} <i class="fas fa-chevron-down visit-switch-caret"></i></strong>
+                            <small>{{ $canStartNewVisit ? 'Not saved yet' : 'Pick a visit to work on' }}</small>
+                        @endif
+                    </button>
+                    <div class="visit-switch-menu" x-show="open" x-cloak x-transition.opacity role="menu" :style="`top:${pos.top}px;right:${pos.right}px`">
+                        <div class="visit-switch-label">Switch visit</div>
+                        @if($canStartNewVisit && ($currentVisit || $activeTab !== 'consultation'))
+                            <button type="button" role="menuitem" class="visit-switch-item" @click="go('startNewConsultation')"><i class="fas fa-plus"></i><span>New visit<small>Today's service request</small></span></button>
+                        @endif
+                        @forelse($this->recentVisits as $visit)
+                            @php
+                                $elsewhere = $visit->seenElsewhere();
+                                $isCurrent = $currentVisit && $currentVisit->id === $visit->id;
+                            @endphp
+                            <button type="button" role="menuitem" class="visit-switch-item {{ $isCurrent ? 'is-current' : '' }}"
+                                @if($elsewhere || $isCurrent) disabled @else @click="go('switchVisit', {{ $visit->id }})" @endif>
+                                <i class="fas {{ $isCurrent ? 'fa-check' : 'fa-calendar-day' }}"></i>
+                                <span>{{ $visit->created_at->isToday() ? 'Today' : $visit->created_at->format('j M Y') }} · {{ $visit->created_at->format('h:i A') }}
+                                    @if($elsewhere)<small>Seen at {{ $elsewhere }}</small>@elseif($isCurrent)<small>Open now</small>@endif
+                                </span>
+                            </button>
+                        @empty
+                            <div class="visit-switch-empty">No earlier visits</div>
+                        @endforelse
+                        @if($consultationCount > $this->recentVisits->count())
+                            <button type="button" role="menuitem" class="visit-switch-item visit-switch-more" @click="go('switchTab', 'history')"><i class="fas fa-history"></i><span>All {{ $consultationCount }} visits in History</span></button>
+                        @endif
+                    </div>
+                    @if($activeTab === 'consultation')
+                        <button type="button" class="visit-switch-cancel" onclick="if (window.consultationDirty) { event.stopImmediatePropagation(); appConfirm('Discard unsaved consultation changes?').then(ok => ok &amp;&amp; Livewire.find(this.closest('[wire\\:id]').getAttribute('wire:id')).cancelAndGoBack()) }" wire:click="cancelAndGoBack"><i class="fas fa-arrow-left"></i> Cancel</button>
+                    @endif
+                </div>
             @endif
         </div>
 
@@ -530,25 +580,33 @@
                                     @endif
                                 </h6>
                                 @unless($consultationFieldsLocked)
-                                    <div class="flex flex-wrap mt-1 sm:mt-0" style="gap:.5rem;">
-                                        <div class="inline-flex flex-wrap gap-1" role="group" aria-label="Fill normal examination findings">
-                                            <button type="button" class="ui-button exam-action exam-action--ou ui-button-secondary"
-                                                @click="fill('both')" title="Fill empty normal findings for both eyes">
-                                                <i class="fas fa-check-double mr-1"></i> Fill Normal
+                                    <div class="exam-toolbar">
+                                        @if($lastVisit = $this->previousVisit)
+                                            {{-- Like Copy previous on Refraction: the last visit's findings into the empty fields, never V/A or IOP. --}}
+                                            <button type="button" class="ui-button ui-button-sm ui-button-secondary" data-tour="cx-copy-last"
+                                                wire:click="copyPreviousExamination" @click="dirty=true" wire:loading.attr="disabled" wire:target="copyPreviousExamination"
+                                                title="Copy the findings of {{ $lastVisit->created_at->format('j M Y') }} into the empty fields (V/A and IOP are measured again)">
+                                                <i class="fas fa-copy"></i> Copy last visit
                                             </button>
-                                            <button type="button" class="ui-button exam-action exam-action--od ui-button-secondary"
+                                        @endif
+                                        <div class="exam-toolbar__group" role="group" aria-label="Fill normal examination findings">
+                                            <button type="button" class="ui-button ui-button-sm exam-action exam-action--ou ui-button-secondary"
+                                                @click="fill('both')" title="Fill empty normal findings for both eyes">
+                                                <i class="fas fa-check-double"></i> Fill Normal
+                                            </button>
+                                            <button type="button" class="ui-button ui-button-sm exam-action exam-action--od ui-button-secondary"
                                                 @click="fill('od')" title="Fill empty normal findings for the right eye">OD</button>
-                                            <button type="button" class="ui-button exam-action exam-action--os ui-button-secondary"
+                                            <button type="button" class="ui-button ui-button-sm exam-action exam-action--os ui-button-secondary"
                                                 @click="fill('os')" title="Fill empty normal findings for the left eye">OS</button>
                                         </div>
-                                        <div class="inline-flex flex-wrap gap-1" role="group" aria-label="Clear examination findings">
-                                            <button type="button" class="ui-button ui-button-danger"
+                                        <div class="exam-toolbar__group" role="group" aria-label="Clear examination findings">
+                                            <button type="button" class="ui-button ui-button-sm ui-button-danger"
                                                 @click="appConfirm('Clear examination findings for both eyes?').then(ok => ok && clear('both'))" title="Clear descriptive findings for both eyes">
-                                                <i class="fas fa-eraser mr-1"></i> Clear
+                                                <i class="fas fa-eraser"></i> Clear
                                             </button>
-                                            <button type="button" class="ui-button ui-button-danger"
+                                            <button type="button" class="ui-button ui-button-sm ui-button-danger"
                                                 @click="appConfirm('Clear OD examination findings?').then(ok => ok && clear('od'))" title="Clear descriptive findings for the right eye">OD</button>
-                                            <button type="button" class="ui-button ui-button-danger"
+                                            <button type="button" class="ui-button ui-button-sm ui-button-danger"
                                                 @click="appConfirm('Clear OS examination findings?').then(ok => ok && clear('os'))" title="Clear descriptive findings for the left eye">OS</button>
                                         </div>
                                     </div>
@@ -715,6 +773,18 @@
                             @input="open=true" @keydown.enter.prevent="$wire.pickOrCreateDiagnosis()"
                             {{ $consultationFieldsLocked ? 'disabled' : '' }}>
                     </div>
+
+                    @php
+                        $lastDiagnoses = $consultationFieldsLocked ? collect() : ($this->previousVisit?->diagnoses ?? collect());
+                    @endphp
+                    @if($lastDiagnoses->isNotEmpty())
+                        {{-- Long-standing conditions carry over: add the last visit's diagnoses not picked yet. --}}
+                        <div class="diagnosis-last-visit" data-last-diagnoses
+                            x-show="{{ $lastDiagnoses->pluck('id')->map(fn ($id) => (int) $id)->toJson() }}.some(id => !selected.some(d => Number(d.id) === id))">
+                            <span><i class="fas fa-history"></i> Last visit ({{ $this->previousVisit->created_at->format('j M Y') }}): {{ $lastDiagnoses->pluck('name')->join(', ') }}</span>
+                            <button type="button" @click="{{ $lastDiagnoses->map(fn ($d) => 'add('.(int) $d->id.', '.e(json_encode($d->name)).')')->join('; ') }}; dirty=true">Add these</button>
+                        </div>
+                    @endif
 
                     {{-- Search Results Dropdown (Floating) --}}
                     @if(!empty($diagnosisSearch) && !$consultationFieldsLocked)
