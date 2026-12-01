@@ -23,6 +23,7 @@ class AddMadeToOrderProductsCommand extends Command
     protected $signature = 'products:add-made-to-order {clinic : The clinic id} {file : CSV of names and prices}
         {--category=Lenses : The clinic\'s category to put them in}
         {--prefix=LNS : Batch number prefix}
+        {--stocked : Counted stock instead of made to order (a drug; book the count with stock:opening)}
         {--commit : Add them (otherwise a dry run)}';
 
     private int $userId;
@@ -101,15 +102,16 @@ class AddMadeToOrderProductsCommand extends Command
             'category_id' => $category->id,
             'batch_number' => $batch,
             'quantity' => 0,
-            'made_to_order' => true,
+            'made_to_order' => ! $this->option('stocked'),
             'cost_price' => $cost,
             'selling_price' => $sell,
             'manufacture_date' => now()->toDateString(),
-            'expiry_date' => '2099-12-31',
+            'expiry_date' => $this->option('stocked') ? now()->addYears(2)->toDateString() : '2099-12-31',
         ]);
 
-        AuditTrail::record('product.created', "Added {$name} ({$category->name}, made to order) from a catalogue file", $product,
-            [], ['selling_price' => $sell, 'cost_price' => $cost, 'made_to_order' => true], null, true);
+        $kind = $product->made_to_order ? 'made to order' : 'stocked';
+        AuditTrail::record('product.created', "Added {$name} ({$category->name}, {$kind}) from a catalogue file", $product,
+            [], ['selling_price' => $sell, 'cost_price' => $cost, 'made_to_order' => (bool) $product->made_to_order], null, true);
     }
 
     /** @return list<array{0: string, 1: float, 2: float}>|null */

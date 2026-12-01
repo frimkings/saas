@@ -63,4 +63,22 @@ class AddMadeToOrderProductsCommandTest extends TestCase
         $this->artisan('products:add-made-to-order', $args)->expectsOutputToContain('Added 0 of 7 products')->assertSuccessful();
         $this->assertCount(7, $this->lenses());
     }
+
+    public function test_stocked_adds_a_counted_drug(): void
+    {
+        $user = User::first();
+        app(TenantContext::class)->set($user, $this->clinic, $this->clinic->branches()->first(), [$this->clinic->branches()->first()->id]);
+        Category::create(['user_id' => $user->id, 'name' => 'Drugs', 'type' => 'drug']);
+        app(TenantContext::class)->clear();
+
+        $this->artisan('products:add-made-to-order', ['clinic' => $this->clinic->id, 'file' => 'database/catalogue/delcielo-drugs-2026-12-01.csv',
+            '--category' => 'Drugs', '--prefix' => 'DRG', '--stocked' => true, '--commit' => true])
+            ->expectsOutputToContain('Added 1 of 1 products')->assertSuccessful();
+
+        $drug = $this->lenses()['Olhotem Tartrate'];
+        $this->assertFalse((bool) $drug->made_to_order);
+        $this->assertEquals(30, $drug->selling_price);
+        $this->assertEquals(8.75, $drug->cost_price);
+        $this->assertSame(0, (int) $drug->quantity, 'stock is booked separately with stock:opening');
+    }
 }
