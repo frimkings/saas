@@ -38,6 +38,19 @@ class BranchLabService
             ->orderBy('name')->get(['id', 'name', 'code']);
     }
 
+    /**
+     * The branch the person is working in has no lab of its own: the clinic has marked another
+     * branch as its optical lab and this one is not it. Its glasses are made there, so it has no
+     * Lab Workbench. A clinic that has marked no lab branch keeps the workbench everywhere.
+     */
+    public function hereSendsToLab(): ?Branch
+    {
+        $here = app(TenantContext::class)->branch();
+        if (! $here || $here->is_lab) return null;
+
+        return $this->labBranches($here->id)->first();
+    }
+
     /** Jobs other branches sent to this lab branch (all of the clinic's branches, not only this one). */
     public function incomingQuery(int $labBranchId): Builder
     {

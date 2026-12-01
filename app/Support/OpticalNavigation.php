@@ -73,6 +73,8 @@ class OpticalNavigation
     {
         return match ($route) {
             'admin.users' => self::canManageStaff(),
+            // A branch whose glasses are made at the clinic's lab branch has no workbench of its own.
+            'optical.lab-workbench' => OpticalAccess::can(auth()->user(), $route) && ! app(\App\Services\Optical\BranchLabService::class)->hereSendsToLab(),
             'optical.requests' => OpticalAccess::can(auth()->user(), $route) && \App\Services\OpticalLinks\OpticalLinkService::receivesOnline(),
             'optical.audit-trail', 'optical.login-history' => \App\Services\LicenseService::has(Feature::AUDIT_TRAIL) && OpticalAccess::can(auth()->user(), $route),
             default => OpticalAccess::can(auth()->user(), $route),

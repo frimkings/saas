@@ -331,6 +331,7 @@ class OpticalLabWorkbenchComponent extends Component
     /** Printable bench sheet for every job matching the workbench filters, not only the current page. */
     public static function printSheet(\Illuminate\Http\Request $request)
     {
+        abort_if(app(\App\Services\Optical\BranchLabService::class)->hereSendsToLab(), 404);
         $bench = new self;
         $bench->stage = array_key_exists((string) $request->query('stage'), self::STAGES) ? $request->query('stage') : 'active';
         $bench->typeFilter = in_array($request->query('typeFilter'), ['Glazing', 'Transfer', 'Repair', 'Tinting'], true) ? $request->query('typeFilter') : '';
@@ -350,6 +351,14 @@ class OpticalLabWorkbenchComponent extends Component
 
     public function render()
     {
+        // No lab at this branch: its glasses go to the clinic's lab branch, followed on Orders.
+        if ($labBranch = app(\App\Services\Optical\BranchLabService::class)->hereSendsToLab()) {
+            return view('livewire.optical.lab-workbench-no-lab', [
+                'here' => app(\App\Support\Tenancy\TenantContext::class)->branch(),
+                'labBranch' => $labBranch,
+            ])->layout('layouts.optical');
+        }
+
         $orders = $this->benchQuery()->paginate(12);
 
         $lateCount = LensOrder::whereIn('status', self::STAGES['active'][1])->whereDateIndexed('pickUpDate', '<', today())->count();

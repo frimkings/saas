@@ -320,4 +320,20 @@ class BranchLabTest extends TestCase
         Livewire::test(\App\Livewire\Admin\BranchesOverviewComponent::class)
             ->assertSee('made at another branch')->assertSee('Takoradi');
     }
+    public function test_a_branch_without_a_lab_has_no_lab_workbench_once_another_branch_is_the_lab(): void
+    {
+        $this->clinicWithLabBranch();
+        // No lab branch marked yet: every branch keeps its workbench.
+        $this->assertTrue(\App\Support\OpticalNavigation::allowed('optical.lab-workbench'));
+        Livewire::test(OpticalLabWorkbenchComponent::class)->assertDontSee('has no optical lab');
+
+        $this->lab->update(['is_lab' => true]);
+        $this->assertFalse(\App\Support\OpticalNavigation::allowed('optical.lab-workbench'));
+        Livewire::test(OpticalLabWorkbenchComponent::class)
+            ->assertSee('has no optical lab')->assertSee('glasses are made at the Accra lab');
+
+        $this->at($this->lab);
+        $this->assertTrue(\App\Support\OpticalNavigation::allowed('optical.lab-workbench'));
+        Livewire::test(OpticalLabWorkbenchComponent::class)->assertDontSee('has no optical lab');
+    }
 }
