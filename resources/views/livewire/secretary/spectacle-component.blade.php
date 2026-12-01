@@ -770,20 +770,20 @@
                                 <span>Who makes the glasses?</span>
                                 <div class="so-choice flex flex-wrap gap-2" role="radiogroup" aria-label="Who makes the glasses">
                                     @foreach($labBranches as $labBranch)
-                                        <label class="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm cursor-pointer whitespace-nowrap {{ $makeAt === (string) $labBranch->id ? 'border-teal-600 bg-teal-50 font-semibold' : 'border-slate-200' }}">
+                                        <label class="flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm cursor-pointer whitespace-nowrap {{ $makeAt === (string) $labBranch->id ? 'border-teal-600 bg-teal-50 font-semibold' : 'border-slate-200' }}">
                                             <input type="radio" wire:model.live="makeAt" value="{{ $labBranch->id }}"> Our {{ $labBranch->name }} lab
                                         </label>
                                     @endforeach
-                                    <label class="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm cursor-pointer whitespace-nowrap {{ $makeAt === '' ? 'border-teal-600 bg-teal-50 font-semibold' : 'border-slate-200' }}">
+                                    <label class="flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm cursor-pointer whitespace-nowrap {{ $makeAt === '' ? 'border-teal-600 bg-teal-50 font-semibold' : 'border-slate-200' }}">
                                         <input type="radio" wire:model.live="makeAt" value=""> Here, or an outside lab
                                     </label>
                                 </div>
                                 @error('makeAt')<small>{{ $message }}</small>@enderror
                                 @if($makeAt !== '')
                                     @php $makeAtName = $labBranches->firstWhere('id', (int) $makeAt)?->name; @endphp
-                                    <div class="mt-2">
-                                        <button type="button" wire:click="checkLensesForNewOrder" class="so-btn so-btn-sm"><i class="fas fa-search"></i> Check {{ $makeAtName }} lenses</button>
-                                        <small class="so-field-hint">Optional. Nothing else to fill in: the {{ $makeAtName }} lab gets the prescription, frame and lens from this order.</small>
+                                    <div class="mt-3 flex flex-col items-start gap-1">
+                                        <button type="button" wire:click="checkLensesForNewOrder" class="so-btn so-btn-light so-btn-sm"><i class="fas fa-search"></i> Check {{ $makeAtName }} lenses</button>
+                                        <small class="so-field-hint" style="color:var(--so-muted);font-weight:600;">Optional. Nothing else to fill in: the {{ $makeAtName }} lab gets the prescription, frame and lens from this order.</small>
                                         @if($branchLabOptionsFor === 0)
                                             <div class="so-choice mt-2 space-y-1" role="radiogroup" aria-label="Lenses at the lab">
                                                 @forelse($branchLabOptions as $lensOption)
@@ -1216,11 +1216,16 @@
 /* Radio and tick choices inside a form field keep their normal size. */
 .so-form-field input[type="radio"],
 .so-form-field input[type="checkbox"] {
-    width: auto;
+    -webkit-appearance: auto;
+    appearance: auto;
+    width: 16px;
+    height: 16px;
     min-height: 0;
-    height: auto;
+    margin: 0;
     padding: 0;
-    border: 0;
+    border: revert;
+    border-radius: revert;
+    background: revert;
     flex: none;
     accent-color: #0d9488;
 }
