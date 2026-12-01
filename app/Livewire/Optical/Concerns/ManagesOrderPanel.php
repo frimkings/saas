@@ -104,7 +104,9 @@ trait ManagesOrderPanel
 
     public function updateStatus($orderId, $newStatus): void
     {
-        abort_unless(OpticalAccess::canMoveTo(auth()->user(), (string) $newStatus), 403,
+        // Glasses back from the clinic's lab branch are checked in at the front desk too.
+        $deskReceives = (string) $newStatus === 'Ready' && OpticalAccess::desk(auth()->user());
+        abort_unless($deskReceives || OpticalAccess::canMoveTo(auth()->user(), (string) $newStatus), 403,
             in_array((string) $newStatus, OpticalAccess::LAB_STEPS, true) ? 'Lab staff move jobs through the lab.' : 'The front desk hands glasses over.');
         $workflow = app(OpticalOrderWorkflowService::class);
         $order = $workflow->transition((int) $orderId, (string) $newStatus);

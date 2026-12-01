@@ -336,4 +336,53 @@ class BranchLabTest extends TestCase
         $this->assertTrue(\App\Support\OpticalNavigation::allowed('optical.lab-workbench'));
         Livewire::test(OpticalLabWorkbenchComponent::class)->assertDontSee('has no optical lab');
     }
+    public function test_the_optical_orders_page_shows_the_lab_branch_and_marks_it_ready_once_back(): void
+    {
+        $this->clinicWithLabBranch();
+        $this->lab->update(['is_lab' => true]);
+        $order = $this->pendingOrder('ORD-OPT1');
+        $service = app(BranchLabService::class);
+        $service->send($order, $this->lab->id, auth()->user());
+
+        $page = Livewire::test(\App\Livewire\Optical\OpticalOrdersComponent::class)
+            ->assertSee('Sent to the Accra lab · waiting')->assertDontSee('Mark ready');
+        $this->assertNull(\App\Support\Optical\OrderPresenter::nextStep($order->fresh()));
+        try {
+            app(\App\Services\OpticalOrderWorkflowService::class)->transition($order->id, 'Ready');
+            $this->fail('Ready while still at the lab');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertStringContainsString('Still at the Accra lab', collect($e->errors())->flatten()->first());
+        }
+
+        $this->at($this->lab);
+        $service->sendBack(LensOrder::withoutGlobalScope('branch')->find($order->id), auth()->user());
+        $this->at($this->branch);
+
+        Livewire::test(\App\Livewire\Optical\OpticalOrdersComponent::class)
+            ->assertSee('Back from the Accra lab')->assertSee('Mark ready')
+            ->call('updateStatus', $order->id, 'Ready');
+        $order->refresh();
+        $this->assertSame('Ready', $order->status);
+        $this->assertSame('returned', $order->branch_lab_status);
+        $this->assertNotNull($order->ready_at);
+    }
+    public function test_a_clinic_branch_without_the_lab_has_no_optical_workspace(): void
+    {
+        $this->clinicWithLabBranch();
+        $optical = fn () => array_key_exists('optical', \App\Support\NavigationWorkspace::available(auth()->user()));
+        $this->assertTrue($optical(), 'no lab marked: unchanged');
+
+        $this->lab->update(['is_lab' => true]);
+        $this->assertFalse($optical());
+        $request = \Illuminate\Http\Request::create('/optical/orders');
+        $request->setUserResolver(fn () => auth()->user());
+        $request->setRouteResolver(fn () => (new \Illuminate\Routing\Route('GET', 'optical/orders', []))->name('optical.orders'));
+        $response = (new \App\Http\Middleware\EnsureOpticalAccess)->handle($request, fn () => response('optical page'));
+        $this->assertTrue($response->isRedirect());
+        $this->assertStringContainsString('has no optical shop', session('warning'));
+
+        $this->at($this->lab);
+        $this->assertTrue($optical());
+        $this->assertSame('optical page', (new \App\Http\Middleware\EnsureOpticalAccess)->handle($request, fn () => response('optical page'))->getContent());
+    }
 }

@@ -51,6 +51,16 @@ class BranchLabService
         return $this->labBranches($here->id)->first();
     }
 
+    /**
+     * A clinic branch with no optical shop: the clinic's glasses are made at its lab branch,
+     * so here there is no Optical workspace. An optical-only business keeps it at every branch
+     * (each sells frames), and a clinic that has marked no lab branch is unchanged.
+     */
+    public function hereHasNoOptical(): ?Branch
+    {
+        return \App\Support\OpticalMode::opticalOnly() ? null : $this->hereSendsToLab();
+    }
+
     /** Jobs other branches sent to this lab branch (all of the clinic's branches, not only this one). */
     public function incomingQuery(int $labBranchId): Builder
     {

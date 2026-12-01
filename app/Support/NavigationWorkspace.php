@@ -31,8 +31,10 @@ class NavigationWorkspace
             if ($route) $workspaces['clinical'] = ['Clinical', $route];
         }
         // Optical staff and the clinic roles that also work the optical desk or bench.
+        // Not at a clinic branch whose glasses are made at the clinic's lab branch.
         if (\App\Support\OpticalAccess::any($user)
-            && app(ClinicAccessService::class)->access('optical')['allowed']) {
+            && app(ClinicAccessService::class)->access('optical')['allowed']
+            && ! app(\App\Services\Optical\BranchLabService::class)->hereHasNoOptical()) {
             $workspaces['optical'] = ['Optical', 'optical.dashboard'];
         }
         return $workspaces;

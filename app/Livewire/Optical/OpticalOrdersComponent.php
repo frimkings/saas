@@ -126,7 +126,7 @@ class OpticalOrdersComponent extends Component
     public function render()
     {
         $orders = $this->baseQuery()
-            ->with(['patient', 'refraction.consultation.patient', 'user', 'frameProduct', 'lensProduct', 'serviceLines', 'lensLines', 'remakeOf', 'refundLog', 'partnerClinic', 'purchaseOrderLines.purchaseOrder'])
+            ->with(['patient', 'refraction.consultation.patient', 'user', 'frameProduct', 'lensProduct', 'serviceLines', 'lensLines', 'remakeOf', 'refundLog', 'partnerClinic', 'labBranch:id,name', 'purchaseOrderLines.purchaseOrder'])
             ->tap(fn ($query) => $this->applyFilter($query, $this->statusFilter))
             ->latest()->paginate(10);
 

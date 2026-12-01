@@ -34,6 +34,7 @@ class OrderPresenter
             'Quotation' => $bench ? null : ['Convert to order', "convertQuotationToOrder({$order->id})", null],
             'Pending' => $bench ? ['Start edging', "updateStatus({$order->id}, 'In Production')", null] : ['Send to lab', "openSendToLab({$order->id})", null],
             'Sent to Lab' => $bench ? ['Start edging', "updateStatus({$order->id}, 'In Production')", null] : ['Mark ready', "updateStatus({$order->id}, 'Ready for Collection')", null],
+            'In Lab' => $order->isAtBranchLab() ? null : ['Mark ready', "updateStatus({$order->id}, 'Ready')", 'Have the glasses arrived and been checked? The order moves to Ready.'],
             'In Production' => [$bench ? 'QC pass · ready' : 'Mark ready', "updateStatus({$order->id}, 'Ready for Collection')", $bench ? 'Quality check passed? The customer is told the glasses are ready.' : null],
             'Ready for Collection', 'Ready' => ['Mark collected', "updateStatus({$order->id}, 'Collected')", 'Hand the glasses to the customer and close this order?'],
             default => null,

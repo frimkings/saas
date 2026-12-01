@@ -26,6 +26,8 @@ class OpticalOrderWorkflowService
         'In Production' => ['Ready for Collection'],
         'Ready for Collection' => ['Collected'],
         'Ready' => ['Collected'],
+        // Clinic spectacle orders (Spectacle Orders page) wait "In Lab", for example at the clinic's lab branch.
+        'In Lab' => ['Ready'],
     ];
 
     /** Outcome of the automatic "glasses ready" SMS from the last transition (null = not attempted). */
@@ -43,6 +45,13 @@ class OpticalOrderWorkflowService
             $order = LensOrder::lockForUpdate()->findOrFail($id);
             if (! in_array($status, self::NEXT[$order->status] ?? [], true)) {
                 throw ValidationException::withMessages(['status' => 'Invalid order status transition.']);
+            }
+            if ($order->isAtBranchLab()) {
+                throw ValidationException::withMessages(['status' => 'Still at the '.($order->labBranch?->name ?? 'lab branch').' lab. Mark it ready once they send it back.']);
+            }
+            if ($status === 'Ready' && $order->lab_branch_id) {
+                $order->branch_lab_status = 'returned';
+                $order->branch_lab_returned_at ??= now();
             }
             $lenses = app(OpticalLensAvailabilityService::class);
             // A whole pair that was special-ordered and sent to an outside lab comes back glazed: the lab had the lenses.
@@ -83,7 +92,7 @@ class OpticalOrderWorkflowService
                 $order->sent_to_lab_at = now();
                 $order->expected_back_at = $expectedBack ?: ($lab?->lead_time_days ? today()->addDays((int) $lab->lead_time_days)->toDateString() : null);
             }
-            if ($status === 'Ready for Collection') $order->ready_at = now();
+            if (in_array($status, ['Ready for Collection', 'Ready'], true)) $order->ready_at = now();
             if ($status === 'Collected') {
                 $order->collected_at = now();
                 // Warranty runs from collection. Renewal (recall) is a year on,
