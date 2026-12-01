@@ -19,7 +19,9 @@ class PosQueueLayoutTest extends TestCase
         Role::firstOrCreate(['name' => 'Cashier', 'guard_name' => 'web']);
         $cashier = User::factory()->create(['name' => 'Desk Cashier']);
         $cashier->assignRole('Cashier');
+        Role::firstOrCreate(['name' => 'Doctor', 'guard_name' => 'web']);
         $doctor = User::factory()->create(['name' => 'Dr Queue']);
+        $doctor->assignRole('Doctor');
         $this->actingAs($cashier);
         $patient = Patient::factory()->create(['user_id' => $cashier->id, 'name' => 'Queue Patient']);
         $clearance = CashierPatientClearance::create(['user_id' => $cashier->id, 'patient_id' => $patient->id, 'clearance_date' => now()->toDateString(), 'payment_status' => 'Paid']);

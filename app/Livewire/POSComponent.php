@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use Livewire\Component;
 use Livewire\Attributes\On;
+use App\Support\Clinical\PrescriptionLines;
 use App\Models\Product;
 use App\Models\SaleItem;
 use App\Models\Sales;
@@ -596,10 +597,14 @@ class POSComponent extends Component
 
         // A registered patient buys drugs and lenses on a doctor's prescription; frames, services
         // and other items can be sold at the till straight away.
-        if ($this->patientId && !$this->prescriptionConsultationId && $this->needsPrescription($product)) {
+        // With a prescription loaded the desk still does not add them: a second copy of the
+        // doctor's drug or lens would be billed twice and lock up on the doctor's screen.
+        if ($this->patientId && $this->needsPrescription($product)) {
             $this->dispatch('notify', ...[
                 'type'    => 'warning',
-                'message' => $product->name . ' needs a doctor\'s prescription. The doctor adds it on the patient\'s file, then it loads here.',
+                'message' => $this->prescriptionConsultationId
+                    ? $product->name . ' comes from the doctor. To change a drug or lens, or its quantity, ask the doctor to update the prescription on the patient\'s file.'
+                    : $product->name . ' needs a doctor\'s prescription. The doctor adds it on the patient\'s file, then it loads here.',
             ]);
             return;
         }
@@ -1892,7 +1897,9 @@ class POSComponent extends Component
             foreach ($items as $item) {
                 // A doctor's line left at quantity 0 is not loaded: it would be sold as 0 and print on the receipt.
                 if ($item->product && (int) $item->quantity > 0 && $item->product->canSupply((int) $item->quantity)) {
-                    $fromPrescription = !empty($item->consultation_id) && $item->consultation_id != 0;
+                    // A doctor's line is locked here; one the desk added (even on the visit) can be taken off.
+                    $fromPrescription = !empty($item->consultation_id) && $item->consultation_id != 0
+                        && PrescriptionLines::addedByPrescriber($item->dispensed_by);
                     $categoryName     = strtolower($item->product->category->name ?? '');
                     $this->cart['cart_' . $item->id] = [
                         'product_id'       => $item->product_id,

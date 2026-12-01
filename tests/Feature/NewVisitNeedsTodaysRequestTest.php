@@ -142,6 +142,39 @@ class NewVisitNeedsTodaysRequestTest extends TestCase
         $this->assertSame([$vitamins->id], \App\Models\Cart::where('consultation_id', $visit->id)->pluck('product_id')->map(fn ($id) => (int) $id)->all());
     }
 
+    public function test_lines_the_desk_added_are_open_to_the_doctor_and_the_desk_cannot_add_drugs(): void
+    {
+        $this->ownerOn('clinic-pro');
+        $doctor = $this->signIn($this->staff('Doctor'));
+        $today = $this->request(today()->toDateString());
+        $this->fillAndSave(Livewire::test(PatientRecordsComponent::class, ['clearance' => $today]))->assertHasNoErrors();
+        $visit = Consultations::sole();
+        $drops = $this->drug('Optilex');
+        Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('switchTab', 'prescription')
+            ->call('selectProduct', $drops->id)->set('productsList.0.frequency', 'Three Times Daily')->set('productsList.0.duration_value', 14)
+            ->call('savePrescription')->assertHasNoErrors();
+
+        // At the till the desk loads the prescription: another copy of the drug is refused.
+        $this->signIn($this->staff('Secretary'));
+        $till = Livewire::test(\App\Livewire\POSComponent::class)->call('selectPatient', $this->patient->id)->call('addToCart', $drops->id);
+        $till->assertDispatched('notify', fn ($name, $params) => str_contains($params['message'] ?? '', 'comes from the doctor'));
+        $this->assertSame(1, \App\Models\Cart::where('consultation_id', $visit->id)->count());
+
+        // A line the desk did put on the visit (an older till, or a frame) is the doctor's to remove.
+        $deskLine = \App\Models\Cart::create(['patient_id' => $this->patient->id, 'dispensed_by' => auth()->id(), 'consultation_id' => $visit->id,
+            'product_id' => $drops->id, 'quantity' => 3, 'price' => 30, 'total' => 90, 'status' => 'pending']);
+        $this->assertFalse(collect(Livewire::test(\App\Livewire\POSComponent::class)->call('selectPatient', $this->patient->id)->get('cart'))
+            ->firstWhere('cart_id', $deskLine->id)['from_prescription'], 'the desk can take its own line off at the till');
+
+        $this->signIn($doctor);
+        $page = Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('switchTab', 'prescription')
+            ->assertDontSee("Another doctor's", false);
+        $index = collect($page->get('productsList'))->search(fn ($item) => (int) ($item['cart_id'] ?? 0) === $deskLine->id);
+        $page->call('removeProduct', $index)->call('savePrescription')->assertHasNoErrors();
+        $this->assertSame(1, \App\Models\Cart::where('consultation_id', $visit->id)->count());
+        $this->assertNull(\App\Models\Cart::find($deskLine->id));
+    }
+
     public function test_a_used_request_opens_its_visit_for_editing_but_does_not_start_another(): void
     {
         $this->ownerOn('clinic-pro');

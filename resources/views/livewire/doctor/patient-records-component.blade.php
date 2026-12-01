@@ -1214,8 +1214,8 @@
                                                 $isDispensed = $item['is_dispensed'] ?? false;
                                                 $isPurchased = $item['purchased'] ?? false;
                                                 $isRefunded  = $item['is_refunded'] ?? false;
-                                                // Another doctor's line: seen here, changed or removed only by them.
-                                                $isOthers    = filled($item['added_by'] ?? null) && (int) $item['added_by'] !== (int) auth()->id();
+                                                // Another doctor's line: seen here, changed or removed only by them (lines the desk added are open to any doctor).
+                                                $isOthers    = (bool) ($item['others_line'] ?? (filled($item['added_by'] ?? null) && (int) $item['added_by'] !== (int) auth()->id()));
                                                 $isLocked    = $isDispensed || $isPurchased || $isRefunded || $isOthers;
                                                 $isEditingFreq = $editingFrequencyIndex === $index;
                                                 $categoryName = strtolower(trim($item['category_name'] ?? ''));

@@ -5,6 +5,7 @@ namespace App\Livewire\Doctor;
 use App\Enums\DosageForm;
 use App\Support\Clinical\DrugCourse;
 use App\Support\Clinical\DrugInstructions;
+use App\Support\Clinical\PrescriptionLines;
 use App\Models\Consultations;
 use App\Models\Appointments;
 use App\Services\LicenseService;
@@ -1906,7 +1907,7 @@ public function deleteAppointment($appointmentId)
     {
         if (isset($this->productsList[$index])) {
             if ($this->isLockedPrescriptionItem($this->productsList[$index])) {
-                $this->dispatch('notify', ...['type' => 'error', 'message' => self::addedByMe($this->productsList[$index]['added_by'] ?? null)
+                $this->dispatch('notify', ...['type' => 'error', 'message' => self::canChangeLine($this->productsList[$index]['added_by'] ?? null)
                     ? 'Cannot remove sold or dispensed items' : 'Only the doctor who prescribed this item can remove it.']);
                 return;
             }
@@ -2005,7 +2006,7 @@ public function deleteAppointment($appointmentId)
                     $cartItem = Cart::where('consultation_id', $consultation->id)
                         ->where('patient_id', $this->patient->id)
                         ->find($productItem['cart_id']);
-                    if ($cartItem && !$cartItem->is_dispensed && !$cartItem->purchased && self::addedByMe($cartItem->dispensed_by)) {
+                    if ($cartItem && !$cartItem->is_dispensed && !$cartItem->purchased && self::canChangeLine($cartItem->dispensed_by)) {
                         $cartItem->update([
                             'quantity' => $productItem['quantity'],
                             'price' => $productItem['price'],
@@ -2021,7 +2022,7 @@ public function deleteAppointment($appointmentId)
                             'meal_timing' => $isDrug ? $this->formFields($productItem)['meal_timing'] : null,
                         ]);
                         $updatedCartIds[] = $cartItem->id;
-                    } elseif ($cartItem && ($cartItem->is_dispensed || $cartItem->purchased || ! self::addedByMe($cartItem->dispensed_by))) {
+                    } elseif ($cartItem && ($cartItem->is_dispensed || $cartItem->purchased || ! self::canChangeLine($cartItem->dispensed_by))) {
                         $updatedCartIds[] = $cartItem->id;
                     }
                 } else {
@@ -2056,8 +2057,9 @@ public function deleteAppointment($appointmentId)
             Cart::whereIn('id', $cartItemsToDelete)
                 ->where('is_dispensed', false)
                 ->where('purchased', false)
-                ->where(fn ($q) => $q->where('dispensed_by', Auth::id())->orWhereNull('dispensed_by')) // only your own lines
-                ->delete();
+                ->get(['id', 'dispensed_by'])
+                ->filter(fn ($row) => self::canChangeLine($row->dispensed_by)) // your own lines, and ones the desk added
+                ->each->delete();
 
             $consultation->update([
                 'prescribed_products' => $this->productsList,
@@ -2143,6 +2145,7 @@ public function deleteAppointment($appointmentId)
                     'is_dispensed' => $cartItem->is_dispensed,
                     'purchased' => $cartItem->purchased,
                     'added_by' => $cartItem->dispensed_by,
+                    'others_line' => ! self::canChangeLine($cartItem->dispensed_by),
                     'dispensed_at' => $cartItem->dispensed_at,
                     'status' => $cartItem->status,
                     'is_refunded' => isset($refundedCartIds[$cartItem->id]),
@@ -2349,6 +2352,7 @@ public function deleteAppointment($appointmentId)
                 'is_dispensed' => $cartItem->is_dispensed,
                 'purchased' => $cartItem->purchased,
                 'added_by' => $cartItem->dispensed_by,
+                'others_line' => ! self::canChangeLine($cartItem->dispensed_by),
                 'dispensed_at' => $cartItem->dispensed_at,
                 'status' => $cartItem->status,
                 'is_refunded' => isset($editRefundedCartIds[$cartItem->id]),
@@ -2418,13 +2422,19 @@ public function deleteAppointment($appointmentId)
     private function isLockedPrescriptionItem(array $item): bool
     {
         return (bool) ($item['is_dispensed'] ?? false) || (bool) ($item['purchased'] ?? false)
-            || ! self::addedByMe($item['added_by'] ?? null);
+            || ! self::canChangeLine($item['added_by'] ?? null);
     }
 
     /**
      * Any doctor may add to a visit's prescription, at any time; a line is changed or removed only by
      * the doctor who added it (and not once it is sold or dispensed). A line with no author is the visit's.
      */
+    /** Your own line, or one the desk added at the till (no doctor owns it): you may change or remove it. */
+    private static function canChangeLine($addedBy): bool
+    {
+        return PrescriptionLines::canChange($addedBy, Auth::id());
+    }
+
     private static function addedByMe($addedBy): bool
     {
         return $addedBy === null || $addedBy === '' || (int) $addedBy === (int) Auth::id();
@@ -2868,7 +2878,7 @@ public function deleteAppointment($appointmentId)
                 if (isset($productItem['cart_id'])) {
                     $cartItem = Cart::find($productItem['cart_id']);
                     
-                    if ($cartItem && !$cartItem->is_dispensed && !$cartItem->purchased && self::addedByMe($cartItem->dispensed_by)) {
+                    if ($cartItem && !$cartItem->is_dispensed && !$cartItem->purchased && self::canChangeLine($cartItem->dispensed_by)) {
                         $cartItem->update([
                             'quantity' => $productItem['quantity'],
                             'price' => $productItem['price'],
@@ -2884,7 +2894,7 @@ public function deleteAppointment($appointmentId)
                             'meal_timing' => $isDrug ? $this->formFields($productItem)['meal_timing'] : null,
                         ]);
                         $updatedCartIds[] = $cartItem->id;
-                    } elseif ($cartItem && ($cartItem->is_dispensed || $cartItem->purchased || ! self::addedByMe($cartItem->dispensed_by))) {
+                    } elseif ($cartItem && ($cartItem->is_dispensed || $cartItem->purchased || ! self::canChangeLine($cartItem->dispensed_by))) {
                         $updatedCartIds[] = $cartItem->id;
                     }
                 } else {
@@ -2918,8 +2928,9 @@ public function deleteAppointment($appointmentId)
             Cart::whereIn('id', $cartItemsToDelete)
                 ->where('is_dispensed', false)
                 ->where('purchased', false)
-                ->where(fn ($q) => $q->where('dispensed_by', Auth::id())->orWhereNull('dispensed_by')) // only your own lines
-                ->delete();
+                ->get(['id', 'dispensed_by'])
+                ->filter(fn ($row) => self::canChangeLine($row->dispensed_by)) // your own lines, and ones the desk added
+                ->each->delete();
 
             $this->consultation->update([
                 'prescribed_products' => $this->productsList,
