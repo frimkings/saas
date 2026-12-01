@@ -25,6 +25,14 @@
 
         <div class="so-top-actions">
             <x-guide-tour page="clinic.spectacles" :context="['send' => (bool) $opticalTargets, 'branches' => $clinicHasBranches, 'labBranch' => $labBranches->count() === 1 ? $labBranches->first()->name : ($labBranches->isNotEmpty() ? 'another branch' : null)]" />
+            <button type="button" wire:click="resetFilters" class="so-btn so-btn-light">
+                <i class="fas fa-sync-alt"></i>
+                Reset
+            </button>
+            <button type="button" wire:click="exportCSV" wire:loading.attr="disabled" class="so-btn so-btn-light">
+                <span wire:loading.remove wire:target="exportCSV"><i class="fas fa-file-csv"></i> Export CSV</span>
+                <span wire:loading wire:target="exportCSV"><i class="fas fa-circle-notch fa-spin"></i> Exporting</span>
+            </button>
             @if($canOpenOpticalOrders)
             <a href="{{ route('optical.orders.create') }}" class="so-btn text-white" style="background:#087e83;">
                 <i class="fas fa-glasses"></i>
@@ -37,14 +45,6 @@
                 Start Optical Order
             </button>
             @endif
-            <button type="button" wire:click="resetFilters" class="so-btn so-btn-light">
-                <i class="fas fa-sync-alt"></i>
-                Reset
-            </button>
-            <button type="button" wire:click="exportCSV" wire:loading.attr="disabled" class="so-btn so-btn-primary">
-                <span wire:loading.remove wire:target="exportCSV"><i class="fas fa-file-csv"></i> Export CSV</span>
-                <span wire:loading wire:target="exportCSV"><i class="fas fa-circle-notch fa-spin"></i> Exporting</span>
-            </button>
         </div>
     </section>
 
@@ -920,6 +920,25 @@
     font-size: 11px;
     font-weight: 800;
     color: var(--so-primary);
+}
+
+.so-topbar > div:first-child {
+    flex: 1 1 280px;
+    min-width: 0;
+}
+
+/* Header buttons stay on one line, right-aligned, with the main action last. */
+.so-topbar .so-top-actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.so-topbar .so-top-actions .so-btn { white-space: nowrap; }
+
+@media (max-width: 1100px) {
+    .so-topbar .so-top-actions { flex-wrap: wrap; }
 }
 
 .so-topbar h1 {
