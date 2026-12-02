@@ -81,4 +81,33 @@ class AddMadeToOrderProductsCommandTest extends TestCase
         $this->assertEquals(8.75, $drug->cost_price);
         $this->assertSame(0, (int) $drug->quantity, 'stock is booked separately with stock:opening');
     }
+
+    public function test_a_clinic_without_a_lenses_category_gets_one_only_on_commit(): void
+    {
+        Product::withoutGlobalScopes()->where('clinic_id', $this->clinic->id)->forceDelete();
+        Category::withoutGlobalScopes()->where('clinic_id', $this->clinic->id)->forceDelete();
+        $categories = fn () => Category::withoutGlobalScopes()->where('clinic_id', $this->clinic->id)->get();
+        $args = ['clinic' => $this->clinic->id, 'file' => 'database/catalogue/advanced-eye-care-lenses-2026-12-02.csv'];
+
+        $this->artisan('products:add-made-to-order', $args)->expectsOutputToContain('no category called "Lenses"')->assertFailed();
+        $this->artisan('products:add-made-to-order', $args + ['--create-category' => 'lens'])
+            ->expectsOutputToContain('Would add 13 of 13 products')->assertSuccessful();
+        $this->assertCount(0, $categories(), 'a dry run creates nothing');
+
+        $this->artisan('products:add-made-to-order', $args + ['--create-category' => 'lens', '--commit' => true])
+            ->expectsOutputToContain('Added 13 of 13 products')->assertSuccessful();
+        $this->artisan('products:add-made-to-order', $args + ['--create-category' => 'lens', '--commit' => true])
+            ->expectsOutputToContain('Added 0 of 13 products')->assertSuccessful();
+        $this->assertSame(['Lenses' => 'lens'], $categories()->pluck('type', 'name')->all());
+        $this->assertTrue((bool) $categories()->first()->is_active);
+        $this->assertSame([$categories()->first()->id], $this->lenses()->pluck('category_id')->unique()->values()->all());
+        $this->assertCount(13, $this->lenses());
+
+        // The refraction's "Available Lens Product" box lists them.
+        $branch = $this->clinic->branches()->first();
+        app(TenantContext::class)->set(User::first(), $this->clinic, $branch, [$branch->id]);
+        $offered = Product::whereHas('category', fn ($q) => $q->where('name', 'Lenses'))->where('selling_price', '>', 0)->inStock()->count();
+        app(TenantContext::class)->clear();
+        $this->assertSame(13, $offered);
+    }
 }

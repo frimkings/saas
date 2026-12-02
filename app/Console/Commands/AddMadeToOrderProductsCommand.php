@@ -22,6 +22,7 @@ class AddMadeToOrderProductsCommand extends Command
 {
     protected $signature = 'products:add-made-to-order {clinic : The clinic id} {file : CSV of names and prices}
         {--category=Lenses : The clinic\'s category to put them in}
+        {--create-category= : If the clinic has no such category, create it with this type (lens, drug, frame, product)}
         {--prefix=LNS : Batch number prefix}
         {--stocked : Counted stock instead of made to order (a drug; book the count with stock:opening)}
         {--commit : Add them (otherwise a dry run)}';
@@ -49,13 +50,19 @@ class AddMadeToOrderProductsCommand extends Command
         $context = app(TenantContext::class);
         $context->set($user, $branch->clinic, $branch, [$branch->id]);
         try {
+            $commit = (bool) $this->option('commit');
             $category = Category::query()->where('name', $this->option('category'))->first();
             if (! $category) {
-                $this->error('The clinic has no category called "'.$this->option('category').'".');
-                return self::FAILURE;
+                $type = strtolower((string) $this->option('create-category'));
+                if (! in_array($type, ['lens', 'drug', 'frame', 'product'], true)) {
+                    $this->error('The clinic has no category called "'.$this->option('category').'". Add --create-category=lens (or drug, frame, product) to create it.');
+                    return self::FAILURE;
+                }
+                $category = new Category(['user_id' => $this->userId, 'name' => $this->option('category'), 'type' => $type]);
+                if ($commit) $category->save();
+                $this->info(($commit ? 'Created' : 'Would create')." category {$category->name} ({$type}).");
             }
 
-            $commit = (bool) $this->option('commit');
             $this->info(($commit ? 'ADDING' : 'DRY RUN').": {$branch->clinic->name}, category {$category->name}, recorded as {$user->name}");
 
             $key = fn (string $s) => mb_strtolower(preg_replace('/\s+/u', ' ', trim($s)));
