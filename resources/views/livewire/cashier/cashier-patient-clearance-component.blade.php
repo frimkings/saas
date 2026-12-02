@@ -230,7 +230,8 @@
                                 <td class="text-xs">{{ $clearance->user->name ?? 'System' }}</td>
                                 <td class="text-xs text-slate-500">{{ \Carbon\Carbon::parse($clearance->created_at)->format('H:i') }}</td>
                                 <td>
-                                    <div class="flex justify-center gap-1">
+                                    <div class="flex flex-wrap justify-center gap-1">
+                                        @if($canPrintRx)<x-rx-print-buttons :visit="$clearance->consultation" />@endif
                                         @if($clearance->sale_id && $visitReceipts)
                                             <button type="button" onclick="window.open('{{ route('cashier.visit-receipt.sale', $clearance->sale_id) }}','_blank','width=302,height=600')"
                                                     class="{{ $iconButton }} border-green-300 text-green-700" title="Print visit receipt" aria-label="Print visit receipt"><i class="fas fa-file-invoice" aria-hidden="true"></i></button>

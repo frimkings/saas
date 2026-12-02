@@ -94,7 +94,7 @@
                             @php $mins = $clearance->created_at->diffInMinutes(now()); @endphp
                             <tr @class(['bg-amber-50' => $mins >= 30])>
                                 <td class="text-slate-500">{{ $i + 1 }}</td>
-                                <td class="font-semibold">{{ $clearance->patient->name ?? '—' }}</td>
+                                <td><p class="font-semibold">{{ $clearance->patient->name ?? '—' }}</p><x-insurance-badge :patient="$clearance->patient" class="mt-0.5" /></td>
                                 <td class="font-mono text-xs">{{ $clearance->patient->pxnumber ?? '—' }}</td>
                                 <td>
                                     @if($mins >= 60)

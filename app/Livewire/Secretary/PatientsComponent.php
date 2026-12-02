@@ -32,6 +32,8 @@ class PatientsComponent extends Component
     public $formMessageType = 'info';
     public $paymentType = 'cash';
     public $showInsuranceModal = false;
+    /** Patient whose past prescription slips are listed, to print one. */
+    public ?int $rxPatientId = null;
     public $activeTab = 'today';
     public $birthdaysTodayCount = 0;
 
@@ -701,6 +703,29 @@ class PatientsComponent extends Component
         $this->suggestions = [];
     }
 
+    public function openRxPrints(int $patientId): void
+    {
+        abort_unless(\App\Support\Access\Access::can('rx.print'), 403);
+        $this->rxPatientId = Patient::findOrFail($patientId)->id;
+    }
+
+    public function closeRxPrints(): void
+    {
+        $this->rxPatientId = null;
+    }
+
+    /** The patient and their visits (any branch) that have a slip to print, latest first. */
+    private function rxPrints(): ?array
+    {
+        if (! $this->rxPatientId || ! \App\Support\Access\Access::can('rx.print')) return null;
+        $patient = Patient::find($this->rxPatientId);
+
+        return $patient ? ['patient' => $patient, 'visits' => \App\Models\Consultations::chart($patient->id)
+            ->where(fn ($q) => $q->whereHas('refraction')->orWhereHas('outsidePrescriptions'))
+            ->with(['refraction:id,consultation_id', 'doctor:id,name'])->withCount('outsidePrescriptions')
+            ->latest()->limit(20)->get()] : null;
+    }
+
     public function render()
     {
         if ($this->birthdaysTodayCount === 0) {
@@ -712,6 +737,8 @@ class PatientsComponent extends Component
         $query = $this->applyFilters($this->patientQuery());
         return view('livewire.secretary.patients-component', [
             'patients' => $query->latest()->paginate(10),
+            'canPrintRx' => \App\Support\Access\Access::can('rx.print'),
+            'rxPrints' => $this->rxPrints(),
             'insurers' => \App\Models\Insurer::where('active', true)->orderBy('name')->get(['id', 'name', 'scheme_type']),
         ])->layout('layouts.clinic', ['menu' => 'reception']);
     }

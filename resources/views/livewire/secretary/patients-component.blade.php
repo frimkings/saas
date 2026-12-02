@@ -396,6 +396,9 @@
                                             @if($activeTab === 'archived')
                                                 <button type="button" wire:click="$set('selectedPatients', ['{{ $px->id }}'])" class="{{ $iconButton }} text-green-600" title="Select this patient for restore" aria-label="Select {{ $px->name }} for restore"><i class="fas fa-undo" aria-hidden="true"></i></button>
                                             @else
+                                                @if($canPrintRx)
+                                                    <button type="button" wire:click="openRxPrints({{ $px->id }})" class="{{ $iconButton }} text-indigo-700" title="Print Rx slips" aria-label="Print prescription slips for {{ $px->name }}"><i class="fas fa-print" aria-hidden="true"></i></button>
+                                                @endif
                                                 <button type="button" wire:click="edit({{ $px->id }})" wire:loading.attr="disabled" wire:target="edit({{ $px->id }})" class="{{ $iconButton }} text-teal-700" title="Edit patient" aria-label="Edit {{ $px->name }}"><i class="fas fa-edit" aria-hidden="true"></i></button>
                                             @endif
                                         </div>
@@ -411,6 +414,33 @@
             </section>
         </div>
     </div>
+
+    @if($rxPrints)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" x-data x-on:keydown.escape.window="$wire.closeRxPrints()">
+            <div class="flex w-full max-w-lg flex-col overflow-hidden rounded-xl bg-white shadow-xl" style="max-height:85vh" role="dialog" aria-modal="true" aria-labelledby="rx-dialog-title">
+                <div class="ui-panel-heading">
+                    <div>
+                        <h2 id="rx-dialog-title">Print Rx</h2>
+                        <p class="ui-muted">{{ $rxPrints['patient']->name }} · {{ $rxPrints['patient']->pxnumber }}</p>
+                    </div>
+                    <button type="button" wire:click="closeRxPrints" class="ui-button ui-button-secondary">Close</button>
+                </div>
+                <div class="divide-y divide-slate-100 overflow-y-auto">
+                    @forelse($rxPrints['visits'] as $visit)
+                        <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3" wire:key="rx-visit-{{ $visit->id }}">
+                            <div>
+                                <p class="font-semibold text-slate-900">{{ $visit->created_at->format('d M Y') }}</p>
+                                <p class="text-xs text-slate-500">{{ $visit->doctor?->name ?? 'Doctor not recorded' }}</p>
+                            </div>
+                            <div class="flex gap-1"><x-rx-print-buttons :visit="$visit" /></div>
+                        </div>
+                    @empty
+                        <p class="ui-empty text-slate-500">No prescription to print yet for this patient.</p>
+                    @endforelse
+                </div>
+            </div>
+        </div>
+    @endif
 </div>
 
 <script>

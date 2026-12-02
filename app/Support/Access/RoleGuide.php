@@ -17,7 +17,7 @@ final class RoleGuide
     private const ABOUT = [
         RoleMap::OWNER => 'Everything, always: money, approvals, settings, staff and the subscription. Can\'t be switched off anything.',
         'Manager' => 'Runs the clinic day to day: front desk, till, stock, expenses, approvals, staff and attendance. Not the owner-only money pages (sales reports, income statement), clinic settings or the subscription.',
-        'Secretary' => 'The front desk: patients, appointments, clearance, spectacles, the till and every receipt. On optical plans, the optical sales desk too.',
+        'Secretary' => 'The front desk: patients, appointments, clearance, printing prescription slips, spectacles, the till and every receipt. On optical plans, the optical sales desk too.',
         'Cashier' => 'The till: sales, balances, refund log, day close, and refunds on their own sales. On optical plans, the optical sales desk too.',
         'Doctor' => 'The doctor\'s queue, consultations, refraction, patient records, referrals and clinical printouts.',
         'Staff' => 'Clock in and out and see their own attendance. Nothing else.',

@@ -18,7 +18,7 @@ final class RoleMap
 
     private const FRONT_DESK = [
         'patients.view', 'appointments.manage', 'clearance.manage', 'spectacles.manage',
-        'scans.desk',
+        'scans.desk', 'rx.print',
     ];
 
     private const CLINICAL = ['clinical.queue', 'clinical.records', 'clinical.referrals', 'clinical.print'];

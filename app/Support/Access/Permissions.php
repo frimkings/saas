@@ -19,6 +19,7 @@ final class Permissions
         'patients.view' => ['Patients and the front desk dashboard', 'Patients & front desk'],
         'appointments.manage' => ['Appointments', 'Patients & front desk'],
         'clearance.manage' => ['Patient clearance (send to doctor)', 'Patients & front desk'],
+        'rx.print' => ['Print prescription slips (spectacle and drug) for patients', 'Patients & front desk'],
         'spectacles.manage' => ['Spectacles and orders sent to optical', 'Patients & front desk'],
         'optical_centres.manage' => ['Optical centres: links, invitations and money owed', 'Patients & front desk'],
         'scans.desk' => ['Diagnostic scans: front desk', 'Patients & front desk'],

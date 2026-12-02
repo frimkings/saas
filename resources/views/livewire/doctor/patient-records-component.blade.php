@@ -21,6 +21,7 @@
                             <span class="px-badge">{{ $patient->gender }}</span>
                         @endif
                         <span class="px-badge px-badge--age">{{ \Carbon\Carbon::parse($patient->dob)->age }} yrs</span>
+                        <x-insurance-badge :patient="$patient" width="7.5rem" />
                         @php
                             $hasUnusedClearance = \App\Models\CashierPatientClearance::where('patient_id', $patient->id)
                                 ->where('payment_status', 'Paid')

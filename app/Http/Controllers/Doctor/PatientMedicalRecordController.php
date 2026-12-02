@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Patient;
 use App\Models\Consultations;
 use App\Models\Refractions;
+use App\Models\RxSlipPrint;
+use App\Services\Clinical\RxSlipPrints;
 use App\Models\CashierPatientClearance;
 use App\Models\Setting;
 use Illuminate\Http\Request;
@@ -132,7 +134,30 @@ class PatientMedicalRecordController extends Controller
         return $this->withPageNumbers($pdf)->download($filename);
     }
 
+    /** Front desk: the spectacle slip, recorded, marked Copy when this prescription was printed before. */
+    public function deskSpectacleSlip(Consultations $consultation, RxSlipPrints $prints)
+    {
+        $refraction = $consultation->refraction()->first();
+        abort_unless($refraction, 404, 'No refraction was recorded for this consultation.');
+
+        return $this->spectacleSlip($consultation, $prints->record($consultation, RxSlipPrint::SPECTACLE, collect([$refraction])));
+    }
+
+    /** Front desk: the drug slip, as above. Refused when the visit has no drugs to buy at a pharmacy. */
+    public function deskDrugSlip(Consultations $consultation, RxSlipPrints $prints)
+    {
+        $items = $consultation->outsidePrescriptions()->orderBy('id')->get();
+        abort_if($items->isEmpty(), 404, 'No drugs to buy at a pharmacy were prescribed at this visit.');
+
+        return $this->drugSlip($consultation, $prints->record($consultation, RxSlipPrint::DRUG, $items));
+    }
+
     public function printPrescription(Consultations $consultation)
+    {
+        return $this->drugSlip($consultation);
+    }
+
+    private function drugSlip(Consultations $consultation, bool $isCopy = false)
     {
         $consultation->load(['patient', 'doctor', 'user']);
 
@@ -149,6 +174,7 @@ class PatientMedicalRecordController extends Controller
             'patient'      => $consultation->patient,
             'doctor'       => $consultation->doctor,
             'outsideItems' => $outsideItems,
+            'isCopy'       => $isCopy,
             'settings'     => $settings,
             'paper'        => $paper,
         ])->setPaper(...\App\Support\Clinical\Slip::dompdfPaper($paper));
@@ -160,6 +186,12 @@ class PatientMedicalRecordController extends Controller
     public function printRefraction(Consultations $consultation)
     {
         abort_unless(\App\Support\Access\Access::can('clinical.print'), 403);
+
+        return $this->spectacleSlip($consultation);
+    }
+
+    private function spectacleSlip(Consultations $consultation, bool $isCopy = false)
+    {
         $consultation->load(['patient', 'doctor', 'user']);
         $refraction = $consultation->refraction()->first();
         abort_unless($refraction, 404, 'No refraction was recorded for this consultation.');
@@ -171,6 +203,7 @@ class PatientMedicalRecordController extends Controller
         return Pdf::loadView('pdf.refraction-slip', [
             'consultation' => $consultation,
             'refraction'   => $refraction,
+            'isCopy'       => $isCopy,
             'patient'      => $consultation->patient,
             'settings'     => $settings,
             'paper'        => $paper,
