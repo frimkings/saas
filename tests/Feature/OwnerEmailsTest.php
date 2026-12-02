@@ -265,4 +265,18 @@ class OwnerEmailsTest extends TestCase
 
         Mail::assertSent(OwnerSummaryMail::class, fn (OwnerSummaryMail $mail) => $mail->hasTo(self::OWNER));
     }
+
+    public function test_test_emails_are_not_limited(): void
+    {
+        config()->set('tenancy.enabled', true);
+        [$clinic, $main, , $admin] = $this->clinic(['clinical', Feature::DAILY_SUMMARY]);
+        $this->actingAs($admin);
+        app(TenantContext::class)->set($admin, $clinic, $main, [$main->id]);
+        $summaries = $this->mock(\App\Services\OwnerSummaryService::class);
+        $summaries->shouldReceive('includes')->andReturn(true);
+        $summaries->shouldReceive('send')->times(5)->andReturn('sent');
+
+        $page = Livewire::test(\App\Livewire\Admin\OwnerEmailsComponent::class);
+        for ($i = 0; $i < 5; $i++) $page->call('sendTest')->assertDispatched('notify', type: 'success');
+    }
 }

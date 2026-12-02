@@ -7,7 +7,6 @@ use App\Services\OwnerMailer;
 use App\Services\OwnerSummaryService;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Component;
 
 /**
@@ -35,11 +34,6 @@ class OwnerEmailsComponent extends Component
             $this->dispatch('notify', type: 'error', message: 'Add an owner email under Subscription → Billing profile first.');
             return;
         }
-        if (RateLimiter::tooManyAttempts('owner-summary-test:' . $clinic->id, 3)) {
-            $this->dispatch('notify', type: 'warning', message: 'Test emails are limited to 3 an hour. Try again later.');
-            return;
-        }
-        RateLimiter::hit('owner-summary-test:' . $clinic->id, 3600);
 
         $local = Carbon::now($clinic->default_timezone ?: config('app.timezone'));
         [$from, $to] = OwnerSummaryService::period('daily', $local);
