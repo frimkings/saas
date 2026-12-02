@@ -44,7 +44,7 @@
                         @php $pay = $order->paymentState(); @endphp
                         <tr wire:key="so-{{ $order->id }}" class="{{ $viewOrderId === $order->id ? 'oo-active' : '' }}" wire:click="openOrder({{ $order->id }})">
                             <td><span class="oo-id">{{ $order->order_number }}</span><span class="oo-sub">{{ $order->created_at?->format('d M, H:i') }}</span></td>
-                            <td><b>{{ $order->patient?->name }}</b><span class="oo-sub">{{ $order->patient?->pxnumber }}</span></td>
+                            <td><b>{{ $order->patient?->name }}</b><span class="oo-sub">{{ $order->patient?->pxnumber }}@if($order->patient?->contact) · {{ $order->patient->contact }}@endif</span></td>
                             <td>{{ $order->items->map->label()->implode(', ') }}</td>
                             <td>{{ $order->referrerLabel() }}@if($order->source === 'partner' && $order->partner)<span class="oo-sub">{{ $order->partner->code }}</span>@endif</td>
                             <td class="oo-num">{{ currency() }} {{ number_format($order->total_amount, 2) }}
@@ -80,7 +80,7 @@
                     <h2 id="sd-title">{{ $viewOrder->patient?->name }}</h2>
                     <div class="flex flex-wrap items-center gap-2 text-xs ui-muted">
                         <span class="oo-id">{{ $viewOrder->order_number }}</span>
-                        <span>{{ $viewOrder->patient?->pxnumber }}</span>
+                        <span>{{ $viewOrder->patient?->pxnumber }}@if($viewOrder->patient?->contact) · {{ $viewOrder->patient->contact }}@endif</span>
                         @if($viewOrder->status === 'cancelled')<span class="oo-badge oo-b-grey">Cancelled</span>@endif
                     </div>
                 </div>

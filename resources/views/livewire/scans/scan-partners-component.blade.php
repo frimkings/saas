@@ -21,8 +21,8 @@
         </div>
         <div class="overflow-x-auto">
             <table class="oo-table w-full" style="min-width:820px">
-                <colgroup><col style="width:100px"><col style="width:auto"><col style="width:200px"><col style="width:120px"><col style="width:140px"><col style="width:90px"></colgroup>
-                <thead><tr><th>Code</th><th>Clinic</th><th>Contact</th><th>Doctors</th><th>Results by</th><th class="!text-right"></th></tr></thead>
+                <colgroup><col style="width:100px"><col style="width:auto"><col style="width:200px"><col style="width:90px"><col style="width:90px"><col style="width:130px"><col style="width:90px"></colgroup>
+                <thead><tr><th>Code</th><th>Clinic</th><th>Contact</th><th>Doctors</th><th>Patients</th><th>Results by</th><th class="!text-right"></th></tr></thead>
                 <tbody>
                     @forelse($partners as $partner)
                         <tr wire:key="sp-{{ $partner->id }}" class="{{ $viewPartnerId === $partner->id ? 'oo-active' : '' }}" wire:click="openPartner({{ $partner->id }})">
@@ -30,11 +30,12 @@
                             <td><b>{{ $partner->name }}</b>@if(! $partner->is_active) <span class="oo-badge oo-b-grey">Archived</span>@endif @if($partner->rates_count)<span class="oo-sub">{{ $partner->rates_count }} agreed {{ \Illuminate\Support\Str::plural('rate', $partner->rates_count) }}</span>@endif</td>
                             <td>{{ $partner->contact_person ?: '—' }}<span class="oo-sub">{{ $partner->phone ?: ($partner->email ?: 'No contact details') }}</span></td>
                             <td>{{ $partner->doctors_count ?: '—' }}</td>
+                            <td>{{ $patientCounts[$partner->id] ?? '—' }}</td>
                             <td><span class="oo-badge {{ $partner->notify_via === 'none' ? 'oo-b-grey' : 'oo-b-teal' }}">{{ \App\Models\ScanPartnerClinic::NOTIFY_VIA[$partner->notify_via] ?? 'WhatsApp' }}</span></td>
                             <td onclick="event.stopPropagation()"><div class="flex justify-end"><button type="button" class="oo-btn" wire:click="openPartner({{ $partner->id }})">View</button></div></td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="ui-empty"><p class="ui-muted text-sm">{{ $search || $statusFilter !== 'active' ? 'No partner clinics match these filters.' : 'No partner clinics yet. Add the clinics that send you patients for scans.' }}</p></td></tr>
+                        <tr><td colspan="7" class="ui-empty"><p class="ui-muted text-sm">{{ $search || $statusFilter !== 'active' ? 'No partner clinics match these filters.' : 'No partner clinics yet. Add the clinics that send you patients for scans.' }}</p></td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -57,6 +58,34 @@
                 <button type="button" class="oo-x" wire:click="closePartner" aria-label="Close">&times;</button>
             </header>
             <div class="oo-drawer-body">
+                @php $sent = (int) ($patientCounts[$viewPartner->id] ?? 0); @endphp
+                <section class="oo-section">
+                    <h3>Patients referred ({{ $sent }})</h3>
+                    @if($sent)
+                        <input autocomplete="off" type="search" wire:model.live.debounce.250ms="patientSearch" class="ui-input w-full text-sm" placeholder="Search name, phone, patient or order number…" aria-label="Search referred patients">
+                        <div class="overflow-x-auto mt-2">
+                            <table class="oo-lines w-full">
+                                <thead><tr><th>Patient</th><th style="width:130px">Phone</th><th>Scans</th><th style="width:110px">Stage</th></tr></thead>
+                                <tbody>
+                                    @forelse($referred as $order)
+                                        <tr wire:key="spo-{{ $order->id }}">
+                                            <td><b>{{ $order->patient?->name ?? 'Removed patient' }}</b><span class="oo-sub">{{ $order->patient?->pxnumber }}</span></td>
+                                            <td style="white-space:nowrap">@if($order->patient?->contact)<a class="oo-link" href="tel:{{ preg_replace('/[^0-9+]/', '', $order->patient->contact) }}">{{ $order->patient->contact }}</a>@else — @endif</td>
+                                            <td>{{ $order->items->map->label()->implode(', ') }}<span class="oo-sub">{{ $order->created_at?->format('d M Y') }} · {{ $order->order_number }}@if($order->partnerDoctor) · {{ $order->partnerDoctor->name }}@endif</span></td>
+                                            <td>{{ \App\Models\ScanOrder::STATUSES[$order->status] ?? $order->status }}</td>
+                                        </tr>
+                                    @empty
+                                        <tr><td colspan="4" class="ui-muted">No referred patient matches.</td></tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                        @if($referred->hasPages())<div class="mt-2">{{ $referred->links() }}</div>@endif
+                    @else
+                        <p class="ui-muted text-sm m-0">No patients from this clinic yet.</p>
+                    @endif
+                </section>
+
                 <section class="oo-section">
                     <h3>Contact</h3>
                     <dl class="oo-dl">

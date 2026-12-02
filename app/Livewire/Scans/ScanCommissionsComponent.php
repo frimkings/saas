@@ -106,7 +106,7 @@ class ScanCommissionsComponent extends Component
         if ($this->payeeType && $this->payeeId) {
             $payee = $owed->first(fn ($row) => $row['type'] === $this->payeeType && $row['id'] === $this->payeeId);
             $lines = ScanCommission::for($this->payeeType, $this->payeeId)->where('status', 'accrued')
-                ->with(['order:id,order_number,patient_id', 'order.patient:id,name,pxnumber', 'item:id,scan_name,eye'])
+                ->with(['order:id,order_number,patient_id', 'order.patient:id,name,pxnumber,contact', 'item:id,scan_name,eye'])
                 ->orderBy('earned_on')->orderBy('id')->get();
         }
         $upTo = rescue(fn () => Carbon::parse($this->upTo)->toDateString(), now()->toDateString(), false);

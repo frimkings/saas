@@ -37,6 +37,25 @@
         </div>
     </section>
 
+    @if($report['referred']->isNotEmpty())
+        <section class="ui-panel bg-white">
+            <div style="padding:14px 16px;border-bottom:1px solid var(--clinic-line)"><h2 class="text-sm font-bold m-0">Patients referred</h2></div>
+            <div class="overflow-auto" style="max-height:420px">
+                <table class="oo-table w-full" style="min-width:820px">
+                    <thead><tr><th>Partner clinic</th><th>Patient</th><th>Phone</th><th>Scans</th><th>Stage</th><th class="oo-num">Billed</th><th class="oo-num">Paid</th></tr></thead>
+                    <tbody>
+                        @foreach($report['referred'] as $r)
+                            <tr style="cursor:default" wire:key="srp-{{ $r['order'] }}"><td>{{ $r['partner'] }}@if($r['doctor'])<span class="oo-sub">{{ $r['doctor'] }}</span>@endif</td>
+                                <td><b>{{ $r['patient'] }}</b><span class="oo-sub">{{ $r['number'] }}</span></td><td style="white-space:nowrap">{{ $r['phone'] ?: '—' }}</td>
+                                <td>{{ $r['scans'] }}<span class="oo-sub">{{ $r['date']->format('d M Y') }} · {{ $r['order'] }}</span></td><td>{{ $r['stage'] }}</td>
+                                <td class="oo-num">{{ $m($r['billed']) }}</td><td class="oo-num">{{ $m($r['paid']) }}</td></tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    @endif
+
     <div class="grid gap-5 lg:grid-cols-2">
         <section class="ui-panel bg-white">
             <div style="padding:14px 16px;border-bottom:1px solid var(--clinic-line)"><h2 class="text-sm font-bold m-0">Where patients came from</h2></div>

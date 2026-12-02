@@ -4,6 +4,7 @@ namespace App\Livewire\Scans;
 
 use App\Models\AuditTrail;
 use App\Models\DiagnosticScan;
+use App\Models\ScanOrder;
 use App\Models\ScanPartnerClinic;
 use App\Models\ScanPartnerDoctor;
 use App\Models\ScanPartnerRate;
@@ -17,7 +18,8 @@ use Livewire\WithPagination;
 /**
  * Diagnostic Scans → Partner Clinics: clinics that refer patients for scans. Like the optical
  * shop's partner clinics, without billing: referred patients always pay, and partners only earn
- * commission. Each partner has its doctors and any rates agreed with it.
+ * commission. Each partner has its doctors, any rates agreed with it, and the patients it sent (by
+ * name and phone, from every branch: a partner belongs to the whole clinic).
  */
 class ScanPartnersComponent extends Component
 {
@@ -41,6 +43,8 @@ class ScanPartnersComponent extends Component
     public string $payoutAccount = '';
     public bool $isActive = true;
 
+    public string $patientSearch = '';
+
     public string $doctorName = '';
     public string $doctorPhone = '';
 
@@ -51,6 +55,7 @@ class ScanPartnersComponent extends Component
     public function updated($property): void
     {
         if (in_array($property, ['search', 'statusFilter'], true)) $this->resetPage();
+        if ($property === 'patientSearch') $this->resetPage('patientsPage');
     }
 
     public function setStatus(string $status): void
@@ -82,7 +87,8 @@ class ScanPartnersComponent extends Component
     {
         $this->viewPartnerId = ScanPartnerClinic::findOrFail($id)->id;
         $this->showForm = false;
-        $this->reset(['doctorName', 'doctorPhone', 'rateScanId', 'rateValue']);
+        $this->reset(['doctorName', 'doctorPhone', 'rateScanId', 'rateValue', 'patientSearch']);
+        $this->resetPage('patientsPage');
         $this->resetErrorBag();
     }
 
@@ -255,6 +261,23 @@ class ScanPartnersComponent extends Component
         $rate->delete();
     }
 
+    /** Patients a partner sent, cancelled orders left out. */
+    private function referrals()
+    {
+        return ScanOrder::withoutGlobalScope('branch')->where('source', 'partner')->where('status', '!=', 'cancelled');
+    }
+
+    private function referredOrders(int $partnerId)
+    {
+        $term = trim($this->patientSearch);
+
+        return $this->referrals()->where('scan_partner_clinic_id', $partnerId)
+            ->with(['patient:id,name,pxnumber,contact', 'partnerDoctor:id,name', 'items'])
+            ->when($term !== '', fn ($q) => $q->where(fn ($w) => $w->where('order_number', 'like', "%{$term}%")
+                ->orWhereHas('patient', fn ($p) => $p->where('name', 'like', "%{$term}%")->orWhere('pxnumber', 'like', "%{$term}%")->orWhere('contact', 'like', "%{$term}%"))))
+            ->latest()->latest('id')->paginate(10, ['*'], 'patientsPage');
+    }
+
     public function render()
     {
         $all = ScanPartnerClinic::withCount(['doctors' => fn ($q) => $q->where('is_active', true), 'rates'])->orderBy('name')->get();
@@ -276,6 +299,9 @@ class ScanPartnersComponent extends Component
             'doctorTotal' => $all->where('is_active', true)->sum('doctors_count'),
             'agreedRates' => $all->where('is_active', true)->sum('rates_count'),
             'viewPartner' => $view,
+            'patientCounts' => $this->referrals()->whereIn('scan_partner_clinic_id', $partners->pluck('id')->when($view, fn ($ids) => $ids->push($view->id)))
+                ->selectRaw('scan_partner_clinic_id, COUNT(DISTINCT patient_id) as patients')->groupBy('scan_partner_clinic_id')->pluck('patients', 'scan_partner_clinic_id'),
+            'referred' => $view && ! $this->showForm ? $this->referredOrders($view->id) : null,
             'canManage' => $canManage,
             // Scans that can still be given a rate for this partner.
             'rateScans' => $view && $canManage ? DiagnosticScan::where('is_active', true)->whereNotIn('id', $view->rates->pluck('diagnostic_scan_id'))->orderBy('name')->get() : collect(),

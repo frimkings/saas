@@ -175,7 +175,7 @@ class DiagnosticScanResultsTest extends TestCase
         $cancelled = $this->order(billed: false);
         app(ScanOrderService::class)->cancel($cancelled, 'Patient left');
 
-        $component = Livewire::test(ScanReportsComponent::class)->assertSet('from', '2026-11-01')->assertSee('Hilltop Eye Clinic');
+        $component = Livewire::test(ScanReportsComponent::class)->assertSet('from', '2026-11-01')->assertSee('Hilltop Eye Clinic')->assertSee('Ama Scan')->assertSee('0201112223');
         $report = app(\App\Services\Scans\ScanReports::class)->for(now()->startOfMonth(), now());
         $this->assertSame([3, 3, 450.0, 450.0, 45.0], [$report['totals']['orders'], $report['totals']['scans'], $report['totals']['billed'], $report['totals']['paid'], $report['totals']['commission']]);
         $partner = $report['partners']->sole();
@@ -186,11 +186,41 @@ class DiagnosticScanResultsTest extends TestCase
 
         $csv = $this->get(route('frontdesk.scans.report', ['from' => '2026-11-01', 'to' => '2026-11-10']));
         $csv->assertOk();
-        $this->assertStringContainsString('Hilltop Eye Clinic', $csv->streamedContent());
+        $content = $csv->streamedContent();
+        $this->assertStringContainsString('Hilltop Eye Clinic', $content);
+        $this->assertSame(2, substr_count($content, 'Ama Scan')); // the two partner referrals; not ours, not the cancelled one
+        $this->assertSame(2, substr_count($content, '0201112223'));
 
         $this->actAs('Secretary');
         $this->assertArrayNotHasKey('reports', DiagnosticScansComponent::tabs());
         $this->get(route('frontdesk.scans.report', ['from' => '2026-11-01', 'to' => '2026-11-10']))->assertRedirect(); // the role check sends them away
+    }
+
+    public function test_a_partner_lists_the_patients_it_sent_by_name_and_phone(): void
+    {
+        $order = $this->order();
+        $this->order(source: 'internal')->patient->update(['name' => 'Not Theirs']);
+        $cancelled = $this->order(billed: false);
+        $cancelled->patient->update(['name' => 'Cancelled Carl']);
+        app(ScanOrderService::class)->cancel($cancelled, 'Patient left');
+        $other = ScanPartnerClinic::create(['code' => 'RC-002', 'name' => 'Valley Clinic', 'notify_via' => 'none']);
+
+        foreach (['Manager', 'Secretary'] as $role) {
+            $this->actAs($role);
+            Livewire::test(\App\Livewire\Scans\ScanPartnersComponent::class)
+                ->call('openPartner', $this->partner->id)
+                ->assertSee('Patients referred (1)')->assertSee('Ama Scan')->assertSee('0201112223')->assertSee($order->patient->pxnumber)
+                ->assertDontSee('Not Theirs')->assertDontSee('Cancelled Carl')
+                ->set('patientSearch', '0201112')->assertSee('Ama Scan')
+                ->set('patientSearch', 'nobody')->assertDontSee('Ama Scan')->assertSee('No referred patient matches')
+                ->call('openPartner', $other->id)->assertSet('patientSearch', '')->assertSee('No patients from this clinic yet')->assertDontSee('Ama Scan');
+        }
+
+        // A partner belongs to the whole clinic: patients seen at another branch are listed too.
+        $branch = $this->clinic->branches()->create(['code' => 'TWO', 'name' => 'Two', 'is_default' => false, 'is_active' => true]);
+        ScanOrder::withoutGlobalScope('branch')->whereKey($order->id)->update(['branch_id' => $branch->id]);
+        $this->actAs('Manager');
+        Livewire::test(\App\Livewire\Scans\ScanPartnersComponent::class)->call('openPartner', $this->partner->id)->assertSee('Ama Scan');
     }
 
     public function test_sales_records_show_scan_sales_alone_or_without_them(): void

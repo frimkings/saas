@@ -39,7 +39,7 @@ final class TourCatalog
         'clinic.claims' => 1,
         'clinic.receivables' => 1,
         'clinic.insurer-payments' => 1,
-        'clinic.scans' => 2,
+        'clinic.scans' => 3,
         'clinic.optical-sent' => 6,
         'clinic.spectacles' => 4,
         'clinic.optical-owed' => 1,
@@ -506,10 +506,10 @@ final class TourCatalog
                 ? 'The scans you offer, their price (per eye or per scan) and the commission a referrer earns on each.'
                 : 'The scans you offer and their price. A manager sets them.'],
             ['target' => 'scan-tab-partners', 'title' => 'Partner clinics', 'body' => $manager
-                ? 'Clinics that send you patients: their code for referral slips, their doctors, how results reach them, and any commission agreed with one clinic.'
-                : 'Clinics that send you patients, with their code and doctors. A manager adds them.'],
+                ? 'Clinics that send you patients: their code for referral slips, their doctors, how results reach them, and any commission agreed with one clinic. Open a clinic to see the patients it sent, with their names and phone numbers.'
+                : 'Clinics that send you patients, with their code and doctors. Open one to see the patients it sent, with their names and phone numbers. A manager adds clinics.'],
             $manager ? ['target' => 'scan-tab-commissions', 'title' => 'Commissions', 'body' => 'What each partner clinic and doctor is owed once their patients\' bills are paid in full. Pay partners from here; each payout is recorded as an expense, so the cash book balances. Doctors followed in Attendance get theirs in the monthly payroll: settle the month here after paying salaries.'] : null,
-            $manager ? ['target' => 'scan-tab-reports', 'title' => 'Reports', 'body' => 'Referrals per partner clinic for any dates: orders, patients, scans, money and commission. Also by scan and by doctor, how fast results go out, and partners who have gone quiet. Download it for Excel.'] : null,
+            $manager ? ['target' => 'scan-tab-reports', 'title' => 'Reports', 'body' => 'Referrals per partner clinic for any dates: orders, patients (by name and phone), scans, money and commission. Also by scan and by doctor, how fast results go out, and partners who have gone quiet. Download it for Excel.'] : null,
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];
     }

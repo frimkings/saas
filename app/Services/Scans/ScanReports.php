@@ -22,7 +22,7 @@ class ScanReports
 
     public function for(CarbonInterface $from, CarbonInterface $to): array
     {
-        $orders = ScanOrder::with(['partner:id,name,code', 'partnerDoctor:id,name', 'orderedBy:id,name', 'items:id,scan_order_id,scan_name,quantity,line_total'])
+        $orders = ScanOrder::with(['patient:id,name,pxnumber,contact', 'partner:id,name,code', 'partnerDoctor:id,name', 'orderedBy:id,name', 'items:id,scan_order_id,scan_name,eye,quantity,line_total'])
             ->where('status', '!=', 'cancelled')
             ->whereBetween('created_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
             ->get();
@@ -42,6 +42,15 @@ class ScanReports
         $partners = $orders->where('source', 'partner')->groupBy('scan_partner_clinic_id')
             ->map(fn ($group) => ['name' => $group->first()->partner?->name ?? 'Partner clinic', 'code' => $group->first()->partner?->code] + $row($group))
             ->sortByDesc('orders')->values();
+
+        // Every referred patient by name and phone, under the clinic that sent them.
+        $referred = $orders->where('source', 'partner')->sortBy([fn ($a, $b) => strcasecmp($a->partner?->name ?? '', $b->partner?->name ?? ''), fn ($a, $b) => $a->created_at <=> $b->created_at, fn ($a, $b) => $a->id <=> $b->id])
+            ->map(fn ($order) => [
+                'partner' => $order->partner?->name ?? 'Partner clinic', 'doctor' => $order->partnerDoctor?->name, 'date' => $order->created_at, 'order' => $order->order_number,
+                'patient' => $order->patient?->name ?? 'Removed patient', 'number' => $order->patient?->pxnumber, 'phone' => $order->patient?->contact,
+                'scans' => $order->items->map->label()->implode(', '), 'stage' => ScanOrder::STATUSES[$order->status] ?? $order->status,
+                'billed' => $order->sale_id ? round((float) $order->total_amount, 2) : 0.0, 'paid' => round((float) ($paid[$order->sale_id] ?? 0), 2),
+            ])->values();
 
         $sources = collect(ScanOrder::SOURCES)->map(fn ($label, $key) => ['label' => $label] + $row($orders->where('source', $key)));
 
@@ -68,7 +77,7 @@ class ScanReports
             'sent' => $orders->whereNotNull('results_sent_at')->count(),
         ];
 
-        return ['totals' => $row($orders), 'partners' => $partners, 'sources' => $sources, 'scans' => $scans, 'doctors' => $doctors,
+        return ['totals' => $row($orders), 'partners' => $partners, 'referred' => $referred, 'sources' => $sources, 'scans' => $scans, 'doctors' => $doctors,
             'turnaround' => $turnaround, 'dormant' => $this->dormant()];
     }
 
@@ -102,6 +111,15 @@ class ScanReports
             fputcsv($out, ['Code', 'Partner clinic', 'Orders', 'Patients', 'Scans', 'Billed', 'Paid', 'Commission', 'Kept by the clinic']);
             foreach ($report['partners'] as $p) {
                 fputcsv($out, [$p['code'], $p['name'], $p['orders'], $p['patients'], $p['scans'], $money($p['billed']), $money($p['paid']), $money($p['commission']), $money($p['paid'] - $p['commission'])]);
+            }
+            fputcsv($out, []);
+            // Names are typed by hand: a leading = + - @ must not run as a formula. Phones keep their leading 0.
+            $safe = fn ($text) => preg_match('/^[=+\-@\t\r]/', (string) $text) ? "'".$text : (string) $text;
+            $phone = fn ($text) => ($digits = preg_replace('/[^0-9+ ,\/()-]/', '', (string) $text)) === '' ? '' : '="'.$digits.'"';
+            fputcsv($out, ['Patients referred by partner clinics']);
+            fputcsv($out, ['Partner clinic', 'Date', 'Order', 'Patient', 'Patient number', 'Phone', 'Scans', 'Referring doctor', 'Stage', 'Billed', 'Paid']);
+            foreach ($report['referred'] as $r) {
+                fputcsv($out, [$safe($r['partner']), $r['date']->format('Y-m-d'), $r['order'], $safe($r['patient']), $r['number'], $phone($r['phone']), $safe($r['scans']), $safe($r['doctor']), $r['stage'], $money($r['billed']), $money($r['paid'])]);
             }
             fputcsv($out, []);
             fputcsv($out, ['By source']);

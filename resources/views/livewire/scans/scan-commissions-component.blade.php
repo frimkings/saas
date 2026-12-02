@@ -113,7 +113,7 @@
                                 @foreach($lines as $line)
                                     <tr wire:key="scl-{{ $line->id }}">
                                         <td>{{ $line->earned_on->format('d M') }}</td>
-                                        <td>{{ $line->item?->scan_name }}{{ $line->item?->eye ? ' ('.$line->item->eye.')' : '' }}<span class="oo-sub">{{ $line->order?->order_number }} · {{ $line->order?->patient?->name }}</span>
+                                        <td>{{ $line->item?->scan_name }}{{ $line->item?->eye ? ' ('.$line->item->eye.')' : '' }}<span class="oo-sub">{{ $line->order?->order_number }} · {{ $line->order?->patient?->name }}@if($line->order?->patient?->contact) · {{ $line->order->patient->contact }}@endif</span>
                                             @if($line->kind === 'correction')<span class="oo-badge oo-b-amber">Correction: refunded after payout</span>@endif</td>
                                         <td class="oo-num">{{ number_format($line->base_amount, 2) }}</td>
                                         <td>{{ \App\Models\DiagnosticScan::describeCommission($line->rate_type, (float) $line->rate_value) }}</td>
