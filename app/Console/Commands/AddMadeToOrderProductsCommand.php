@@ -14,7 +14,7 @@ use Illuminate\Console\Command;
  * (1 Dec 2026: Delcielo's old software had no lens list, so the migration brought none across).
  * Made to order means no stock is counted and the till sells them at any quantity, as the Products
  * page does when "made to order" is ticked. A name the clinic already has is left alone, so running
- * the file twice changes nothing.
+ * the file twice changes nothing; --update-costs then sets only their cost price.
  *
  * The CSV has a header row with "Name" and "Selling Price", and optionally "Cost Price" (default 0).
  */
@@ -25,6 +25,7 @@ class AddMadeToOrderProductsCommand extends Command
         {--create-category= : If the clinic has no such category, create it with this type (lens, drug, frame, product)}
         {--prefix=LNS : Batch number prefix}
         {--stocked : Counted stock instead of made to order (a drug; book the count with stock:opening)}
+        {--update-costs : Also set the cost price of products already in this category (selling prices stay; a blank or 0 cost is ignored)}
         {--commit : Add them (otherwise a dry run)}';
 
     private int $userId;
@@ -68,8 +69,29 @@ class AddMadeToOrderProductsCommand extends Command
             $key = fn (string $s) => mb_strtolower(preg_replace('/\s+/u', ' ', trim($s)));
             $existing = Product::withTrashed()->pluck('name')->map($key)->flip();
             $report = [];
-            $added = 0;
+            $added = $costed = 0;
             foreach ($rows as [$name, $sell, $cost]) {
+                $product = $this->option('update-costs') && $cost > 0 && $category->exists
+                    ? Product::query()->where('category_id', $category->id)->get()->first(fn (Product $p) => $key($p->name) === $key($name))
+                    : null;
+                if ($product) {
+                    $old = (float) $product->cost_price;
+                    $status = match (true) {
+                        abs($old - $cost) < 0.005 => 'cost already right',
+                        $cost > (float) $product->selling_price => 'cost above its selling price: skipped',
+                        default => ($commit ? 'cost changed' : 'cost will change').' from '.number_format($old, 2),
+                    };
+                    if (str_contains($status, ' from ')) {
+                        if ($commit) {
+                            $product->update(['cost_price' => $cost]);
+                            AuditTrail::record('product.updated', "Cost price of {$product->name} set from a catalogue file", $product,
+                                ['cost_price' => $old], ['cost_price' => $cost], null, true);
+                        }
+                        $costed++;
+                    }
+                    $report[] = [$name, number_format((float) $product->selling_price, 2), number_format($cost, 2), $status];
+                    continue;
+                }
                 $status = match (true) {
                     $existing->has($key($name)) => 'already in the catalogue: left alone',
                     $sell <= 0 => 'no selling price: skipped',
@@ -87,7 +109,8 @@ class AddMadeToOrderProductsCommand extends Command
 
             $this->table(['Product', 'Selling', 'Cost', 'Result'], $report);
             $this->info(($commit ? 'Added' : 'Would add')." {$added} of ".count($rows).' products.');
-            if (! $commit) $this->comment('Nothing was changed. Run again with --commit to add them.');
+            if ($this->option('update-costs')) $this->info(($commit ? 'Set' : 'Would set')." the cost of {$costed} products already there.");
+            if (! $commit) $this->comment('Nothing was changed. Run again with --commit to save.');
         } finally {
             $context->clear();
         }

@@ -110,4 +110,21 @@ class AddMadeToOrderProductsCommandTest extends TestCase
         app(TenantContext::class)->clear();
         $this->assertSame(13, $offered);
     }
+
+    public function test_update_costs_changes_only_the_cost_of_lenses_already_there(): void
+    {
+        $args = ['clinic' => $this->clinic->id, 'file' => 'database/catalogue/advanced-eye-care-lenses-2026-12-02.csv', '--update-costs' => true];
+
+        $this->artisan('products:add-made-to-order', $args)->expectsOutputToContain('Would set the cost of 1 products')->assertSuccessful();
+        $this->assertEquals(0, $this->lenses()['Bifocal Blueblock Photochromic']->cost_price);
+
+        $this->artisan('products:add-made-to-order', $args + ['--commit' => true])->expectsOutputToContain('Set the cost of 1 products')->assertSuccessful();
+        $bifocal = $this->lenses()['Bifocal Blueblock Photochromic'];
+        $this->assertEquals(445, $bifocal->cost_price);
+        $this->assertEquals(900, $bifocal->selling_price, 'the selling price is left alone');
+        $this->assertEquals(142, $this->lenses()['Readers White']->cost_price, 'a missing lens is added with its cost');
+
+        $this->artisan('products:add-made-to-order', $args + ['--commit' => true])->expectsOutputToContain('Set the cost of 0 products')->assertSuccessful();
+        $this->assertCount(13, $this->lenses());
+    }
 }
