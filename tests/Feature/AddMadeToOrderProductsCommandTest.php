@@ -91,13 +91,13 @@ class AddMadeToOrderProductsCommandTest extends TestCase
 
         $this->artisan('products:add-made-to-order', $args)->expectsOutputToContain('no category called "Lenses"')->assertFailed();
         $this->artisan('products:add-made-to-order', $args + ['--create-category' => 'lens'])
-            ->expectsOutputToContain('Would add 13 of 13 products')->assertSuccessful();
+            ->expectsOutputToContain('Would add 13 of 25 products')->assertSuccessful();
         $this->assertCount(0, $categories(), 'a dry run creates nothing');
 
         $this->artisan('products:add-made-to-order', $args + ['--create-category' => 'lens', '--commit' => true])
-            ->expectsOutputToContain('Added 13 of 13 products')->assertSuccessful();
+            ->expectsOutputToContain('Added 13 of 25 products')->assertSuccessful();
         $this->artisan('products:add-made-to-order', $args + ['--create-category' => 'lens', '--commit' => true])
-            ->expectsOutputToContain('Added 0 of 13 products')->assertSuccessful();
+            ->expectsOutputToContain('Added 0 of 25 products')->assertSuccessful();
         $this->assertSame(['Lenses' => 'lens'], $categories()->pluck('type', 'name')->all());
         $this->assertTrue((bool) $categories()->first()->is_active);
         $this->assertSame([$categories()->first()->id], $this->lenses()->pluck('category_id')->unique()->values()->all());
@@ -126,5 +126,37 @@ class AddMadeToOrderProductsCommandTest extends TestCase
 
         $this->artisan('products:add-made-to-order', $args + ['--commit' => true])->expectsOutputToContain('Set the cost of 0 products')->assertSuccessful();
         $this->assertCount(13, $this->lenses());
+    }
+
+    public function test_an_unpriced_lens_is_added_off_sale_until_the_file_prices_it(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'lens');
+        file_put_contents($file, "Name,Selling Price,Cost Price
+SVL White,0,166
+");
+        $args = ['clinic' => $this->clinic->id, 'file' => $file, '--allow-unpriced' => true, '--update-costs' => true, '--commit' => true];
+
+        $this->artisan('products:add-made-to-order', $args)->expectsOutputToContain('Added 1 of 1')->assertSuccessful();
+        $lens = $this->lenses()['SVL White'];
+        $this->assertEquals(166, $lens->cost_price);
+        $this->assertFalse($lens->canSupply(), 'cannot be sold for nothing');
+
+        file_put_contents($file, "Name,Selling Price,Cost Price
+SVL White,400,170
+");
+        $this->artisan('products:add-made-to-order', $args)->assertSuccessful();
+        $lens = $this->lenses()['SVL White'];
+        $this->assertEquals(400, $lens->selling_price);
+        $this->assertEquals(170, $lens->cost_price);
+        $this->assertTrue($lens->canSupply());
+        unlink($file);
+    }
+
+    public function test_the_advanced_list_adds_all_25(): void
+    {
+        $this->artisan('products:add-made-to-order', ['clinic' => $this->clinic->id, 'file' => 'database/catalogue/advanced-eye-care-lenses-2026-12-02.csv',
+            '--allow-unpriced' => true, '--update-costs' => true, '--commit' => true])->expectsOutputToContain('Added 24 of 25')->assertSuccessful();
+        $this->assertSame(12, $this->lenses()->where('selling_price', 0)->count());
+        $this->assertSame(25, $this->lenses()->count());
     }
 }

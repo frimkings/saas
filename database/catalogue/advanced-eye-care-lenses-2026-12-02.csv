@@ -1,5 +1,5 @@
 Name,Selling Price,Cost Price
-Single Distance Antireflective Photochromic,780,0
+Single Distance Antireflective Photochromic,780,352
 Single Distance Blueblock Photochromic,780,142
 Single Distance Blue Cut/AR Photochromic,780,142
 Single Distance Antireflective White,780,142
@@ -7,8 +7,20 @@ Readers White,780,142
 Bifocal Antireflective Photochromic,880,182
 Bifocal Blueblock Photochromic,1080,445
 Invisible Bifocal Antireflective Photochromic,980,0
-Progressive Antireflective Photochromic,980,364
-Progressive Blueblock Photochromic,1280,435
+Progressive Antireflective Photochromic,980,486
+Progressive Blueblock Photochromic,1280,543
 Progressive Blue Cut/AR Photochromic,1380,0
 Freeform Progressive Blueblock Photochromic,2280,0
 Freeform Progressive Antireflective Photochromic,2800,0
+SVL White Blue Block,0,142
+White AR,0,364
+SVL White,0,166
+SVL Blueblock,0,388
+Bifocal Photo (2),0,364
+Bifocal Blueblock Photo AR (2),0,435
+Progressive Freeform Classic Photo,0,512
+Progressive Freeform Classic Blueblock,0,572
+Progressive Freeform Dynamic Photo,0,769
+Progressive Freeform Dynamic Blueblock,0,816
+Progressive Freeform Deluxe Photo,0,899
+Progressive Freeform Deluxe Blueblock,0,936

@@ -26,6 +26,7 @@ class AddMadeToOrderProductsCommand extends Command
         {--prefix=LNS : Batch number prefix}
         {--stocked : Counted stock instead of made to order (a drug; book the count with stock:opening)}
         {--update-costs : Also set the cost price of products already in this category (selling prices stay; a blank or 0 cost is ignored)}
+        {--allow-unpriced : Also add rows with no selling price, not on sale (no stock, not made to order) until priced; with --update-costs a later price in the file puts them on sale}
         {--commit : Add them (otherwise a dry run)}';
 
     private int $userId;
@@ -76,9 +77,19 @@ class AddMadeToOrderProductsCommand extends Command
                     : null;
                 if ($product) {
                     $old = (float) $product->cost_price;
+                    if ((float) $product->selling_price <= 0 && $sell >= $cost) {
+                        if ($commit) {
+                            $product->update(['selling_price' => $sell, 'cost_price' => $cost, 'made_to_order' => ! $this->option('stocked')]);
+                            AuditTrail::record('product.updated', "{$product->name} priced and put on sale from a catalogue file", $product,
+                                ['selling_price' => 0, 'cost_price' => $old], ['selling_price' => $sell, 'cost_price' => $cost], null, true);
+                        }
+                        $report[] = [$name, number_format($sell, 2), number_format($cost, 2), ($commit ? 'priced' : 'will be priced').' and put on sale'];
+                        $costed += abs($old - $cost) < 0.005 ? 0 : 1;
+                        continue;
+                    }
                     $status = match (true) {
                         abs($old - $cost) < 0.005 => 'cost already right',
-                        $cost > (float) $product->selling_price => 'cost above its selling price: skipped',
+                        (float) $product->selling_price > 0 && $cost > (float) $product->selling_price => 'cost above its selling price: skipped',
                         default => ($commit ? 'cost changed' : 'cost will change').' from '.number_format($old, 2),
                     };
                     if (str_contains($status, ' from ')) {
@@ -94,6 +105,7 @@ class AddMadeToOrderProductsCommand extends Command
                 }
                 $status = match (true) {
                     $existing->has($key($name)) => 'already in the catalogue: left alone',
+                    $sell <= 0 && $this->option('allow-unpriced') => 'ok',
                     $sell <= 0 => 'no selling price: skipped',
                     $cost > $sell => 'cost above selling price: skipped',
                     default => 'ok',
@@ -103,6 +115,7 @@ class AddMadeToOrderProductsCommand extends Command
                     $existing->put($key($name), true);
                     $added++;
                     $status = $commit ? 'added' : 'will be added';
+                    if ($sell <= 0) $status .= ', not on sale until priced';
                 }
                 $report[] = [$name, number_format($sell, 2), number_format($cost, 2), $status];
             }
@@ -132,7 +145,7 @@ class AddMadeToOrderProductsCommand extends Command
             'category_id' => $category->id,
             'batch_number' => $batch,
             'quantity' => 0,
-            'made_to_order' => ! $this->option('stocked'),
+            'made_to_order' => $sell > 0 && ! $this->option('stocked'),
             'cost_price' => $cost,
             'selling_price' => $sell,
             'manufacture_date' => now()->toDateString(),
