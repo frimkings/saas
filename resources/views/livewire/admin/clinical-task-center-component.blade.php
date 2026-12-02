@@ -35,7 +35,7 @@
                         <div class="task-row">
                             <div>
                                 <div class="task-row__title">{{ $clearance->patient->name ?? 'Unknown patient' }}</div>
-                                <div class="task-row__meta">{{ $clearance->patient->pxnumber ?? 'No PX' }} | {{ $clearance->service->name ?? 'Service not set' }}</div>
+                                <div class="task-row__meta">{{ $clearance->patient->pxnumber ?? 'No PX' }} | {{ $clearance->serviceNames('Service not set') }}</div>
                             </div>
                             <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-teal-100 text-teal-800">Ready</span>
                         </div>

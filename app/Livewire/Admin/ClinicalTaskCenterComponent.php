@@ -30,7 +30,7 @@ class ClinicalTaskCenterComponent extends Component
         $today = Carbon::today();
         $now = now();
 
-        $awaitingQuery = CashierPatientClearance::with(['patient', 'service'])
+        $awaitingQuery = CashierPatientClearance::with(['patient', 'service', 'sale.items.product'])
             ->where('payment_status', 'Paid')
             ->where('doctor_status', false);
 

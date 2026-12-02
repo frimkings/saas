@@ -113,11 +113,11 @@
                                         @if($vitalsEnabled)
                                             @if(in_array($patient->id, $vitalsDone))
                                                 <button type="button" class="ui-button ui-button-secondary" wire:click="openVitals({{ $patient->id }})" title="Vitals recorded — click to view or edit">
-                                                    <i class="fas fa-heart-pulse" style="color:#0f766e" aria-hidden="true"></i>Edit vitals <i class="fas fa-check ml-1" style="color:#059669" aria-hidden="true"></i>
+                                                    <i class="fas fa-heartbeat" style="color:#0f766e" aria-hidden="true"></i>Edit vitals <i class="fas fa-check ml-1" style="color:#059669" aria-hidden="true"></i>
                                                 </button>
                                             @else
                                                 <button type="button" class="ui-button ui-button-secondary" wire:click="openVitals({{ $patient->id }})" title="Record BP, blood sugar and IOP">
-                                                    <i class="fas fa-heart-pulse" aria-hidden="true"></i>Vitals
+                                                    <i class="fas fa-heartbeat" aria-hidden="true"></i>Vitals
                                                 </button>
                                             @endif
                                         @endif
@@ -215,9 +215,9 @@
                                             <i class="fas fa-{{ $paid ? 'check' : 'times' }} mr-1" aria-hidden="true"></i>{{ $clearance->payment_status }}
                                             <i class="fas fa-pencil-alt ml-1 text-[10px]" aria-hidden="true"></i>
                                         </button>
-                                        @if($clearance->service)
-                                            <p class="mt-0.5 text-xs text-slate-500">{{ $clearance->service->name }}</p>
-                                        @endif
+                                        @foreach($clearance->services() as $line)
+                                            <p class="mt-0.5 text-xs text-slate-500">{{ $line['name'] }}</p>
+                                        @endforeach
                                     @endif
                                 </td>
                                 <td class="text-center">
@@ -312,13 +312,11 @@
                     {{-- Service and payment --}}
                     <div class="space-y-3 md:border-l md:border-slate-200 md:pl-5">
                         <div>
-                            <label for="clr-service-search" class="{{ $label }}"><i class="fas fa-concierge-bell mr-1 text-teal-700" aria-hidden="true"></i>Service</label>
-                            {{-- Search and an open list; picking one fills the hidden select below for the payment script --}}
+                            <label for="clr-service-search" class="{{ $label }}"><i class="fas fa-concierge-bell mr-1 text-teal-700" aria-hidden="true"></i>Services</label>
+                            {{-- Search and an open list: each pick adds a line; the hidden field below holds their ids for the payment script --}}
                             <div wire:ignore>
-                                <div id="clr-service-chosen" class="hidden items-center justify-between gap-3 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2.5">
-                                    <span id="clr-service-chosen-label" class="font-semibold text-teal-900"></span>
-                                    <button type="button" class="text-sm font-semibold text-teal-700 underline hover:text-teal-900" onclick="window.changeService()">Change</button>
-                                </div>
+                                <div id="clr-service-lines" class="mb-2 space-y-1.5" aria-live="polite"></div>
+                                <button type="button" id="clr-service-add" class="text-sm font-semibold text-teal-700 hover:underline" style="display:none;" onclick="window.changeService()"><i class="fas fa-plus mr-1" aria-hidden="true"></i>Add another service</button>
                                 <div id="clr-service-picking">
                                     <input type="search" id="clr-service-search" class="ui-input" autocomplete="off" placeholder="Search service…"
                                            role="combobox" aria-controls="clr-service-list" aria-expanded="true" aria-autocomplete="list"
@@ -327,7 +325,7 @@
                                         @foreach($services as $svc)
                                             <button type="button" role="option" class="clr-service-option flex w-full justify-between gap-2 border-b border-slate-100 px-3 py-2 text-left hover:bg-slate-50"
                                                     data-id="{{ $svc->id }}"
-                                                    data-label="{{ $svc->name }} — {{ currency() }} {{ number_format($svc->selling_price, 2) }}"
+                                                    data-label="{{ $svc->name }}"
                                                     data-search="{{ strtolower($svc->name) }}"
                                                     onmousedown="event.preventDefault()" onclick="window.pickService(this)">
                                                 <span>{{ $svc->name }}</span>
@@ -337,17 +335,11 @@
                                         {{-- A new clinic has none until someone adds them; say where. --}}
                                         <p id="clr-service-empty" class="px-3 py-4 text-center text-slate-500" style="display:none;">@if($services->isEmpty())No services yet. @if(\App\Support\Access\Access::can('inventory.manage'))Add one under <a href="{{ route('admin.product') }}" class="font-semibold text-teal-700 underline">Products</a>, in the Services category.@else A manager adds them under Products, in the Services category.@endif @else No service matches @endif</p>
                                     </div>
-                                    <button type="button" class="mt-2 text-sm font-semibold text-red-700 hover:underline" data-id="unpaid" data-label="✗ Unpaid (no charge)"
+                                    <button type="button" id="clr-service-unpaid" class="mt-2 text-sm font-semibold text-red-700 hover:underline" data-id="unpaid" data-label="✗ Unpaid (no charge)"
                                             onclick="window.pickService(this)">✗ Clear as unpaid (no charge)</button>
                                 </div>
                             </div>
-                            <select class="hidden" wire:model="selectedServiceId" id="selectedServiceId" aria-label="Service" onchange="window.toggleClearancePaymentMethod(this.value)" aria-hidden="true" tabindex="-1">
-                                <option value="">Select service…</option>
-                                @foreach($services as $svc)
-                                    <option value="{{ $svc->id }}">{{ $svc->name }} — {{ currency() }} {{ number_format($svc->selling_price, 2) }}</option>
-                                @endforeach
-                                <option value="unpaid">✗ Unpaid (no charge)</option>
-                            </select>
+                            <div wire:ignore><input type="hidden" id="selectedServiceId"></div>
                             @error('selectedServiceId')<p class="ui-error" role="alert">{{ $message }}</p>@enderror
                         </div>
 
@@ -365,14 +357,10 @@
                                  data-insurer="{{ $insuranceSummary['insurer'] ?? '' }}"
                                  data-splits='@json((object) $insuranceSplits)'></div>
                             <div id="clr-insurance-box" wire:ignore class="mb-2 rounded-lg border border-slate-200 p-2 text-sm" style="display:none;">
-                                <label class="mb-2 flex items-center gap-2 font-semibold">
-                                    <input type="checkbox" id="clr-bill-insurer" class="rounded border-slate-300 text-teal-700" checked onchange="window.recalcClearanceInsurance()">
+                                <label class="flex items-center gap-2 font-semibold">
+                                    <input type="checkbox" id="clr-bill-insurer" class="rounded border-slate-300 text-teal-700" checked onchange="window.billInsurerChanged()">
                                     Bill <span id="clr-insurer-name">insurer</span>
                                 </label>
-                                <div class="flex items-center gap-2">
-                                    <label for="clr-insurer-amount" class="text-slate-500">Insurer pays</label>
-                                    <input type="number" id="clr-insurer-amount" class="w-28 rounded-lg border-slate-300 py-1.5 text-sm" min="0" step="0.01" oninput="window.recalcClearanceInsurance()">
-                                </div>
                                 <div id="clr-insurance-reason-row" class="mt-2" style="display:none;">
                                     <input type="text" id="clr-insurance-reason" class="w-full rounded-lg border-slate-300 py-1.5 text-sm" maxlength="200"
                                            placeholder="Reason for changing what the insurer pays (required)" aria-label="Reason for changing what the insurer pays">
@@ -384,7 +372,7 @@
                             <div class="mt-2 space-y-0.5 rounded-lg bg-slate-50 p-2 text-sm" wire:ignore>
                                 <div class="clr-insured-row flex justify-between" style="display:none !important;"><span>Bill total</span><strong id="clr-bill-total">0.00</strong></div>
                                 <div class="clr-insured-row flex justify-between text-sky-700" style="display:none !important;"><span>Insurer pays</span><strong id="clr-insurer-total">0.00</strong></div>
-                                <div class="flex justify-between"><span id="clr-svc-total-label">Service Total</span><strong id="clr-svc-total">0.00</strong></div>
+                                <div class="flex justify-between"><span id="clr-svc-total-label">Services total</span><strong id="clr-svc-total">0.00</strong></div>
                                 <div class="flex justify-between text-green-700"><span>Amount entered</span><strong id="clr-entered">0.00</strong></div>
                                 <div class="flex justify-between text-red-700" id="clr-balance-row"><span>Remaining</span><strong id="clr-remaining">0.00</strong></div>
                             </div>
@@ -448,7 +436,7 @@
     <div id="vitalsModal" wire:ignore.self class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4" onclick="if (event.target === this) window.clearanceDialog('vitalsModal', false)">
         <div class="w-full max-w-lg overflow-hidden rounded-xl bg-white shadow-xl" role="dialog" aria-modal="true" aria-labelledby="vitals-dialog-title">
             <div class="ui-panel-heading bg-teal-50">
-                <h2 id="vitals-dialog-title" class="text-teal-800"><i class="fas fa-heart-pulse mr-2" aria-hidden="true"></i>Vitals — {{ $vitalsPatientName }}</h2>
+                <h2 id="vitals-dialog-title" class="text-teal-800"><i class="fas fa-heartbeat mr-2" aria-hidden="true"></i>Vitals — {{ $vitalsPatientName }}</h2>
                 <button type="button" class="ui-button ui-button-secondary" onclick="window.clearanceDialog('vitalsModal', false)" aria-label="Close dialog">Close</button>
             </div>
             <div class="space-y-4 p-5">
@@ -490,7 +478,7 @@
             </div>
             <div class="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
                 <button type="button" class="ui-button ui-button-secondary" onclick="window.clearanceDialog('vitalsModal', false)">Cancel</button>
-                <button type="button" class="ui-button ui-button-primary" wire:click="saveVitals"><i class="fas fa-floppy-disk" aria-hidden="true"></i>Save vitals</button>
+                <button type="button" class="ui-button ui-button-primary" wire:click="saveVitals"><i class="fas fa-save" aria-hidden="true"></i>Save vitals</button>
             </div>
         </div>
     </div>
@@ -522,7 +510,10 @@
 
         window.addEventListener('show-addClearanceModal-form', function () {
             clearanceDialog('addClearanceModal', true);
-            window.toggleClearancePaymentMethod(document.getElementById('selectedServiceId')?.value || '');
+            _clrChosen = [];
+            document.getElementById('clr-bill-insurer').checked = true;
+            document.getElementById('clr-insurance-reason').value = '';
+            servicesChanged();
             window.changeService();
         });
         window.addEventListener('hide-addClearanceModal-modal', function () {
@@ -582,7 +573,9 @@
                 '<div class="mb-3 flex justify-between text-sm"><span class="text-xs text-slate-500">TXN</span><span class="font-semibold">' + esc(d.txn) + '</span></div>' +
                 '<table class="mb-2 w-full border border-slate-200 text-sm">' +
                 '<thead class="bg-slate-50"><tr><th class="px-2 py-1 text-left">Service</th><th class="px-2 py-1 text-right">Amount</th></tr></thead>' +
-                '<tbody><tr><td class="border-t border-slate-200 px-2 py-1">' + esc(d.service) + '</td><td class="border-t border-slate-200 px-2 py-1 text-right">' + currency + ' ' + esc(d.amount) + '</td></tr></tbody>' +
+                '<tbody>' + (d.services || []).map(function (line) {
+                    return '<tr><td class="border-t border-slate-200 px-2 py-1">' + esc(line.name) + '</td><td class="border-t border-slate-200 px-2 py-1 text-right">' + currency + ' ' + esc(line.amount) + '</td></tr>';
+                }).join('') + '</tbody>' +
                 '</table>' +
                 '<div class="mb-1 flex justify-between font-semibold"><span>Grand total</span><span class="text-teal-800">' + currency + ' ' + esc(d.amount) + '</span></div>' +
                 (paymentHtml ? '<div class="border-t border-slate-200 pt-1">' + paymentHtml + '</div>' : '') +
@@ -607,7 +600,8 @@
             @endforeach
         };
         var _clrServiceTotal = 0; // what the patient pays now
-        var _clrSplit = null;     // insurer split for the selected service, if insured
+        var _clrChosen = [];      // services picked: {id, label, insurer: typed share or null}, or one {id: 'unpaid'}
+        var _clrInsured = false;  // an insurer can be billed for this patient
 
         function clearanceSplits() {
             var el = document.getElementById('clr-insurance-data');
@@ -632,42 +626,105 @@
             window.updateClearanceTotals();
         }
 
+        function money(value) { return (Math.round(value * 100) / 100).toFixed(2); }
+
+        // One picked service: what it costs and what the insurer pays of it.
+        function serviceLine(item) {
+            var splits = _clrInsured ? clearanceSplits() : null;
+            var split = splits && splits[item.id] ? splits[item.id] : null;
+            var bill = !!split && document.getElementById('clr-bill-insurer').checked;
+            var price = bill ? split.price : (_clrPrices[item.id] || 0);
+            var usual = split ? split.insurer : 0;
+            var typed = item.insurer === null || item.insurer === '' ? NaN : parseFloat(item.insurer);
+            var insurer = bill ? Math.min(Math.max(isNaN(typed) ? usual : typed, 0), price) : 0;
+            return { price: price, insurer: insurer, usual: usual, bill: bill, changed: bill && Math.abs(insurer - usual) > 0.005 };
+        }
+
         window.recalcClearanceInsurance = function () {
-            var svc = document.getElementById('selectedServiceId').value;
-            var box = document.getElementById('clr-insurance-box');
-            if (!_clrSplit) {
-                box.style.display = 'none';
-                setInsuredRowsVisible(false);
-                _clrServiceTotal = _clrPrices[svc] || 0;
-                document.getElementById('clr-svc-total-label').textContent = 'Service Total';
-                document.getElementById('clr-svc-total').textContent = _clrServiceTotal.toFixed(2);
-                return;
-            }
-
+            var total = 0, insurer = 0, changed = false;
+            _clrChosen.forEach(function (item) {
+                if (item.id === 'unpaid') return;
+                var line = serviceLine(item);
+                total += line.price; insurer += line.insurer; changed = changed || line.changed;
+            });
             var bill = document.getElementById('clr-bill-insurer').checked;
-            var input = document.getElementById('clr-insurer-amount');
-            var billTotal = bill ? _clrSplit.price : (_clrPrices[svc] || 0);
-            var insurer = 0;
-            if (bill) {
-                insurer = parseFloat(input.value);
-                if (isNaN(insurer)) insurer = _clrSplit.insurer;
-                insurer = Math.min(Math.max(insurer, 0), billTotal);
-            }
-            input.disabled = !bill;
-
-            var changed = !bill || Math.abs(insurer - _clrSplit.insurer) > 0.005;
-            document.getElementById('clr-insurance-reason-row').style.display = changed ? 'block' : 'none';
-
-            _clrServiceTotal = Math.round((billTotal - insurer) * 100) / 100;
-            setInsuredRowsVisible(true);
-            document.getElementById('clr-bill-total').textContent = billTotal.toFixed(2);
-            document.getElementById('clr-insurer-total').textContent = insurer.toFixed(2);
-            document.getElementById('clr-svc-total-label').textContent = 'Patient Pays';
-            document.getElementById('clr-svc-total').textContent = _clrServiceTotal.toFixed(2);
+            document.getElementById('clr-insurance-box').style.display = _clrInsured ? 'block' : 'none';
+            document.getElementById('clr-insurance-reason-row').style.display = _clrInsured && (changed || !bill) ? 'block' : 'none';
+            setInsuredRowsVisible(_clrInsured);
+            document.getElementById('clr-bill-total').textContent = money(total);
+            document.getElementById('clr-insurer-total').textContent = money(insurer);
+            document.getElementById('clr-svc-total-label').textContent = _clrInsured ? 'Patient pays' : 'Services total';
+            _clrServiceTotal = Math.round((total - insurer) * 100) / 100;
+            document.getElementById('clr-svc-total').textContent = money(_clrServiceTotal);
             resetClearanceRows();
         };
 
-        // Service picker: the list stays open while picking; a pick collapses it to one line (Change reopens it).
+        window.setServiceInsurer = function (id, value) {
+            _clrChosen.forEach(function (item) { if (item.id === id) item.insurer = value; });
+            window.recalcClearanceInsurance();
+        };
+
+        window.billInsurerChanged = function () {
+            renderServiceLines();
+            window.recalcClearanceInsurance();
+        };
+
+        function renderServiceLines() {
+            var box = document.getElementById('clr-service-lines');
+            box.innerHTML = '';
+            _clrChosen.forEach(function (item) {
+                var unpaid = item.id === 'unpaid';
+                var line = unpaid ? null : serviceLine(item);
+                var row = document.createElement('div');
+                row.className = 'flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2';
+                var name = document.createElement('span');
+                name.className = 'min-w-0 flex-1 font-semibold text-teal-900';
+                name.textContent = item.label;
+                row.appendChild(name);
+                if (line) {
+                    var price = document.createElement('span');
+                    price.className = 'whitespace-nowrap text-sm text-slate-600';
+                    price.textContent = '{{ currency() }} ' + money(line.price);
+                    row.appendChild(price);
+                }
+                var remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'rounded-md px-1.5 text-red-700 hover:bg-red-50';
+                remove.setAttribute('aria-label', 'Remove ' + item.label);
+                remove.innerHTML = '<i class="fas fa-times" aria-hidden="true"></i>';
+                remove.onclick = function () { window.removeService(item.id); };
+                row.appendChild(remove);
+                if (line && line.bill) {
+                    var share = document.createElement('label');
+                    share.className = 'flex w-full items-center gap-2 text-sm text-slate-500';
+                    share.textContent = 'Insurer pays';
+                    var input = document.createElement('input');
+                    input.type = 'number'; input.min = '0'; input.step = '0.01'; input.max = String(line.price);
+                    input.className = 'clr-line-insurer w-28 rounded-lg border-slate-300 py-1 text-sm';
+                    input.setAttribute('aria-label', 'Insurer pays for ' + item.label);
+                    input.value = item.insurer === null ? money(line.usual) : item.insurer;
+                    input.oninput = function () { window.setServiceInsurer(item.id, input.value); };
+                    share.appendChild(input);
+                    row.appendChild(share);
+                }
+                box.appendChild(row);
+            });
+            document.getElementById('selectedServiceId').value = _clrChosen.map(function (item) { return item.id; }).join(',');
+        }
+
+        // After a pick or a removal: redraw the lines and work the payment out again.
+        function servicesChanged() {
+            renderServiceLines();
+            window.toggleClearancePaymentMethod(document.getElementById('selectedServiceId').value);
+        }
+
+        window.removeService = function (id) {
+            _clrChosen = _clrChosen.filter(function (item) { return item.id !== id; });
+            servicesChanged();
+            if (_clrChosen.length) showServicePicker(false); else window.changeService();
+        };
+
+        // Service picker: a pick adds a line and closes the list; Add another service reopens it.
         var _clrServiceActive = -1;
 
         function serviceOptions(visibleOnly) {
@@ -688,17 +745,20 @@
         }
 
         function showServicePicker(picking) {
-            var chosen = document.getElementById('clr-service-chosen');
+            var unpaid = _clrChosen.length === 1 && _clrChosen[0].id === 'unpaid';
             document.getElementById('clr-service-picking').style.display = picking ? '' : 'none';
-            chosen.classList.toggle('hidden', picking);
-            chosen.classList.toggle('flex', !picking);
+            document.getElementById('clr-service-add').style.display = picking || unpaid ? 'none' : '';
+            // No charge is for the whole visit: not next to a paid service.
+            document.getElementById('clr-service-unpaid').style.display = _clrChosen.length ? 'none' : '';
         }
+
+        function isChosen(id) { return _clrChosen.some(function (item) { return item.id === id; }); }
 
         window.filterServiceList = function () {
             var term = document.getElementById('clr-service-search').value.trim().toLowerCase();
             var shown = 0;
             serviceOptions(false).forEach(function (o) {
-                var match = !term || o.dataset.search.indexOf(term) !== -1;
+                var match = !isChosen(o.dataset.id) && (!term || o.dataset.search.indexOf(term) !== -1);
                 o.style.display = match ? '' : 'none';
                 if (match) shown++;
             });
@@ -707,11 +767,11 @@
         };
 
         window.pickService = function (option) {
-            var select = document.getElementById('selectedServiceId');
-            select.value = option.dataset.id;
-            select.dispatchEvent(new Event('change', { bubbles: true }));
-            document.getElementById('clr-service-chosen-label').textContent = option.dataset.label;
+            if (isChosen(option.dataset.id)) return;
+            _clrChosen.push({ id: option.dataset.id, label: option.dataset.label, insurer: null });
+            servicesChanged();
             showServicePicker(false);
+            document.getElementById('clr-service-add').focus();
         };
 
         window.changeService = function () {
@@ -747,21 +807,12 @@
             hint.style.display = val && val !== 'unpaid' ? 'none' : '';
             hint.textContent = val === 'unpaid' ? 'No charge: the patient is cleared as unpaid.' : 'Pick a service to see the amount.';
             if (val && val !== '' && val !== 'unpaid') {
-                var splits = clearanceSplits();
-                _clrSplit = splits && splits[val] ? splits[val] : null;
-                if (_clrSplit) {
-                    var data = document.getElementById('clr-insurance-data');
-                    document.getElementById('clr-insurer-name').textContent = data.dataset.insurer || 'insurer';
-                    document.getElementById('clr-bill-insurer').checked = true;
-                    document.getElementById('clr-insurer-amount').value = _clrSplit.insurer.toFixed(2);
-                    document.getElementById('clr-insurance-reason').value = '';
-                    document.getElementById('clr-insurance-box').style.display = 'block';
-                }
+                _clrInsured = !!clearanceSplits();
+                if (_clrInsured) document.getElementById('clr-insurer-name').textContent = document.getElementById('clr-insurance-data').dataset.insurer || 'insurer';
+                renderServiceLines();
                 section.style.display = 'block';
                 window.recalcClearanceInsurance();
-                resetClearanceRows();
             } else {
-                _clrSplit = null;
                 section.style.display = 'none';
                 document.getElementById('clearancePaymentRows').innerHTML = '';
             }
@@ -865,10 +916,12 @@
             }
 
             var insurance = {};
-            if (_clrSplit && svc !== 'unpaid') {
+            if (_clrInsured && svc !== 'unpaid') {
+                var amounts = {};
+                _clrChosen.forEach(function (item) { amounts[item.id] = item.insurer; });
                 insurance = {
                     bill: document.getElementById('clr-bill-insurer').checked,
-                    amount: document.getElementById('clr-insurer-amount').value,
+                    amounts: amounts,
                     reason: document.getElementById('clr-insurance-reason').value
                 };
             }
@@ -887,11 +940,12 @@
             if (document.getElementById('clearancePaymentRows')) document.getElementById('clearancePaymentRows').innerHTML = '';
             if (document.getElementById('selectedServiceId')) document.getElementById('selectedServiceId').value = '';
             if (document.getElementById('clr-service-search')) document.getElementById('clr-service-search').value = '';
-            if (document.getElementById('clr-service-picking')) showServicePicker(true);
             if (document.getElementById('clr-payment-error')) document.getElementById('clr-payment-error').style.display = 'none';
             if (document.getElementById('clr-insurance-box')) document.getElementById('clr-insurance-box').style.display = 'none';
             setInsuredRowsVisible(false);
-            _clrSplit = null;
+            _clrChosen = [];
+            _clrInsured = false;
+            if (document.getElementById('clr-service-lines')) { renderServiceLines(); showServicePicker(true); }
             _clrRowIdx = 0;
         }
     })();

@@ -42,6 +42,32 @@ class CashierPatientClearance extends Model
         return $this->belongsTo(Patient::class);
     }
 
+    /** Note on every bill line that is a service of the clearance itself. */
+    public const SERVICE_LINE = 'Clearance Service';
+
+    /**
+     * The services this clearance was for: [['name', 'amount']], the main one first. The bill lines say;
+     * without a bill (or on older records) the main service. One refunded since is left out.
+     */
+    public function services(): \Illuminate\Support\Collection
+    {
+        $lines = $this->sale?->items->filter(fn ($item) => $item->notes === self::SERVICE_LINE) ?? collect();
+        $open = $lines->filter(fn ($item) => $item->dispensed_quantity > $item->refunded_quantity);
+        $lines = $open->isNotEmpty() ? $open : $lines;
+        if ($lines->isEmpty()) {
+            return collect($this->service ? [['name' => $this->service->name, 'amount' => (float) $this->service->selling_price]] : []);
+        }
+
+        return $lines->sortBy(fn ($item) => [(int) $item->product_id === (int) $this->service_id ? 0 : 1, $item->id])
+            ->map(fn ($item) => ['name' => $item->display_product_name, 'amount' => (float) $item->subtotal])->values();
+    }
+
+    public function serviceNames(string $none = '—'): string
+    {
+        return $this->services()->pluck('name')->implode(', ') ?: $none;
+    }
+
+    /** The main service (the consultation when there is one); services() has them all. */
     public function service()
     {
         return $this->belongsTo(\App\Models\Product::class, 'service_id');

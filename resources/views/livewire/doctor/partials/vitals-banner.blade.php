@@ -2,7 +2,7 @@
 @php($vitals = $vitals ?? null)
 <div class="mb-4 rounded-xl border border-teal-200 bg-teal-50/60 px-4 py-3">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span class="text-xs font-bold uppercase tracking-wide text-teal-800"><i class="fas fa-heart-pulse mr-1" aria-hidden="true"></i>Vitals</span>
+        <span class="text-xs font-bold uppercase tracking-wide text-teal-800"><i class="fas fa-heartbeat mr-1" aria-hidden="true"></i>Vitals</span>
         @if($vitals)
             @if($vitals->bp())
                 <span class="inline-flex items-center gap-1 text-sm {{ $vitals->bpHigh() ? 'font-bold text-red-700' : 'text-slate-700' }}">

@@ -64,12 +64,14 @@
                             </td>
                             <td><span class="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-xs">{{ $patient->patient->pxnumber ?? '—' }}</span></td>
                             <td>
-                                @if($patient->service)
-                                    <span class="{{ $chip }} !rounded-md bg-blue-50 text-blue-800"><i class="fas fa-concierge-bell mr-1 text-[10px]" aria-hidden="true"></i>{{ $patient->service->name }}</span>
-                                    <p class="text-xs text-slate-500">{{ currency() }} {{ number_format($patient->service->selling_price, 2) }}</p>
-                                @else
+                                @forelse($patient->services() as $line)
+                                    <div class="mb-1 last:mb-0">
+                                        <span class="{{ $chip }} !rounded-md bg-blue-50 text-blue-800"><i class="fas fa-concierge-bell mr-1 text-[10px]" aria-hidden="true"></i>{{ $line['name'] }}</span>
+                                        <p class="text-xs text-slate-500">{{ currency() }} {{ number_format($line['amount'], 2) }}</p>
+                                    </div>
+                                @empty
                                     <span class="text-slate-400">—</span>
-                                @endif
+                                @endforelse
                             </td>
                             <td class="whitespace-nowrap text-center">{{ \Carbon\Carbon::parse($patient->clearance_date)->format('d M Y') }}</td>
                             <td class="text-center">

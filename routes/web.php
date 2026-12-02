@@ -269,7 +269,7 @@ Route::get('/cashier/refund-receipt/{refund}/pdf', [\App\Http\Controllers\Refund
 
 // Printable clearance receipt; CashierPatientClearance is branch-scoped, so other branches' records 404.
 Route::get('/cashier/clearance-receipt/{id}', function ($id) {
-    $clearance = \App\Models\CashierPatientClearance::with(['patient', 'service', 'user', 'sale'])->findOrFail($id);
+    $clearance = \App\Models\CashierPatientClearance::with(['patient', 'service', 'user', 'sale.items.product'])->findOrFail($id);
     $clinicSettings = \App\Models\Setting::getSettings();
     return view('cashier.clearance-receipt', compact('clearance', 'clinicSettings'));
 })->name('cashier.clearance-receipt');
