@@ -113,11 +113,11 @@
                                         @if($vitalsEnabled)
                                             @if(in_array($patient->id, $vitalsDone))
                                                 <button type="button" class="ui-button ui-button-secondary" wire:click="openVitals({{ $patient->id }})" title="Vitals recorded — click to view or edit">
-                                                    <i class="fas fa-heart-pulse" style="color:#0f766e" aria-hidden="true"></i>Edit vitals <i class="fas fa-check ml-1" style="color:#059669" aria-hidden="true"></i>
+                                                    <i class="fas fa-heartbeat" style="color:#0f766e" aria-hidden="true"></i>Edit vitals <i class="fas fa-check ml-1" style="color:#059669" aria-hidden="true"></i>
                                                 </button>
                                             @else
                                                 <button type="button" class="ui-button ui-button-secondary" wire:click="openVitals({{ $patient->id }})" title="Record BP, blood sugar and IOP">
-                                                    <i class="fas fa-heart-pulse" aria-hidden="true"></i>Vitals
+                                                    <i class="fas fa-heartbeat" aria-hidden="true"></i>Vitals
                                                 </button>
                                             @endif
                                         @endif
@@ -436,7 +436,7 @@
     <div id="vitalsModal" wire:ignore.self class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4" onclick="if (event.target === this) window.clearanceDialog('vitalsModal', false)">
         <div class="w-full max-w-lg overflow-hidden rounded-xl bg-white shadow-xl" role="dialog" aria-modal="true" aria-labelledby="vitals-dialog-title">
             <div class="ui-panel-heading bg-teal-50">
-                <h2 id="vitals-dialog-title" class="text-teal-800"><i class="fas fa-heart-pulse mr-2" aria-hidden="true"></i>Vitals — {{ $vitalsPatientName }}</h2>
+                <h2 id="vitals-dialog-title" class="text-teal-800"><i class="fas fa-heartbeat mr-2" aria-hidden="true"></i>Vitals — {{ $vitalsPatientName }}</h2>
                 <button type="button" class="ui-button ui-button-secondary" onclick="window.clearanceDialog('vitalsModal', false)" aria-label="Close dialog">Close</button>
             </div>
             <div class="space-y-4 p-5">
@@ -478,7 +478,7 @@
             </div>
             <div class="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
                 <button type="button" class="ui-button ui-button-secondary" onclick="window.clearanceDialog('vitalsModal', false)">Cancel</button>
-                <button type="button" class="ui-button ui-button-primary" wire:click="saveVitals"><i class="fas fa-floppy-disk" aria-hidden="true"></i>Save vitals</button>
+                <button type="button" class="ui-button ui-button-primary" wire:click="saveVitals"><i class="fas fa-save" aria-hidden="true"></i>Save vitals</button>
             </div>
         </div>
     </div>
