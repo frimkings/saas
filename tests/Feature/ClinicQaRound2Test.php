@@ -38,13 +38,14 @@ class ClinicQaRound2Test extends TestCase
     }
 
     /** A paid visit with its consultation and a refraction that needs glasses. */
-    private function visit(?Patient $patient = null): array
+    private function visit(?Patient $patient = null, ?\Carbon\CarbonInterface $on = null): array
     {
         $patient ??= $this->patient();
         $clearance = CashierPatientClearance::create(['user_id' => auth()->id(), 'patient_id' => $patient->id,
-            'clearance_date' => now()->toDateString(), 'payment_status' => 'Paid']);
+            'clearance_date' => ($on ?? now())->toDateString(), 'payment_status' => 'Paid']);
         $consultation = Consultations::create(['user_id' => auth()->id(), 'patient_id' => $patient->id,
             'clearance_id' => $clearance->id, 'chiefComplaint' => 'Blurred vision']);
+        if ($on) $consultation->forceFill(['created_at' => $on])->saveQuietly();
         $refraction = Refractions::create(['user_id' => auth()->id(), 'consultation_id' => $consultation->id,
             'refractionOD' => '-1.25', 'refractionOS' => '-1.00', 'refractionOD_distance_va' => '6/6', 'refractionOS_distance_va' => '6/6',
             'dispensing_required' => true, 'pd' => 63, 'lensType' => 'Progressive AR']);
@@ -175,8 +176,10 @@ class ClinicQaRound2Test extends TestCase
     public function test_the_visit_moves_on_tab_by_tab_and_history_and_consultation_have_tours(): void
     {
         $this->ownerOn('clinic-pro');
-        [, $clearance, $consultation] = $this->visit();
+        [$patient, $clearance, $consultation] = $this->visit();
         $consultation->refraction()->delete();
+        // Seen before, so Copy last visit (a tour step for returning patients) is on the page.
+        $this->visit($patient, now()->subMonths(6));
 
         // History: its tour and every part the tour points at.
         $file = Livewire::test(PatientRecordsComponent::class, ['clearance' => $clearance])->assertSet('activeTab', 'history');

@@ -79,7 +79,8 @@ class DeploymentLicensingTest extends TestCase
     public function test_expiry_blocks_writes_the_day_after_expiry_even_with_legacy_grace_configuration(): void
     {
         $this->clinic('local');
-        config(['license.grace_days' => 7]);
+        // The rule itself, whatever SUBSCRIPTION_GRACE_DAYS this machine's .env has; the old license setting is ignored.
+        config(['subscriptions.grace_days' => 0, 'license.grace_days' => 7]);
         $key = $this->key(now()->toDateString());
         $this->assertTrue(LicenseService::activate($key)['ok']);
         $this->assertFalse(app(ClinicAccessService::class)->access()['read_only'], 'Usable through the expiry date.');
