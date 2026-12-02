@@ -35,14 +35,14 @@
 
     <div class="section">
         <div class="label">Service</div>
-        @if($clearance->service)
+        @forelse($clearance->services() as $line)
             <div class="row-line">
-                <span>{{ $clearance->service->name }}</span>
-                <span>{{ currency() }} {{ number_format($clearance->service->selling_price ?? 0, 2) }}</span>
+                <span>{{ $line['name'] }}</span>
+                <span>{{ currency() }} {{ number_format($line['amount'], 2) }}</span>
             </div>
-        @else
+        @empty
             <div class="small">—</div>
-        @endif
+        @endforelse
     </div>
 
     <div class="strong-divider"></div>

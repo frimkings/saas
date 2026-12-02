@@ -58,7 +58,7 @@ class ClearanceRevoker
 
     /**
      * A revoked clearance's fee is refunded through the normal refund requests: this raises one (pending,
-     * in the requester's name) for the clearance service line only, since later items of the visit can sit
+     * in the requester's name) for the clearance's own service lines only, since later items of the visit can sit
      * on the same bill. Returns [note for the approver or null, the refund request or null].
      */
     private function requestFeeRefund(ClearanceRevokeLog $log, CashierPatientClearance $clearance, bool $atOnce): array
@@ -71,8 +71,8 @@ class ClearanceRevoker
             return ['A refund for this payment was already requested.', null];
         }
 
-        $feeItems = $sale->items->filter(fn ($item) => (int) $item->product_id === (int) $clearance->service_id
-            && $item->notes === 'Clearance Service' && $item->dispensed_quantity > $item->refunded_quantity);
+        $feeItems = $sale->items->filter(fn ($item) => $item->notes === CashierPatientClearance::SERVICE_LINE
+            && $item->dispensed_quantity > $item->refunded_quantity);
         if ($feeItems->isEmpty()) {
             return [null, null];
         }

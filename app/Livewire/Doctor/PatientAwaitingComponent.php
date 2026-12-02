@@ -81,7 +81,7 @@ class PatientAwaitingComponent extends Component
                     $row->patient->pxnumber ?? '',
                     $row->patient->contact  ?? '',
                     $row->clearance_date,
-                    $row->service->name     ?? '—',
+                    $row->serviceNames(),
                     $row->doctor_status ? 'Attended' : 'Awaiting',
                 ]);
             }
@@ -94,7 +94,7 @@ class PatientAwaitingComponent extends Component
     private function buildQuery()
     {
         $query = CashierPatientClearance::query()
-            ->with(['patient.insurer', 'service'])
+            ->with(['patient.insurer', 'service', 'sale.items.product'])
             ->where('doctor_status', $this->showSeen ? 1 : 0);
 
         if ($this->fromDate && $this->toDate) {

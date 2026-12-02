@@ -56,7 +56,7 @@ class CashierPatientClearanceComponent extends Component
 
     // --- Compose clearance ---
     public $patientClearanceId   = null;
-    public string $selectedServiceId = ''; // numeric product id OR 'unpaid'
+    public string $selectedServiceId = ''; // product ids separated by commas, OR 'unpaid'
     public string $patientName   = '';
     public array $clearancePayments = [];
     public float $outstandingBalance = 0.0;
@@ -280,21 +280,24 @@ class CashierPatientClearanceComponent extends Component
         }
 
         $isUnpaid  = $this->selectedServiceId === 'unpaid';
-        $serviceId = $isUnpaid ? null : (int) $this->selectedServiceId;
-        $service = null;
+        $services = collect();
 
         if (!$isUnpaid) {
-            $service = Product::whereKey($serviceId)
-                ->whereHas('category', fn ($query) => $query
-                    ->where('name', 'like', '%service%')
-                    ->orWhere('type', 'service'))
-                ->first();
-
-            if (!$service) {
+            $ids = collect(explode(',', $this->selectedServiceId))->map(fn ($id) => (int) trim($id));
+            $found = $this->clearanceServices($ids->all())->keyBy('id');
+            if ($ids->duplicates()->isNotEmpty()) {
+                $this->addError('selectedServiceId', 'Each service can be picked once.');
+                return;
+            }
+            if ($ids->count() > self::MAX_SERVICES || $ids->contains(fn ($id) => !$found->has($id))) {
                 $this->addError('selectedServiceId', 'Selected service is invalid.');
                 return;
             }
+            $services = $ids->map(fn ($id) => $found[$id]);
         }
+        // The main service is the consultation when one was picked, else the first.
+        $service = $services->first(fn ($s) => stripos($s->name, 'consult') !== false) ?? $services->first(fn ($s) => stripos($s->name, 'review') !== false) ?? $services->first();
+        $serviceId = $service?->id;
 
         $decodedPayments = json_decode($paymentsJson, true);
         if (!is_array($decodedPayments)) {
@@ -322,24 +325,38 @@ class CashierPatientClearanceComponent extends Component
         $splitAdjusted = false;
 
         if (!$isUnpaid) {
-            $totalAmount = round((float) $service->selling_price, 2);
-
-            if ($billInsurer) {
-                $split = app(InsuranceBilling::class)->splitLine($insurer, $service);
-                $totalAmount = $split['unit_price'];
-                $insurerAmount = $split['insurer'];
-                $override = $insuranceInput['amount'] ?? null;
-
-                if ($override !== null && $override !== '' && abs(round((float) $override, 2) - $insurerAmount) > 0.005) {
-                    $override = round((float) $override, 2);
-                    if ($override < 0 || $override > $totalAmount) {
-                        $this->addError('selectedServiceId', "The insurer's share must be between 0 and " . currency() . ' ' . number_format($totalAmount, 2) . '.');
-                        return;
-                    }
-                    $insurerAmount = $override;
-                    $splitAdjusted = true;
-                }
+            // What the desk typed as the insurer's share of each service ('amount' alone: one service).
+            $overrides = is_array($insuranceInput['amounts'] ?? null) ? $insuranceInput['amounts'] : [];
+            if (!$overrides && $services->count() === 1) {
+                $overrides = [$serviceId => $insuranceInput['amount'] ?? null];
             }
+
+            $lines = [];
+            foreach ($services as $item) {
+                $price = round((float) $item->selling_price, 2);
+                $share = 0.0;
+
+                if ($billInsurer) {
+                    $split = app(InsuranceBilling::class)->splitLine($insurer, $item);
+                    $price = $split['unit_price'];
+                    $share = $split['insurer'];
+                    $override = $overrides[$item->id] ?? null;
+
+                    if ($override !== null && $override !== '' && abs(round((float) $override, 2) - $share) > 0.005) {
+                        $override = round((float) $override, 2);
+                        if ($override < 0 || $override > $price) {
+                            $this->addError('selectedServiceId', "The insurer's share of {$item->name} must be between 0 and " . currency() . ' ' . number_format($price, 2) . '.');
+                            return;
+                        }
+                        $share = $override;
+                        $splitAdjusted = true;
+                    }
+                }
+
+                $lines[] = ['service' => $item, 'price' => $price, 'insurer' => $share];
+            }
+            $totalAmount = round(array_sum(array_column($lines, 'price')), 2);
+            $insurerAmount = round(array_sum(array_column($lines, 'insurer')), 2);
 
             if ($insurer && (!$billInsurer || $splitAdjusted) && mb_strlen($insuranceReason) < 5) {
                 $this->addError('selectedServiceId', 'Give a reason for changing what the insurer pays.');
@@ -414,7 +431,7 @@ class CashierPatientClearanceComponent extends Component
                 $transactionId = now()->format('dmY') . '-' . strtoupper(Str::random(8));
                 $amountPaid    = collect($payments)->sum('amount');
                 $paymentStatus = 'paid';
-                $profit        = max(0, $totalAmount - (float) ($service->cost_price ?? 0));
+                $profit        = max(0, $totalAmount - (float) $services->sum('cost_price'));
 
                 $sale = Sales::create([
                     'business_line' => 'clinic',
@@ -431,16 +448,18 @@ class CashierPatientClearanceComponent extends Component
                     'profit'         => $profit,
                 ]);
 
-                SaleItem::create([
-                    'sale_id'             => $sale->id,
-                    'product_id'          => $serviceId,
-                    'prescribed_quantity' => 1,
-                    'dispensed_quantity'  => 1,
-                    'selling_price'       => $totalAmount,
-                    'subtotal'            => $totalAmount,
-                    'insurer_amount'      => $insurerAmount,
-                    'notes'               => 'Clearance Service',
-                ]);
+                foreach ($lines as $line) {
+                    SaleItem::create([
+                        'sale_id'             => $sale->id,
+                        'product_id'          => $line['service']->id,
+                        'prescribed_quantity' => 1,
+                        'dispensed_quantity'  => 1,
+                        'selling_price'       => $line['price'],
+                        'subtotal'            => $line['price'],
+                        'insurer_amount'      => $line['insurer'],
+                        'notes'               => CashierPatientClearance::SERVICE_LINE,
+                    ]);
+                }
 
                 $methodNames = [];
                 foreach ($payments as $p) {
@@ -458,7 +477,7 @@ class CashierPatientClearanceComponent extends Component
 
                 AuditTrail::record(
                     'sale.created',
-                    "Clearance sale: {$this->patientName} — {$service->name} (" . currency() . " {$totalAmount}) | " . implode(', ', $methodNames)
+                    "Clearance sale: {$this->patientName} — " . $services->pluck('name')->implode(', ') . " (" . currency() . " {$totalAmount}) | " . implode(', ', $methodNames)
                         . ($insurerAmount > 0 ? " | {$insurer->name} pays " . currency() . ' ' . number_format($insurerAmount, 2) : ''),
                     $sale, [], [], $this->patientClearanceId
                 );
@@ -481,7 +500,7 @@ class CashierPatientClearanceComponent extends Component
             }
 
             // Fresh-load relations for the event payload (created inside transaction)
-            $clearance->load(['patient', 'service', 'sale']);
+            $clearance->load(['patient', 'service', 'sale.items.product']);
 
             $paymentLines = [];
             foreach ($payments as $p) {
@@ -511,7 +530,8 @@ class CashierPatientClearanceComponent extends Component
                     'pxnumber' => $clearance->patient->pxnumber ?? '',
                     'txn'      => $clearance->sale?->transaction_id
                                     ?? 'CLR-' . str_pad($clearance->id, 6, '0', STR_PAD_LEFT),
-                    'service'  => $clearance->service?->name ?? 'No specific service',
+                    'services' => $clearance->services()->map(fn ($line) => ['name' => $line['name'], 'amount' => number_format($line['amount'], 2)])->all()
+                                    ?: [['name' => 'No specific service', 'amount' => '0.00']],
                     'amount'   => number_format((float) ($clearance->sale?->total_amount ?? $clearance->service?->selling_price ?? 0), 2),
                     'insurer'  => $insurerAmount > 0 ? $insurer->name : null,
                     'insurerAmount' => number_format($insurerAmount, 2),
@@ -690,9 +710,13 @@ class CashierPatientClearanceComponent extends Component
         $this->dispatch('hide-revokeRequestModal');
     }
 
-    private function clearanceServices()
+    /** A clearance takes at most this many services. */
+    private const MAX_SERVICES = 15;
+
+    /** @param list<int>|null $ids only these */
+    private function clearanceServices(?array $ids = null)
     {
-        return Product::whereHas('category', function ($q) {
+        return Product::when($ids !== null, fn ($q) => $q->whereKey($ids))->whereHas('category', function ($q) {
             $q->where('name', 'like', '%service%')
               ->orWhere('type', 'service');
         })->orderBy('name')->get();
@@ -738,7 +762,7 @@ class CashierPatientClearanceComponent extends Component
 
         $services = $this->clearanceServices();
 
-        $clearances = CashierPatientClearance::with(['patient.insurer', 'patient.latestInsuranceClaim', 'user', 'service', 'sale', 'pendingRevokeLog',
+        $clearances = CashierPatientClearance::with(['patient.insurer', 'patient.latestInsuranceClaim', 'user', 'service', 'sale.items.product', 'pendingRevokeLog',
                 'consultation' => fn ($query) => $query->withCount('outsidePrescriptions'), 'consultation.refraction:id,consultation_id'])
             ->whereDateIndexed('clearance_date', '>=', $from)
             ->whereDateIndexed('clearance_date', '<=', $to)

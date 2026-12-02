@@ -162,6 +162,7 @@ public function isOpenVisitBill(): bool
 /**
  * Consultation fee lines that may no longer be refunded: the doctor has saved a consultation
  * for this clearance (the record only exists once findings are saved), so the fee was earned.
+ * Only the clearance's main service is locked: an extra service that was not done can still be refunded.
  * Other items on the same visit bill stay refundable.
  */
 public function lockedConsultationFeeItemIds(): array
@@ -172,7 +173,7 @@ public function lockedConsultationFeeItemIds(): array
     }
 
     return $this->items
-        ->filter(fn ($item) => $item->notes === 'Clearance Service' && (int) $item->product_id === (int) $clearance->service_id)
+        ->filter(fn ($item) => $item->notes === CashierPatientClearance::SERVICE_LINE && (int) $item->product_id === (int) $clearance->service_id)
         ->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
 }
 
