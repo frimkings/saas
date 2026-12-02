@@ -94,7 +94,7 @@ class PatientAwaitingComponent extends Component
     private function buildQuery()
     {
         $query = CashierPatientClearance::query()
-            ->with(['patient', 'service'])
+            ->with(['patient.insurer', 'service'])
             ->where('doctor_status', $this->showSeen ? 1 : 0);
 
         if ($this->fromDate && $this->toDate) {

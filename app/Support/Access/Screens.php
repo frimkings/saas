@@ -15,6 +15,8 @@ final class Screens
         'secretary.patients' => ['patients.view'],
         'secretary.appointments' => ['appointments.manage'],
         'secretary.patient-clearance' => ['clearance.manage'],
+        'frontdesk.rx.spectacle' => ['rx.print'],
+        'frontdesk.rx.drug' => ['rx.print'],
         'secretary.spectacles' => ['spectacles.manage'],
         'secretary.optical-sent' => ['spectacles.manage'],
         'optical-links.accept' => ['optical_centres.manage'],

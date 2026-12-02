@@ -12,7 +12,7 @@
     </td>
 </tr></table>
 
-<div class="s-title">@if($rx ?? false)<span class="rx">Rx</span>@endif{{ $title }}</div>
+<div class="s-title">@if($rx ?? false)<span class="rx">Rx</span>@endif{{ $title }}@if($isCopy ?? false) <span style="font-size:8pt; color:#000; border:1px solid #000; padding:0 4px; margin-left:6px;">COPY</span><span style="font-size:7pt; font-weight:normal; color:#52606d; margin-left:5px;">Reprinted {{ now()->format('d M Y') }}</span>@endif</div>
 
 <table class="s-patient">
     <tr>

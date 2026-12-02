@@ -27,10 +27,10 @@ final class TourCatalog
         'optical.pos' => 2,
         'optical.requests' => 8,
         'clinic.dashboard' => 7,
-        'clinic.registry' => 2,
-        'clinic.clearance' => 2,
+        'clinic.registry' => 3,
+        'clinic.clearance' => 3,
         'clinic.pos' => 4,
-        'clinic.queue' => 7,
+        'clinic.queue' => 8,
         'clinic.sales' => 4,
         'clinic.day-close' => 2,
         'clinic.cash-book' => 3,
@@ -43,7 +43,7 @@ final class TourCatalog
         'clinic.optical-sent' => 6,
         'clinic.spectacles' => 4,
         'clinic.optical-owed' => 1,
-        'clinic.patient-history' => 2,
+        'clinic.patient-history' => 3,
         'clinic.consultation' => 2,
         'platform.dashboard' => 2,
         'platform.clinics' => 1,
@@ -114,7 +114,7 @@ final class TourCatalog
         $flow = $docs ? 'Consultation, Prescription, Refraction, then Clinical Documents for scans' : 'Consultation, Prescription, then Refraction';
         return ['key' => 'clinic.patient-history', 'title' => 'Patient file', 'steps' => [
             ['title' => 'The patient\'s file', 'body' => 'Everything about this patient in one place: past visits, prescriptions, refractions and scans, and today\'s visit. Here is a quick look round.'],
-            ['target' => 'px-header', 'title' => 'Who you are seeing', 'body' => 'Name, patient number, age and total visits. Ready means today\'s visit is paid and waiting for you.'],
+            ['target' => 'px-header', 'title' => 'Who you are seeing', 'body' => 'Name, patient number, age, total visits and, on plans with insurance, whether the patient is insured or pays cash. Ready means today\'s visit is paid and waiting for you.'],
             ['target' => 'emr-tabs', 'title' => 'Work left to right', 'body' => 'A visit goes '.$flow.'. Each Save takes you on to the next tab, so you don\'t come back here in between. With nothing to prescribe, press Next: Refraction on the Prescription tab. Going back works too: Consultation reopens the visit you just saved.'],
             ['target' => 'hx-summary', 'title' => 'At a glance', 'body' => 'General health, eye disease risks worth watching, the latest refraction and allergies, from the patient\'s past visits.'],
             ['target' => 'hx-views', 'title' => 'More history', 'body' => 'Charts & Refraction History shows the eye pressure and vision trends'.($docs ? ', Diagnostic Scans the uploaded scans and documents,' : ',').' and Past Encounters & Records every earlier visit with its diagnoses: Open Consultation to read it or carry on with it.'],
@@ -363,7 +363,7 @@ final class TourCatalog
             ['target' => 'reg-form', 'title' => 'Register a patient', 'body' => 'Start typing the name: if the patient is already registered they show up, so you never make the same person twice. Choose cash or insurance, then save. Each new patient gets a short number such as VS-2611-042: the clinic\'s initials, the year and month, then that month\'s count.'],
             ['target' => 'reg-import', 'title' => 'Bring in an old list', 'body' => 'Moving from paper or another system? Import patients from a CSV file.'],
             ['target' => 'reg-search', 'title' => 'Find a patient', 'body' => 'By name or patient number (new ones like VS-2611-042, or an older PX-... number), or show only one insurer\'s patients.'],
-            ['target' => 'reg-list', 'title' => 'Open a record', 'body' => 'Edit a patient\'s details, or call or WhatsApp them, from their row. Tick several to act on them together.'],
+            ['target' => 'reg-list', 'title' => 'Open a record', 'body' => 'Edit a patient\'s details, or call or WhatsApp them, from their row. The printer button prints the spectacle or drug prescription of any past visit, for staff allowed to print Rx slips. Tick several to act on them together.'],
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];
     }
@@ -377,7 +377,7 @@ final class TourCatalog
             \App\Services\LicenseService::has(\App\Support\Feature::VITALS)
                 ? ['target' => 'clr-lists', 'open' => 'clr-tab-pending', 'title' => 'Vitals', 'body' => 'Press Vitals on a patient\'s row to record their blood pressure, blood sugar and eye pressure (IOP). The doctor sees them at the top of the consultation, and the IOP carries into the eye exam.']
                 : null,
-            ['target' => 'clr-lists', 'open' => 'clr-tab-cleared', 'title' => 'Already cleared', 'body' => 'Everyone cleared, with filters. A clearance made by mistake can be revoked with a reason; a manager approves it.'],
+            ['target' => 'clr-lists', 'open' => 'clr-tab-cleared', 'title' => 'Already cleared', 'body' => 'Everyone cleared, with filters. Once the doctor has saved the prescription, print it for the patient with Spectacle Rx or Drug Rx; printing it again marks it Copy. A clearance made by mistake can be revoked with a reason; a manager approves it.'],
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];
     }
@@ -399,7 +399,7 @@ final class TourCatalog
         return ['key' => 'clinic.queue', 'title' => 'Patient queue', 'steps' => [
             ['title' => 'Your patients for today', 'body' => 'Patients who have been cleared at the front desk and are waiting to be seen. The list refreshes by itself every 30 seconds.'],
             ['target' => 'queue-filters', 'title' => 'Waiting or seen', 'body' => 'Find a patient by name or folder, and switch between those still waiting and those you have seen.'],
-            ['target' => 'queue-list', 'title' => 'See a patient', 'body' => 'Open a patient to record the consultation, refraction and prescription. Medicines you prescribe wait for the patient at the pharmacy counter. A drug you do not stock, or that is out of stock, can be prescribed to buy at a pharmacy: it prints on the prescription slip and is not billed here.'],
+            ['target' => 'queue-list', 'title' => 'See a patient', 'body' => 'On plans with insurance, the badge under the name shows whether the patient is insured or pays cash. Open a patient to record the consultation, refraction and prescription. Medicines you prescribe wait for the patient at the pharmacy counter. A drug you do not stock, or that is out of stock, can be prescribed to buy at a pharmacy: it prints on the prescription slip and is not billed here.'],
             ['title' => 'Drops or tablets', 'body' => 'Each drug line follows the form set on the product. Drops and ointments ask which eye; tablets and capsules ask the dose and when to take them with meals, and the strips to dispense are worked out from the dose, frequency and days. A drug with no form shows Form?: choose it once and the product keeps it.'],
             ['title' => 'Notes and tapering', 'body' => 'Each drug on a prescription has a note line for the patient, with quick notes such as "Shake well". Tick Taper for a drug that must be reduced step by step and write the steps in the note: it shows as TAPER at the pharmacy counter, on the prescription slip and in the patient’s history.'],
             ['title' => 'Changing a visit later', 'body' => 'A consultation can be edited by its own doctor for 24 hours; after that nobody edits it, and later findings go in a clinical addendum. Any doctor may add to a visit\'s prescription at any time, but a line is changed or removed only by the doctor who added it. A refraction can be edited until the glasses made from it are sent to the lab; an order still waiting takes the new prescription and asks the desk to check the lens.'],

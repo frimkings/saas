@@ -89,7 +89,7 @@ class DoctorDashboardComponent extends Component
         // ── Row 4 — Today's queue (awaiting) ──────────────────────────────
         $this->todayQueue = CashierPatientClearance::where('doctor_status', 0)
             ->whereDateIndexed('clearance_date', $today)
-            ->with('patient:id,name,pxnumber,contact')
+            ->with(['patient:id,name,pxnumber,contact,insurer_id', 'patient.insurer'])
             ->select('id', 'patient_id', 'clearance_date', 'created_at')
             ->oldest()
             ->limit(8)

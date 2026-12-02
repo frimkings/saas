@@ -58,6 +58,7 @@
                                     <div>
                                         <p class="font-semibold">{{ $patient->patient->name ?? '—' }}</p>
                                         <p class="text-xs text-slate-500">{{ $patient->patient->contact ?? '' }}</p>
+                                        <x-insurance-badge :patient="$patient->patient" class="mt-1" />
                                     </div>
                                 </div>
                             </td>

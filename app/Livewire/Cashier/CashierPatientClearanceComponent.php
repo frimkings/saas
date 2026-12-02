@@ -738,7 +738,8 @@ class CashierPatientClearanceComponent extends Component
 
         $services = $this->clearanceServices();
 
-        $clearances = CashierPatientClearance::with(['patient.insurer', 'patient.latestInsuranceClaim', 'user', 'service', 'sale', 'pendingRevokeLog'])
+        $clearances = CashierPatientClearance::with(['patient.insurer', 'patient.latestInsuranceClaim', 'user', 'service', 'sale', 'pendingRevokeLog',
+                'consultation' => fn ($query) => $query->withCount('outsidePrescriptions'), 'consultation.refraction:id,consultation_id'])
             ->whereDateIndexed('clearance_date', '>=', $from)
             ->whereDateIndexed('clearance_date', '<=', $to)
             ->when($this->statusFilter, fn($q) => $q->where('payment_status', $this->statusFilter))
@@ -770,6 +771,6 @@ class CashierPatientClearanceComponent extends Component
             'patients', 'clearances', 'services',
             'pendingCount', 'clearedToday', 'paidToday', 'unpaidToday',
             'reconciliation', 'reconciliationTotal'
-        ) + ['visitReceipts' => PatientVisits::enabled(), 'vitalsEnabled' => $vitalsEnabled, 'vitalsDone' => $vitalsDone])->layout('layouts.clinic', ['menu' => 'reception']);
+        ) + ['visitReceipts' => PatientVisits::enabled(), 'vitalsEnabled' => $vitalsEnabled, 'vitalsDone' => $vitalsDone, 'canPrintRx' => \App\Support\Access\Access::can('rx.print')])->layout('layouts.clinic', ['menu' => 'reception']);
     }
 }
