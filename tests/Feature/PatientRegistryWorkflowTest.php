@@ -55,6 +55,36 @@ class PatientRegistryWorkflowTest extends TestCase
         $this->assertMatchesRegularExpression('/^[A-Z]{2,3}-\d{4}-\d{3,}$/', $patient->pxnumber);
     }
 
+    public function test_a_phone_already_on_file_is_warned_about_before_a_new_patient_is_saved(): void
+    {
+        $user = $this->secretary();
+        $this->context($user, 'registry-elsewhere');
+        Patient::createWithGeneratedPxNumber(['user_id' => $user->id, 'name' => 'Elsewhere Esi', 'contact' => '0277770000', 'dob' => '1990-01-01', 'gender' => 'Female', 'address' => 'Accra']);
+        $this->context($user, 'registry-phone');
+        $mother = Patient::createWithGeneratedPxNumber(['user_id' => $user->id, 'name' => 'Mother Mansa', 'contact' => '024 400 0111', 'dob' => '1980-01-01', 'gender' => 'Female', 'address' => 'Accra']);
+        $form = fn (string $phone, string $name = 'Child Kojo') => Livewire::test(PatientsComponent::class)->call('startRegistration')
+            ->set('nameSearch', $name)->set('dobDisplay', '15/06/15')->set('state.gender', 'Male')->set('state.address', 'Kumasi')->set('state.contact', $phone);
+
+        $form('+233244000111')->assertSee('This phone number is already on file')->assertSee($mother->pxnumber)->call('saveEntry')->assertHasErrors('sharedPhone');
+        $this->assertSame(1, Patient::count());
+
+        // The same person: their record opens. Editing it is never warned about.
+        $form('0244000111')->call('selectPatient', $mother->id)->assertSet('isEditing', true)->assertDontSee('This phone number is already on file')->call('saveEntry')->assertHasNoErrors();
+        $this->assertSame(1, Patient::count());
+
+        // A child on the same phone: ticked, and asked again for another number.
+        $form('0244000111')->set('sharedPhone', true)->set('state.contact', '0244-000-111')->assertSet('sharedPhone', false)
+            ->call('saveEntry')->assertHasErrors('sharedPhone')->set('sharedPhone', true)->call('saveEntry')->assertHasNoErrors();
+        $this->assertSame(2, Patient::count());
+
+        // Ticking never lets the very same person in twice.
+        $form('024 400 0111', 'Mother Mansa')->set('sharedPhone', true)->call('saveEntry')->assertHasErrors('name');
+
+        // A free number, and another clinic's patient's number, are fine.
+        $form('0277770000', 'Yaw Free')->assertDontSee('This phone number is already on file')->call('saveEntry')->assertHasNoErrors();
+        $this->assertSame(3, Patient::count());
+    }
+
     public function test_forged_cross_clinic_patient_id_cannot_be_edited(): void
     {
         $user = $this->secretary();

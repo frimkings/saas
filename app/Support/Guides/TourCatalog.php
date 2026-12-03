@@ -27,7 +27,7 @@ final class TourCatalog
         'optical.pos' => 2,
         'optical.requests' => 8,
         'clinic.dashboard' => 7,
-        'clinic.registry' => 3,
+        'clinic.registry' => 4,
         'clinic.clearance' => 4,
         'clinic.pos' => 4,
         'clinic.queue' => 8,
@@ -360,7 +360,7 @@ final class TourCatalog
     {
         return ['key' => 'clinic.registry', 'title' => 'Registry Hub', 'steps' => [
             ['title' => 'Where every visit starts', 'body' => 'Register new patients, update their details, and send them on to clearance and the doctor.'],
-            ['target' => 'reg-form', 'title' => 'Register a patient', 'body' => 'Start typing the name: if the patient is already registered they show up, so you never make the same person twice. Choose cash or insurance, then save. Each new patient gets a short number such as VS-2611-042: the clinic\'s initials, the year and month, then that month\'s count.'],
+            ['target' => 'reg-form', 'title' => 'Register a patient', 'body' => 'Start typing the name: if the patient is already registered they show up, so you never make the same person twice. You are also warned when the phone number is already on file: open that record, or tick that it is a different person sharing the number. Choose cash or insurance, then save. Each new patient gets a short number such as VS-2611-042: the clinic\'s initials, the year and month, then that month\'s count.'],
             ['target' => 'reg-import', 'title' => 'Bring in an old list', 'body' => 'Moving from paper or another system? Import patients from a CSV file.'],
             ['target' => 'reg-search', 'title' => 'Find a patient', 'body' => 'By name or patient number (new ones like VS-2611-042, or an older PX-... number), or show only one insurer\'s patients.'],
             ['target' => 'reg-list', 'title' => 'Open a record', 'body' => 'Edit a patient\'s details, or call or WhatsApp them, from their row. The printer button prints the spectacle or drug prescription of any past visit, for staff allowed to print Rx slips. Tick several to act on them together.'],

@@ -46,6 +46,10 @@ class PatientsComponent extends Component
     public $dobAge = null;
     public $dateRangeError = '';
     public $duplicatePatients = [];
+    /** Other patients already on file with the typed phone number. */
+    public $phoneMatches = [];
+    /** Staff said the new patient is someone else who shares that number. */
+    public bool $sharedPhone = false;
     public $insurerFilter = '';
 
     public $selectedPatients = [];
@@ -127,6 +131,9 @@ class PatientsComponent extends Component
 
     public function updatedStateContact(): void
     {
+        // Another number, another question.
+        $this->sharedPhone = false;
+        $this->resetErrorBag('sharedPhone');
         $this->checkDuplicatePatients();
     }
 
@@ -429,6 +436,8 @@ class PatientsComponent extends Component
         $this->dobDisplay = '';
         $this->dobAge = null;
         $this->duplicatePatients = [];
+        $this->phoneMatches = [];
+        $this->sharedPhone = false;
         $this->isEditing  = false;
         $this->paymentType = 'cash';
         $this->showInsuranceModal = false;
@@ -541,6 +550,11 @@ class PatientsComponent extends Component
 
         if (!$this->isEditing && count($this->duplicatePatients) > 0) {
             $this->addError('name', 'A possible matching patient already exists. Open the existing profile or change the identifying details.');
+            return;
+        }
+
+        if (!$this->isEditing && !$this->sharedPhone && count($this->phoneMatches) > 0) {
+            $this->addError('sharedPhone', 'Open the patient already on file, or tick that this is a different person.');
             return;
         }
 
@@ -798,6 +812,15 @@ class PatientsComponent extends Component
     }
 
     private function checkDuplicatePatients(): void
+    {
+        $this->checkSamePatients();
+        $this->phoneMatches = $this->isEditing ? [] : Patient::withPhone((string) ($this->state['contact'] ?? ''))
+            ->whereNotIn('id', array_column($this->duplicatePatients, 'id'))
+            ->orderBy('name')->limit(5)->get(['id', 'name', 'pxnumber', 'contact'])->toArray();
+    }
+
+    /** Same name with the same birthday or number: never registered twice. */
+    private function checkSamePatients(): void
     {
         $name = trim($this->nameSearch);
         $contact = trim((string) ($this->state['contact'] ?? ''));

@@ -132,7 +132,7 @@
                     <div class="grid grid-cols-2 gap-3">
                         <div>
                             <label for="reg-contact" class="{{ $label }}">Contact</label>
-                            <input id="reg-contact" type="text" wire:model="state.contact" class="{{ $input }}" aria-invalid="{{ $invalid('contact') }}">
+                            <input id="reg-contact" type="text" wire:model.live.debounce.400ms="state.contact" class="{{ $input }}" aria-invalid="{{ $invalid('contact') }}">
                             @error('contact')<p class="ui-error" role="alert">{{ $message }}</p>@enderror
                         </div>
                         <div>
@@ -146,6 +146,18 @@
                             </select>
                             @error('civil_status')<p class="ui-error" role="alert">{{ $message }}</p>@enderror
                         </div>
+                        @if(!empty($phoneMatches) && !$isEditing)
+                            <div class="col-span-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+                                <strong><i class="fas fa-exclamation-triangle mr-1" aria-hidden="true"></i>This phone number is already on file.</strong> If this is the same person, open their record:
+                                <ul class="m-0 mt-1 list-none p-0">
+                                    @foreach($phoneMatches as $match)
+                                        <li wire:key="reg-phone-{{ $match['id'] }}"><button type="button" wire:click="selectPatient({{ $match['id'] }})" class="font-semibold underline">{{ $match['name'] }} ({{ $match['pxnumber'] }})</button> {{ $match['contact'] }}</li>
+                                    @endforeach
+                                </ul>
+                                <label class="ui-check mt-2"><input type="checkbox" class="rounded border-slate-300 text-teal-700" wire:model="sharedPhone">This is a different person who shares the number</label>
+                                @error('sharedPhone')<p class="ui-error" role="alert">{{ $message }}</p>@enderror
+                            </div>
+                        @endif
                     </div>
 
                     <div class="grid grid-cols-2 gap-3">
