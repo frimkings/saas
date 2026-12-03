@@ -30,7 +30,8 @@ use Illuminate\Validation\ValidationException;
  * sale's payment or refunds change, work out what each scan should have earned (nothing until the
  * bill is fully paid; nothing on what was refunded) and correct the difference. Unpaid rows are
  * voided and rewritten; paid rows are never touched, a negative correction is added instead and
- * the next payout nets it off. Rates are frozen on a scan's first row.
+ * the next payout nets it off. Rates are frozen on a scan's first row. A discount on the bill comes off
+ * each scan in proportion: a percentage is of the discounted price, a fixed amount stays (never above it).
  */
 class ScanCommissionService
 {
@@ -48,15 +49,18 @@ class ScanCommissionService
             $earning = $sale->payment_status === 'paid' && ! $sale->is_refunded;
             $saleItems = SaleItem::withoutGlobalScope('branch')->whereIn('id', $order->items->pluck('sale_item_id')->filter())->get()->keyBy('id');
 
+            $gross = (float) $order->items->sum('line_total');
+            $share = $gross > 0 ? max(0, 1 - (float) $sale->discount_amount / $gross) : 1;
+
             foreach ($order->items as $item) {
                 $saleItem = $saleItems[$item->sale_item_id] ?? null;
                 $quantity = $saleItem ? max(0, (int) $saleItem->dispensed_quantity - (int) $saleItem->refunded_quantity) : 0;
-                $this->syncItem($order, $item, $earning ? $quantity : 0);
+                $this->syncItem($order, $item, $earning ? $quantity : 0, $share);
             }
         });
     }
 
-    private function syncItem(ScanOrder $order, ScanOrderItem $item, int $quantity): void
+    private function syncItem(ScanOrder $order, ScanOrderItem $item, int $quantity, float $share): void
     {
         $payee = $this->payee($order);
         if (! $payee) return;
@@ -67,10 +71,10 @@ class ScanCommissionService
             ? [$rows->first()->rate_type, (float) $rows->first()->rate_value]
             : $this->rateFor($order, $item->scan);
 
-        $base = round((float) $item->unit_price * $quantity, 2);
+        $base = round((float) $item->unit_price * $quantity * $share, 2);
         $due = round(match ($rateType) {
             'percent' => $base * $rateValue / 100,
-            'fixed' => $rateValue * $quantity,
+            'fixed' => min($base, $rateValue * $quantity),
             default => 0.0,
         }, 2);
 

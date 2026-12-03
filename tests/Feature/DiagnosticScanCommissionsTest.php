@@ -111,6 +111,66 @@ class DiagnosticScanCommissionsTest extends TestCase
         $this->assertSame(65.0, $this->owed());
     }
 
+    private function unbilled(): ScanOrder
+    {
+        return app(ScanOrderService::class)->create(['patient_id' => $this->patient()->id, 'source' => 'partner', 'scan_partner_clinic_id' => $this->partner->id,
+            'items' => [['diagnostic_scan_id' => $this->oct->id, 'eye' => 'OU'], ['diagnostic_scan_id' => $this->vft->id]]]);
+    }
+
+    public function test_a_discount_comes_off_the_bill_and_off_percentage_commission(): void
+    {
+        $order = $this->unbilled();
+        \Livewire\Livewire::test(\App\Livewire\Scans\ScanDeskComponent::class)->call('openOrder', $order->id)
+            ->set('discountType', 'percentage')->set('discountValue', '20')->assertSet('payments.0.amount', '400.00')
+            ->call('checkout')->assertHasNoErrors()->assertSee('less a discount of 100.00');
+
+        $sale = $order->fresh()->sale;
+        $this->assertSame([400.0, 400.0, 100.0, 400.0, 'paid'], [(float) $sale->total_amount, (float) $sale->amount_paid, (float) $sale->discount_amount, (float) $sale->profit, $sale->payment_status]);
+        $this->assertSame(auth()->id(), (int) $sale->discount_approved_by);
+        // OCT 10% of 240 = 24; VFT fixed 20.
+        $this->assertSame([24.0, 20.0], ScanCommission::orderBy('id')->get()->map(fn ($r) => (float) $r->amount)->all());
+        $report = app(\App\Services\Scans\ScanReports::class)->for(now()->startOfMonth(), now());
+        $this->assertSame([400.0, 400.0], [$report['totals']['billed'], (float) $report['scans']->sum('amount')]);
+
+        // Refunding the OCT gives back its discounted price and takes its commission back.
+        $sale->load('items');
+        $this->refund($sale, [$sale->items->firstWhere('subtotal', 300)->id]);
+        $this->assertSame(240.0, round((float) RefundLog::latest('id')->first()->refunded_amount, 2));
+        $this->assertSame(20.0, $this->owed());
+    }
+
+    public function test_discount_limits_at_the_scan_desk(): void
+    {
+        $features = ['clinical', Feature::DIAGNOSTIC_SCANS, Feature::DISCOUNTS, Feature::APPROVALS];
+        ClinicSubscription::where('clinic_id', $this->clinic->id)->sole()->update(['feature_snapshot' => $features]);
+        SubscriptionPlan::query()->where('code', 'scan-plan')->first()->update(['features' => $features]); app(\App\Services\SubscriptionService::class)->forgetCurrent();
+        \App\Models\Setting::getSettings(); // every real clinic has its settings row
+        $this->actAs('Manager');
+        $pay = fn (string $value, string $type = 'fixed') => app(ScanOrderService::class)->checkout($this->unbilled(), [['method' => 'cash', 'amount' => 100]], $type, $value);
+        foreach ([['501', 'fixed'], ['101', 'percentage'], ['-5', 'fixed'], ['abc', 'fixed']] as [$value, $type]) {
+            try { $pay($value, $type); $this->fail("{$value} {$type} was accepted"); } catch (\Illuminate\Validation\ValidationException $e) { $this->assertArrayHasKey('discountValue', $e->errors()); }
+        }
+        $this->assertSame(0, Sales::count());
+
+        // Desk staff: none by default, and no box to type it in.
+        $this->actAs('Secretary');
+        try { $pay('10'); $this->fail('Over the limit'); } catch (\Illuminate\Validation\ValidationException $e) { $this->assertStringContainsString('A Manager or the Owner', $e->errors()['discountValue'][0]); }
+        \Livewire\Livewire::test(\App\Livewire\Scans\ScanDeskComponent::class)->call('openOrder', $this->unbilled()->id)->assertDontSeeHtml('wire:model.live.debounce.400ms="discountValue"');
+
+        $this->actAs('Secretary'); // the page request above cleared the clinic
+        // Up to what the Owner allows.
+        \App\Support\Access\DiscountLimits::save(['Secretary' => ['clinical' => 10]]);
+        $this->assertSame(450.0, (float) $pay('50')->total_amount);
+        try { $pay('50.01'); $this->fail('Over the limit'); } catch (\Illuminate\Validation\ValidationException $e) { $this->assertStringContainsString('10%', $e->errors()['discountValue'][0]); }
+
+        // Free of charge earns nothing, not even a fixed commission.
+        $this->actAs('Manager');
+        $before = $this->owed();
+        $sale = app(ScanOrderService::class)->checkout($this->unbilled(), [], 'percentage', '100');
+        $this->assertSame(['paid', 0.0], [$sale->payment_status, (float) $sale->total_amount]);
+        $this->assertSame($before, $this->owed());
+    }
+
     public function test_part_paid_bills_earn_nothing_until_settled(): void
     {
         $order = $this->referredOrder(300);
@@ -222,7 +282,7 @@ class DiagnosticScanCommissionsTest extends TestCase
         foreach ([true, false] as $manager) {
             $tour = TourCatalog::tour('clinic.scans', ['manager' => $manager]);
             $this->assertNotNull($tour);
-            $this->assertSame(3, $tour['version']);
+            $this->assertSame(4, $tour['version']);
             $this->assertSame($manager, collect($tour['steps'])->contains('target', 'scan-tab-commissions'));
         }
         Livewire::test(DiagnosticScansComponent::class)->assertSeeHtml('data-tour="tour-replay"')

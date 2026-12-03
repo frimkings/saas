@@ -55,7 +55,7 @@ class ScanReports
         $sources = collect(ScanOrder::SOURCES)->map(fn ($label, $key) => ['label' => $label] + $row($orders->where('source', $key)));
 
         // Billed scans only: an order not yet billed is not done, and not charged.
-        $scans = $orders->whereNotNull('sale_id')->flatMap(fn ($order) => $order->items->map(fn ($item) => ['name' => $item->scan_name, 'source' => $order->source, 'quantity' => (int) $item->quantity, 'amount' => (float) $item->line_total]))
+        $scans = $orders->whereNotNull('sale_id')->flatMap(fn ($order) => $order->items->map(fn ($item) => ['name' => $item->scan_name, 'source' => $order->source, 'quantity' => (int) $item->quantity, 'amount' => (float) $item->line_total * ($order->items->sum('line_total') > 0 ? (float) $order->total_amount / (float) $order->items->sum('line_total') : 1)])) // after any discount
             ->groupBy('name')->map(fn ($lines, $name) => [
                 'name' => $name, 'count' => $lines->sum('quantity'), 'amount' => round($lines->sum('amount'), 2),
                 'partner' => $lines->where('source', 'partner')->sum('quantity'), 'internal' => $lines->where('source', 'internal')->sum('quantity'), 'self' => $lines->where('source', 'self')->sum('quantity'),

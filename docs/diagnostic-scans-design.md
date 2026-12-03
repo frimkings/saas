@@ -277,7 +277,9 @@ refund voiding, payroll totals), following the existing `tests/Feature` style.
 - **Checkout** creates a separate clinic sale (not merged into an open visit bill), joined to the
   patient's visit by `PatientVisits::attach`. Full payment → `paid`/`finalized`; part payment →
   `partial`/`open`, 30-day expiry, balance collected on Outstanding Balances. Payments may not exceed
-  the bill. No discounts or insurance split at the Scan Desk yet.
+  the bill. A discount (money or %) comes off the whole bill,
+  up to the seller's clinic till limit (`DiscountLimits`); above it a Manager or the Owner takes the
+  payment. No insurance split at the Scan Desk yet.
 - **Cancel** only before billing, with a reason. After billing the sale is refunded the usual way.
 - **Hidden products**: `App\Services\Scans\ScanCatalogue` creates/updates "Scan: <name>" (made to
   order, cost 0) in an inactive category of type `diagnostic_scan`. `Product::inActiveCategory`
@@ -360,7 +362,8 @@ refund voiding, payroll totals), following the existing `tests/Feature` style.
 
 ## 11. Open points
 
-- Does a discount on the scan reduce the commission base? (Proposed: yes, commission on the net paid amount.)
+- Does a discount on the scan reduce the commission base? **Yes** (decided 3 Dec 2026): a percentage is of
+  the discounted price; a fixed commission stays, but never more than the discounted price.
 - Insurance-covered scans: commission on the patient's share only, or on the insurer's share
   once the claim is paid? (Proposed: on the full net amount, earned when fully settled.)
 - Mark a minimum payout amount, or always pay the full balance?

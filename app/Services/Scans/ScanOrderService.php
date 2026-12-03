@@ -11,7 +11,10 @@ use App\Models\ScanOrder;
 use App\Models\ScanOrderItem;
 use App\Models\ScanPartnerClinic;
 use App\Models\ScanPartnerDoctor;
+use App\Services\LicenseService;
 use App\Services\Visits\PatientVisits;
+use App\Support\Access\DiscountLimits;
+use App\Support\Feature;
 use App\Support\PaymentMethods;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -105,11 +108,12 @@ class ScanOrderService
 
     /**
      * Bill the order and take the patient's payment: the whole amount, or part of it with the
-     * rest on Outstanding Balances.
+     * rest on Outstanding Balances. A discount comes off the whole bill, up to the seller's own
+     * clinic till limit; above it a Manager or the Owner takes the payment.
      *
      * @param list<array{method:string, amount:float|string}> $payments
      */
-    public function checkout(ScanOrder $order, array $payments): Sales
+    public function checkout(ScanOrder $order, array $payments, string $discountType = 'fixed', float|string|null $discountValue = null): Sales
     {
         if ($order->status === 'cancelled') throw ValidationException::withMessages(['payments' => 'This order was cancelled.']);
         if ($order->sale_id) throw ValidationException::withMessages(['payments' => 'This order is already billed.']);
@@ -121,11 +125,13 @@ class ScanOrderService
             throw ValidationException::withMessages(['payments' => 'Choose a payment method for each payment.']);
         }
 
-        return DB::transaction(function () use ($order, $payments) {
+        return DB::transaction(function () use ($order, $payments, $discountType, $discountValue) {
             $order = ScanOrder::with('items.scan', 'patient')->lockForUpdate()->findOrFail($order->id);
             if ($order->sale_id) throw ValidationException::withMessages(['payments' => 'This order is already billed.']);
 
-            $total = round((float) $order->items->sum('line_total'), 2);
+            $gross = round((float) $order->items->sum('line_total'), 2);
+            $discount = $this->discount($gross, $discountType, $discountValue);
+            $total = round($gross - $discount, 2);
             $paid = round((float) $payments->sum('amount'), 2);
             if ($total > 0 && $paid <= 0) throw ValidationException::withMessages(['payments' => 'Enter the amount the patient pays now.']);
             if ($paid - $total > 0.005) {
@@ -142,6 +148,10 @@ class ScanOrderService
                 'total_amount' => $total,
                 'amount_paid' => $paid,
                 'insurer_amount' => 0,
+                'discount_type' => $discount > 0 ? $discountType : null,
+                'discount_value' => $discount > 0 ? round((float) $discountValue, 2) : null,
+                'discount_amount' => $discount,
+                'discount_approved_by' => $discount > 0 ? Auth::id() : null,
                 'payment_status' => $full ? 'paid' : 'partial',
                 'bill_status' => $full ? 'finalized' : 'open',
                 'finalized_at' => $full ? now() : null,
@@ -173,11 +183,50 @@ class ScanOrderService
             app(ScanCommissionService::class)->syncForSale($sale);
 
             AuditTrail::record('sale.created', "Scan sale {$sale->transaction_id} for {$order->order_number}: ".currency().' '.number_format($total, 2)
+                .($discount > 0 ? ' after a discount of '.number_format($discount, 2) : '')
                 .' | '.$payments->map(fn ($p) => PaymentMethods::label($p['method'], PaymentMethods::CLINIC).' '.number_format($p['amount'], 2))->implode(', ')
-                .($full ? '' : ' | balance '.number_format($total - $paid, 2).' owed'), $sale, [], [], $order->patient_id);
+                .($full ? '' : ' | balance '.number_format($total - $paid, 2).' owed'), $sale, [], $discount > 0 ? ['gross' => $gross, 'discount_amount' => $discount] : [], $order->patient_id);
 
             return $sale;
         });
+    }
+
+    /** May this clinic discount scans at all (its plan has discounts)? */
+    public static function canDiscount(): bool
+    {
+        return LicenseService::has(Feature::DISCOUNTS);
+    }
+
+    /** The largest discount this person may give, in percent. Plans without approvals have no limits, as at the till. */
+    public static function discountLimit(): int
+    {
+        return LicenseService::has(Feature::APPROVALS) ? DiscountLimits::forUser(Auth::user(), DiscountLimits::CLINICAL) : 100;
+    }
+
+    /** What a typed discount comes to, in money, before it is checked. */
+    public static function discountAmount(float $gross, string $type, float|string|null $value): float
+    {
+        $value = is_numeric($value) ? max(0, (float) $value) : 0.0;
+
+        return round($type === 'percentage' ? $gross * min(100, $value) / 100 : $value, 2);
+    }
+
+    private function discount(float $gross, string $type, float|string|null $value): float
+    {
+        if ($value === null || $value === '') return 0.0;
+        $refuse = fn (string $message) => throw ValidationException::withMessages(['discountValue' => $message]);
+        if (! in_array($type, ['fixed', 'percentage'], true) || ! is_numeric($value) || (float) $value < 0) $refuse('Enter the discount as a number.');
+        if ((float) $value == 0.0) return 0.0;
+        if (! self::canDiscount()) $refuse('Discounts are not included in your plan.');
+        if ($type === 'percentage' && (float) $value > 100) $refuse('A percentage can be at most 100.');
+        $discount = self::discountAmount($gross, $type, $value);
+        if ($discount > $gross) $refuse('The discount cannot be more than the bill.');
+        $limit = self::discountLimit();
+        if ($discount > round($gross * $limit / 100, 2)) {
+            $refuse($limit > 0 ? "Your limit is {$limit}% of the bill. A Manager or the Owner must take the payment for a bigger discount." : 'A Manager or the Owner must take the payment to give a discount.');
+        }
+
+        return $discount;
     }
 
     public function markScanned(ScanOrder $order): void

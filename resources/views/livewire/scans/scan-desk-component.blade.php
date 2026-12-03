@@ -134,12 +134,22 @@
                             <div><span>Paid</span><b>{{ number_format($viewOrder->sale->amount_paid, 2) }}</b></div>
                             <div><span>Owed</span><b style="color:{{ $owed > 0 ? '#b91c1c' : 'inherit' }}">{{ number_format($owed, 2) }}</b></div>
                         </div>
+                        @if((float) $viewOrder->sale->discount_amount > 0)<p class="ds-hint" style="margin:6px 0 0">Full price {{ number_format((float) $viewOrder->sale->total_amount + (float) $viewOrder->sale->discount_amount, 2) }}, less a discount of {{ number_format($viewOrder->sale->discount_amount, 2) }}{{ $viewOrder->sale->discount_type === 'percentage' ? ' ('.rtrim(rtrim(number_format($viewOrder->sale->discount_value, 2), '0'), '.').'%)' : '' }}.</p>@endif
                         <div class="flex flex-wrap gap-2 mt-2.5">
                             <a href="{{ route('cashier.receipt.show', $viewOrder->sale_id) }}" target="_blank" class="oo-btn">Receipt</a>
                             @if($pay !== 'paid' && \Illuminate\Support\Facades\Route::has('cashier.outstanding-balances'))<a wire:navigate href="{{ route('cashier.outstanding-balances') }}" class="oo-btn">Collect the balance</a>@endif
                         </div>
                     @elseif($viewOrder->status !== 'cancelled')
                         <form wire:submit="checkout">
+                            @if($canDiscount)
+                                <div class="ds-2" style="margin-bottom:10px" data-tour="scan-discount">
+                                    <label class="ds-field"><span>Discount</span><input type="number" step="0.01" min="0" wire:model.live.debounce.400ms="discountValue" class="ui-input" placeholder="0.00"></label>
+                                    <label class="ds-field"><span>In</span><select wire:model.live="discountType" class="ui-input"><option value="fixed">{{ currency() }}</option><option value="percentage">Percent (%)</option></select></label>
+                                    @if($discountLimit < 100)<p class="ds-hint full m-0">You can give up to {{ $discountLimit }}% ({{ number_format((float) $viewOrder->total_amount * $discountLimit / 100, 2) }}).</p>@endif
+                                </div>
+                            @endif
+                            @error('discountValue')<small class="ds-err">{{ $message }}</small>@enderror
+                            @if($discountShown > 0)<p class="text-sm" style="margin:0 0 8px">{{ number_format($viewOrder->total_amount, 2) }} less {{ number_format($discountShown, 2) }} = <b>{{ currency() }} {{ number_format($toPay, 2) }}</b></p>@endif
                             @foreach($payments as $i => $payment)
                                 <div class="sd-pay" wire:key="sd-pay-{{ $i }}">
                                     <select wire:model="payments.{{ $i }}.method" class="ui-input" aria-label="Payment method">@foreach($methods as $key => $label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select>
@@ -149,8 +159,8 @@
                             @endforeach
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <button type="button" class="oo-link" wire:click="addPayment">+ Split payment</button>
-                                <span class="text-sm">Paying {{ currency() }} {{ number_format($paymentTotal, 2) }} of {{ number_format($viewOrder->total_amount, 2) }}
-                                    @if($paymentTotal > 0 && $paymentTotal < (float) $viewOrder->total_amount - 0.004)<span class="oo-badge oo-b-amber">Part payment: {{ number_format((float) $viewOrder->total_amount - $paymentTotal, 2) }} owed</span>@endif</span>
+                                <span class="text-sm">Paying {{ currency() }} {{ number_format($paymentTotal, 2) }} of {{ number_format($toPay, 2) }}
+                                    @if($paymentTotal > 0 && $paymentTotal < $toPay - 0.004)<span class="oo-badge oo-b-amber">Part payment: {{ number_format($toPay - $paymentTotal, 2) }} owed</span>@endif</span>
                             </div>
                             @error('payments')<small class="ds-err">{{ $message }}</small>@enderror
                         </form>

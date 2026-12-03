@@ -56,11 +56,21 @@ class ScanDeskComponent extends Component
     // Checkout and cancel, on the open order
     /** @var list<array{method:string, amount:string}> */
     public array $payments = [];
+    public string $discountType = 'fixed';
+    public string $discountValue = '';
     public string $cancelReason = '';
 
     public function updated($property): void
     {
         if (in_array($property, ['search', 'sourceFilter'], true)) $this->resetPage();
+        if (in_array($property, ['discountType', 'discountValue'], true)) {
+            $this->resetErrorBag('discountValue');
+            // One payment follows the bill; a split is the cashier's to change.
+            if ($this->viewOrderId && count($this->payments) === 1) {
+                $gross = (float) $this->order()->total_amount;
+                $this->payments[0]['amount'] = number_format(max(0, $gross - ScanOrderService::discountAmount($gross, $this->discountType, $this->discountValue)), 2, '.', '');
+            }
+        }
         if ($property === 'partnerId') {
             $this->partnerDoctorId = null;
         }
@@ -202,6 +212,8 @@ class ScanDeskComponent extends Component
         $this->viewOrderId = $order->id;
         $this->showForm = false;
         $this->cancelReason = '';
+        $this->discountType = 'fixed';
+        $this->discountValue = '';
         $this->payments = [['method' => PaymentMethods::first(PaymentMethods::CLINIC), 'amount' => number_format((float) $order->total_amount, 2, '.', '')]];
         $this->resetErrorBag();
     }
@@ -235,7 +247,7 @@ class ScanDeskComponent extends Component
         $this->writable();
         $this->resetErrorBag();
         try {
-            $sale = app(ScanOrderService::class)->checkout($this->order(), $this->payments);
+            $sale = app(ScanOrderService::class)->checkout($this->order(), $this->payments, $this->discountType, trim($this->discountValue));
         } catch (ValidationException $e) {
             foreach ($e->errors() as $field => $messages) $this->addError($field, $messages[0]);
             return;
@@ -351,6 +363,10 @@ class ScanDeskComponent extends Component
             'partnerDoctors' => $this->showForm && $this->partnerId ? ScanPartnerDoctor::where('scan_partner_clinic_id', $this->partnerId)->where('is_active', true)->orderBy('name')->get(['id', 'name']) : collect(),
             'doctors' => $this->showForm && $this->source === 'internal' ? $this->doctors() : collect(),
             'methods' => collect(PaymentMethods::keys(PaymentMethods::CLINIC))->mapWithKeys(fn ($key) => [$key => PaymentMethods::label($key, PaymentMethods::CLINIC)]),
+            'canDiscount' => $view && ! $view->sale_id && ScanOrderService::canDiscount() && ScanOrderService::discountLimit() > 0,
+            'discountLimit' => $view ? ScanOrderService::discountLimit() : 0,
+            'discountShown' => $discountShown = $view && ! $view->sale_id ? min((float) $view->total_amount, ScanOrderService::discountAmount((float) $view->total_amount, $this->discountType, $this->discountValue)) : 0.0,
+            'toPay' => $view ? round((float) $view->total_amount - $discountShown, 2) : 0.0,
             'paymentTotal' => round((float) collect($this->payments)->sum(fn ($p) => (float) ($p['amount'] ?? 0)), 2),
         ]);
     }
