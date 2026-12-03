@@ -107,6 +107,38 @@ class DiagnosticScanDeskTest extends TestCase
         $this->assertSame('scanned', $order->fresh()->status);
     }
 
+    public function test_a_new_patient_whose_phone_is_on_file_is_warned_about(): void
+    {
+        $kofi = $this->patient();
+        $form = fn (string $phone) => Livewire::test(ScanDeskComponent::class)->call('add')->call('startNewPatient')
+            ->set('newName', 'Yaw Other')->set('newGender', 'Male')->set('source', 'self')->call('addLine', $this->vft->id)->set('newPhone', $phone);
+
+        foreach (['0241234567', '024 123 4567', '+233 24-123-4567'] as $phone) {
+            $form($phone)->assertSee('already on file')->assertSee('Kofi Scan')->call('save')->assertHasErrors('sharedPhone');
+        }
+        $kofi->update(['contact' => '020 999 8888 / 024-123 4567']);
+        $form('0241234567')->assertSee('already on file');
+        $this->assertSame([1, 0], [Patient::count(), ScanOrder::count()]);
+
+        // The same person: the order goes on their file.
+        $form('0241234567')->call('pickPatient', $kofi->id)->assertSet('newPatient', false)->call('save')->assertHasNoErrors();
+        $this->assertSame([1, $kofi->id], [Patient::count(), ScanOrder::sole()->patient_id]);
+
+        // Someone else on the same phone (a child, a spouse). Another number asks again.
+        $form('0241234567')->set('sharedPhone', true)->set('newPhone', '0209998888')->assertSet('sharedPhone', false)
+            ->call('save')->assertHasErrors('sharedPhone')->set('sharedPhone', true)->call('save')->assertHasNoErrors();
+        $this->assertSame(2, Patient::count());
+
+        // Other numbers, and half-typed ones, are not warned about.
+        $form('0551112222')->assertDontSee('already on file')->call('save')->assertHasNoErrors();
+        $form('024')->assertDontSee('already on file');
+
+        // Another clinic's patient with the number is not shown.
+        $other = Clinic::create(['name' => 'Elsewhere', 'slug' => 'elsewhere', 'deployment_mode' => 'hosted']);
+        \Illuminate\Support\Facades\DB::table('patients')->where('id', $kofi->id)->update(['clinic_id' => $other->id, 'contact' => '0277770000']);
+        $form('0277770000')->assertDontSee('already on file');
+    }
+
     public function test_part_payment_leaves_the_balance_owed_and_the_order_can_be_scanned(): void
     {
         $order = app(ScanOrderService::class)->create(['patient_id' => $this->patient()->id, 'source' => 'self',

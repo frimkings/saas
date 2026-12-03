@@ -130,6 +130,21 @@ class Patient extends Model
         return $query;
     }
 
+    /**
+     * Patients with this phone number, however it is written (0241234567, 024 123 4567,
+     * +233 24 123 4567, or one of two numbers on the file). Too short a number matches no one.
+     */
+    public function scopeWithPhone($query, ?string $phone)
+    {
+        $tail = substr(\App\Support\Messaging\PhoneNumber::normalize((string) $phone), -9);
+        if (strlen($tail) < 7) return $query->whereRaw('1 = 0');
+
+        $column = $query->qualifyColumn('contact');
+        foreach ([' ', '-', '(', ')', '.'] as $mark) $column = "REPLACE({$column}, '{$mark}', '')";
+
+        return $query->whereRaw("{$column} LIKE ?", ["%{$tail}%"]);
+    }
+
     // Helpful helper for the Blade file
     public function getAgeAttribute()
     {

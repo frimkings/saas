@@ -43,6 +43,8 @@ class ScanDeskComponent extends Component
     public string $newPhone = '';
     public string $newGender = '';
     public string $newDob = '';
+    /** Staff said the new patient is someone else who shares a phone already on file. */
+    public bool $sharedPhone = false;
     public string $source = 'partner';
     public ?int $partnerId = null;
     public ?int $partnerDoctorId = null;
@@ -71,6 +73,11 @@ class ScanDeskComponent extends Component
                 $this->payments[0]['amount'] = number_format(max(0, $gross - ScanOrderService::discountAmount($gross, $this->discountType, $this->discountValue)), 2, '.', '');
             }
         }
+        if ($property === 'newPhone') {
+            // Another number, another question.
+            $this->sharedPhone = false;
+            $this->resetErrorBag(['newPhone', 'sharedPhone']);
+        }
         if ($property === 'partnerId') {
             $this->partnerDoctorId = null;
         }
@@ -95,7 +102,7 @@ class ScanDeskComponent extends Component
 
     public function add(): void
     {
-        $this->reset(['patientSearch', 'patientId', 'newPatient', 'newName', 'newPhone', 'newGender', 'newDob', 'partnerId', 'partnerDoctorId',
+        $this->reset(['patientSearch', 'patientId', 'newPatient', 'newName', 'newPhone', 'newGender', 'newDob', 'sharedPhone', 'partnerId', 'partnerDoctorId',
             'orderedBy', 'referrerNote', 'shareConsent', 'notes', 'lines']);
         $this->source = 'partner';
         $this->viewOrderId = null;
@@ -113,8 +120,15 @@ class ScanDeskComponent extends Component
     {
         $this->patientId = Patient::findOrFail($id)->id;
         $this->newPatient = false;
+        $this->sharedPhone = false;
         $this->patientSearch = '';
         $this->resetErrorBag('patientId');
+    }
+
+    /** Patients already on file with the typed phone number. */
+    private function samePhone()
+    {
+        return Patient::withPhone($this->newPhone)->orderBy('name')->limit(5)->get(['id', 'name', 'pxnumber', 'contact']);
     }
 
     public function clearPatient(): void
@@ -169,6 +183,10 @@ class ScanDeskComponent extends Component
                 'newGender' => 'required|in:Male,Female,Other',
                 'newDob' => 'nullable|date|before_or_equal:today',
             ], ['newName.required' => "Enter the patient's name.", 'newPhone.required' => "Enter the patient's phone number.", 'newGender.required' => 'Choose the sex.']);
+            if (! $this->sharedPhone && $this->samePhone()->isNotEmpty()) {
+                $this->addError('sharedPhone', 'Pick the patient already on file, or tick that this is a different person.');
+                return;
+            }
         } elseif (! $this->patientId || ! Patient::whereKey($this->patientId)->exists()) {
             $this->addError('patientId', 'Find the patient, or register them as new.');
             return;
@@ -355,6 +373,7 @@ class ScanDeskComponent extends Component
             'counts' => $counts,
             'viewOrder' => $view,
             'patientResults' => $patientResults,
+            'phoneMatches' => $this->showForm && $this->newPatient && ! $this->patientId ? $this->samePhone() : collect(),
             'pickedPatient' => $this->patientId ? Patient::find($this->patientId, ['id', 'name', 'pxnumber', 'contact']) : null,
             'scans' => $scans,
             'scanMap' => $scanMap,

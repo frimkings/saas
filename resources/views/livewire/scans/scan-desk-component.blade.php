@@ -213,10 +213,22 @@
                     @elseif($newPatient)
                         <div class="ds-2">
                             <label class="ds-field full"><span>Full name *</span><input autocomplete="off" type="text" wire:model="newName" class="ui-input">@error('newName')<small class="ds-err">{{ $message }}</small>@enderror</label>
-                            <label class="ds-field"><span>Phone *</span><input autocomplete="off" type="tel" wire:model="newPhone" class="ui-input">@error('newPhone')<small class="ds-err">{{ $message }}</small>@enderror</label>
+                            <label class="ds-field"><span>Phone *</span><input autocomplete="off" type="tel" wire:model.live.debounce.400ms="newPhone" class="ui-input">@error('newPhone')<small class="ds-err">{{ $message }}</small>@enderror</label>
                             <label class="ds-field"><span>Sex *</span><select wire:model="newGender" class="ui-input"><option value="">Choose…</option><option>Male</option><option>Female</option><option>Other</option></select>@error('newGender')<small class="ds-err">{{ $message }}</small>@enderror</label>
                             <label class="ds-field"><span>Date of birth</span><input type="date" wire:model="newDob" class="ui-input" max="{{ now()->toDateString() }}">@error('newDob')<small class="ds-err">{{ $message }}</small>@enderror</label>
                         </div>
+                        @if($phoneMatches->isNotEmpty())
+                            <div class="oo-note amber" role="alert" style="margin-top:10px">
+                                <b>This phone number is already on file.</b> If this is the same person, pick them:
+                                <div class="sd-pick mt-2">
+                                    @foreach($phoneMatches as $patient)
+                                        <button type="button" wire:click="pickPatient({{ $patient->id }})" wire:key="sd-dup-{{ $patient->id }}"><span><b>{{ $patient->name }}</b> <span class="ui-muted text-xs">{{ $patient->pxnumber }}</span></span><span class="ui-muted text-xs">{{ $patient->contact }}</span></button>
+                                    @endforeach
+                                </div>
+                                <label class="flex items-center gap-2 text-sm mt-2"><input type="checkbox" wire:model="sharedPhone"> This is a different person who shares the number</label>
+                                @error('sharedPhone')<small class="ds-err">{{ $message }}</small>@enderror
+                            </div>
+                        @endif
                         <p class="ds-hint" style="margin:6px 0 0">Registers them with a patient number so their results stay on file. <button type="button" class="oo-link" wire:click="$set('newPatient', false)">Search instead</button></p>
                     @else
                         <input autocomplete="off" type="search" wire:model.live.debounce.250ms="patientSearch" class="ui-input w-full" placeholder="Search name, patient number or phone…" aria-label="Search patients">
