@@ -11,7 +11,7 @@
             <h1>{{ ucfirst($businessLine) }} sales records</h1>
             <p class="ui-muted">Viewing records for period: {{ $fromDate }} to {{ $toDate }}</p>
             <div class="mt-2 flex flex-wrap gap-2">
-                <x-guide-tour page="clinic.sales" :context="['previous' => $hasLegacyPayments, 'scans' => $showScanFilter]" />
+                <x-guide-tour page="clinic.sales" :context="['previous' => $hasLegacyPayments, 'scans' => $showScanFilter, 'old' => $oldBalancesCollected > 0]" />
                 @if($hasLegacyPayments)<x-ui.button :href="route('admin.sales-records.previous')" data-tour="sales-previous">Previous software payments</x-ui.button>@endif
             </div>
         </div>
@@ -20,6 +20,12 @@
                 <div class="rounded-xl border border-violet-200 bg-violet-50 px-6 py-2 text-violet-900">
                     <p class="text-xs font-semibold uppercase tracking-wide text-violet-700">Discounts given</p>
                     <p class="text-xl font-semibold">{{ currency() }} {{ number_format($totalDiscounts, 2) }}</p>
+                </div>
+            @endif
+            @if($oldBalancesCollected > 0)
+                <div class="rounded-xl border border-amber-200 bg-amber-50 px-6 py-2 text-amber-900" data-tour="sales-old-balances" title="Paid in these dates on balances brought in from the previous software. Not in Total sales: those bills were made before Nexus.">
+                    <p class="text-xs font-semibold uppercase tracking-wide text-amber-700">Old balances collected</p>
+                    <p class="text-xl font-semibold">{{ currency() }} {{ number_format($oldBalancesCollected, 2) }}</p>
                 </div>
             @endif
             <div class="rounded-xl bg-teal-700 px-6 py-2 text-white">
@@ -81,11 +87,12 @@
                             <td>
                                 <span class="block font-semibold">{{ $sale->created_at->format('M d, Y') }}</span>
                                 <span class="font-mono text-xs text-teal-800">{{ $sale->transaction_id }}</span>
+                                @if($sale->isOldBalance())<span class="{{ $chip }} ml-1 bg-amber-100 text-amber-800" title="A balance brought in from the previous software. It is not in Total sales.">Old balance</span>@endif
                                 @if(isset($scanOrders[$sale->id]))<span class="{{ $chip }} ml-1 bg-sky-100 text-sky-800" title="Diagnostic scan sale, Scan Desk order {{ $scanOrders[$sale->id] }}">Scan · {{ $scanOrders[$sale->id] }}</span>@endif
                             </td>
                             <td>
                                 <span class="block font-semibold">{{ $sale->customer_display_name }}</span>
-                                <span class="text-xs text-slate-500">By: {{ $sale->user->name ?? 'N/A' }}</span>
+                                <span class="text-xs text-slate-500">{{ $sale->isOldBalance() ? 'From previous software' : 'By: '.($sale->user->name ?? 'N/A') }}</span>
                             </td>
                             <td class="ui-number">
                                 <span class="block font-semibold">{{ currency() }} {{ number_format($sale->total_amount, 2) }}</span>
@@ -113,7 +120,7 @@
                                     <button type="button" onclick="viewSaleDetails('sale-{{ $sale->id }}')" class="ui-button ui-button-secondary" title="View items" aria-label="View items in {{ $sale->transaction_id }}">
                                         <i class="fas fa-eye" aria-hidden="true"></i>
                                     </button>
-                                    @if(!$sale->is_refunded)
+                                    @if(!$sale->is_refunded && !$sale->isOldBalance())
                                         @if($sale->pendingRefundLog)
                                             <span class="{{ $chip }} bg-amber-100 text-amber-800" title="Refund awaiting approval"><i class="fas fa-clock mr-1" aria-hidden="true"></i>{{ ucfirst($sale->pendingRefundLog->status) }}</span>
                                         @else
@@ -133,6 +140,13 @@
                                     <div class="discount">{{ (float) $sale->discount_amount > 0 ? number_format($sale->discount_amount, 2) : '' }}</div>
                                     <div class="discount-note">{{ (float) $sale->discount_amount > 0 ? trim(($sale->discount_type === 'percentage' ? rtrim(rtrim(number_format((float) $sale->discount_value, 2), '0'), '.').'%' : '').($sale->approvedBy ? ' · approved by '.$sale->approvedBy->name : ''), ' ·') : '' }}</div>
                                     <div class="items">
+                                        @if($sale->isOldBalance() && $sale->items->reject->is_empty_line->isEmpty())
+                                            <div class="item">
+                                                <span class="product-name">Balance from previous software, invoice #{{ $sale->old_invoice_number }}</span>
+                                                <span class="quantity">1</span>
+                                                <span class="subtotal">{{ number_format($sale->total_amount, 2) }}</span>
+                                            </div>
+                                        @endif
                                         @foreach($sale->items->reject->is_empty_line as $item)
                                             <div class="item">
                                                 <span class="product-name">{{ $item->display_product_name }}{{ $item->is_on_hold ? ' (on hold until paid)' : '' }}</span>

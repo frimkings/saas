@@ -197,7 +197,7 @@ class OwnerSummaryService
         // Times are stored in UTC; $from and $to are clinic-time days.
         $range = [$from->copy()->startOfDay()->utc(), $to->copy()->endOfDay()->utc()];
         $clinicSales = $clinical
-            ? Sales::where('business_line', 'clinic')->where('is_refunded', false)->whereBetween('created_at', $range)->selectRaw('COUNT(*) as n, COALESCE(SUM(' . Sales::BILLED_SQL . '),0) as total')->first()
+            ? Sales::where('business_line', 'clinic')->madeHere()->where('is_refunded', false)->whereBetween('created_at', $range)->selectRaw('COUNT(*) as n, COALESCE(SUM(' . Sales::BILLED_SQL . '),0) as total')->first()
             : null;
         $opticalSales = $optical ? $this->optical->sales($from, $to) : null;
         $payments = PaymentTransaction::whereBetween('created_at', $range)->get(['amount', 'payment_method']);
@@ -209,6 +209,8 @@ class OwnerSummaryService
             'opticalSales' => (float) ($opticalSales['revenue'] ?? 0),
             'transactions' => (int) ($clinicSales->n ?? 0) + (int) ($opticalSales['jobs'] ?? 0) + (int) ($opticalSales['retailCount'] ?? 0),
             'received' => round((float) $payments->sum('amount'), 2),
+            // Of that, paid on balances brought in from the previous software (not sales of this period).
+            'oldBalancesCollected' => $clinical ? \App\Support\OldBalances::collected($range[0], $range[1]) : 0.0,
             'byMethod' => $payments->groupBy('payment_method')
                 ->mapWithKeys(fn ($group, $method) => [\App\Support\PaymentMethods::label((string) $method) => (float) $group->sum('amount')])->all(),
             'refunds' => round((float) RefundLog::where('status', RefundLog::STATUS_PROCESSED)->whereBetween('processed_at', $range)->sum('refunded_amount'), 2),
@@ -243,7 +245,8 @@ class OwnerSummaryService
                 : 0.0;
             $opticalOwed = $optical ? $this->optical->owed() : null;
             $figures['owed'] = round($clinicOwed + (float) ($opticalOwed['total'] ?? 0), 2);
-            $figures['insurerOwed'] = $clinical ? round((float) Sales::awaitingInsurer()->sum(DB::raw(Sales::INSURER_OWED_SQL)), 2) : 0.0;
+            // Insurer invoices brought in from the previous software are owed too.
+            $figures['insurerOwed'] = $clinical ? round((float) Sales::awaitingInsurer()->sum(DB::raw(Sales::INSURER_OWED_SQL)) + \App\Support\OldBalances::insurerOwed(), 2) : 0.0;
 
             if ($longView) {
                 // Owed for more than 90 days: the debts least likely to be paid.
@@ -262,7 +265,8 @@ class OwnerSummaryService
                     $figures['claimsWaitingAmount'] = round((float) $waiting->sum('claim_amount'), 2);
                     $figures['claimsRejected'] = (clone $rejected)->count();
                     $figures['claimsRejectedAmount'] = round((float) $rejected->sum('claim_amount'), 2);
-                    $figures['insurerOwed90'] = round((float) Sales::awaitingInsurer()->where('created_at', '<', today()->subDays(90))->sum(DB::raw(Sales::INSURER_OWED_SQL)), 2);
+                    $figures['insurerOwed90'] = round((float) Sales::awaitingInsurer()->where('created_at', '<', today()->subDays(90))->sum(DB::raw(Sales::INSURER_OWED_SQL))
+                        + \App\Support\OldBalances::insurerOwed(InsuranceClaim::query()->whereRaw('COALESCE(submission_date, created_at) < ?', [today()->subDays(90)->toDateString()])), 2);
                     $figures['insurerWrittenOff'] = round((float) SaleAdjustment::where('type', 'insurance_write_off')->whereBetween('created_at', $range)->sum('amount'), 2);
                 }
             }
@@ -279,7 +283,7 @@ class OwnerSummaryService
             $total['hasOptical'] = $total['hasOptical'] || $row['hasOptical'];
             foreach (['sales', 'clinicSales', 'opticalSales', 'transactions', 'received', 'refunds', 'expenses', 'owed', 'owed90', 'discounts',
                 'claimsWaiting', 'claimsWaitingAmount', 'claimsRejected', 'claimsRejectedAmount',
-                'insurerReceived', 'insurerOwed', 'insurerOwed90', 'insurerWrittenOff'] as $field) {
+                'insurerReceived', 'insurerOwed', 'insurerOwed90', 'insurerWrittenOff', 'oldBalancesCollected'] as $field) {
                 $total[$field] = round(($total[$field] ?? 0) + $row[$field], 2);
             }
             foreach ($row['byMethod'] as $method => $amount) {

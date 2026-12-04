@@ -29,7 +29,9 @@
               <tbody>
                 @forelse($aging as $row)
                 <tr>
-                  <td class="font-semibold">{{ $row->insurer_name }}</td>
+                  <td class="font-semibold">{{ $row->insurer_name }}
+                    @if(($row->previous_total ?? 0) > 0)<br><small class="font-normal text-slate-500">incl. {{ number_format((float) $row->previous_total, 2) }} from previous software</small>@endif
+                  </td>
                   <td class="text-center">{{ $row->bills }}</td>
                   <td class="text-right">{{ number_format((float) $row->d0_30, 2) }}</td>
                   <td class="text-right">{{ number_format((float) $row->d31_60, 2) }}</td>
@@ -57,6 +59,12 @@
             </table>
           </div>
         </div>
+        @if($previousCount > 0)
+        <div class="border-t border-slate-200 bg-amber-50 px-4 py-2 text-amber-900 text-sm">
+          <i class="fas fa-history mr-1" aria-hidden="true"></i>
+          Includes {{ $previousCount }} unpaid insurer invoice{{ $previousCount === 1 ? '' : 's' }} brought in from the previous software, aged from when they were sent — see the From previous software tab.
+        </div>
+        @endif
         @if($rejectedCount > 0)
         <div class="border-t border-slate-200 bg-slate-50 px-4 py-2 text-red-700 text-sm">
           <i class="fas fa-exclamation-triangle mr-1"></i>
@@ -74,6 +82,11 @@
               <button wire:click="switchView('rejected')" class="ui-button {{ $view === 'rejected' ? 'ui-button-danger' : 'ui-button-danger' }}">
                 Rejected @if($rejectedCount)<span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-slate-50 text-slate-600 ml-1">{{ $rejectedCount }}</span>@endif
               </button>
+              @if($previousCount > 0 || $view === 'previous')
+              <button wire:click="switchView('previous')" class="ui-button {{ $view === 'previous' ? 'ui-button-primary' : 'ui-button-secondary' }}">
+                From previous software <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-slate-50 text-slate-600 ml-1">{{ $previousCount }}</span>
+              </button>
+              @endif
             </div>
             <div class="flex items-stretch" style="max-width:260px;">
               <div class="flex"><span class="flex items-center border border-slate-300 bg-slate-50 px-2 text-sm text-slate-600"><i class="fas fa-search"></i></span></div>
@@ -97,6 +110,50 @@
         </div>
         <div class="">
           <div class="ui-table-wrap">
+            @if($view === 'previous')
+            <table class="ui-table ui-table-sm mb-0">
+              <thead>
+                <tr>
+                  <th>Sent</th>
+                  <th>Invoice</th>
+                  <th>Patient</th>
+                  <th>Insurer</th>
+                  <th class="text-right">Claimed</th>
+                  <th class="text-right">Insurer owes</th>
+                  <th>Claim</th>
+                </tr>
+              </thead>
+              <tbody wire:loading.class="opacity-50">
+                @forelse($bills as $claim)
+                @php
+                  $sent = $claim->submission_date ?? $claim->created_at;
+                  $age = (int) $sent->copy()->startOfDay()->diffInDays(today());
+                  $invoice = preg_match('/invoice #(\S+)/i', (string) $claim->notes, $m) ? $m[1] : null;
+                @endphp
+                <tr wire:key="previous-claim-{{ $claim->id }}">
+                  <td class="whitespace-nowrap">
+                    {{ $sent->format('d M Y') }}
+                    <br><small class="{{ $age > 90 ? 'text-red-700' : ($age > 60 ? 'text-amber-600' : 'text-slate-500') }}">{{ $age }} day{{ $age === 1 ? '' : 's' }}</small>
+                  </td>
+                  <td class="text-sm">{{ $invoice ? '#'.$invoice : 'Claim #'.$claim->id }}<br><small class="text-slate-500">Previous software</small></td>
+                  <td>
+                    {{ $claim->patient?->name ?? $claim->member_name ?? '—' }}
+                    @if($claim->patient?->pxnumber)<br><small class="text-slate-500">{{ $claim->patient->pxnumber }}</small>@endif
+                  </td>
+                  <td>{{ $claim->insurer?->name ?? '—' }}</td>
+                  <td class="text-right">{{ number_format($claim->expectedAmount(), 2) }}</td>
+                  <td class="text-right font-semibold">
+                    {{ currency() }} {{ number_format($claim->outstandingAmount(), 2) }}
+                    @if((float) $claim->amount_received > 0)<br><small class="text-slate-500 font-normal">{{ number_format((float) $claim->amount_received, 2) }} received</small>@endif
+                  </td>
+                  <td><span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold {{ $claim->statusBadgeClass() }}">{{ $claim->statusLabel() }}</span></td>
+                </tr>
+                @empty
+                <tr><td colspan="7" class="text-center py-12 text-slate-500">No unpaid insurer invoices from the previous software.</td></tr>
+                @endforelse
+              </tbody>
+            </table>
+            @else
             <table class="ui-table ui-table-sm mb-0">
               <thead class="">
                 <tr>
@@ -160,6 +217,7 @@
                 @endforelse
               </tbody>
             </table>
+            @endif
           </div>
         </div>
         @if($bills->hasPages())

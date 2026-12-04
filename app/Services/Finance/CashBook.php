@@ -164,7 +164,9 @@ class CashBook
         if ($detail) {
             foreach ($payments->with(['sale' => fn ($q) => $q->withTrashed()->select('id', 'transaction_id', 'patient_id', 'customer_name'), 'sale.patient:id,name', 'collectedBy:id,name'])->get() as $payment) {
                 $who = $payment->sale?->patient?->name ?? $payment->sale?->customer_name;
-                $add($payment->created_at, 'payment', 'Payment' . ($who ? " — {$who}" : ''), $payment->sale?->transaction_id, (float) $payment->amount, 0, $payment->collectedBy?->name);
+                // A balance brought in from the previous software is named as such: it is not a sale made here.
+                $kind = $payment->sale?->isOldBalance() ? 'Old balance payment' : 'Payment';
+                $add($payment->created_at, 'payment', $kind . ($who ? " — {$who}" : ''), $payment->sale?->transaction_id, (float) $payment->amount, 0, $payment->collectedBy?->name);
             }
         } else {
             $total = (float) $payments->sum('amount');

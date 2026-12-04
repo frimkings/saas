@@ -34,7 +34,7 @@
         <div class="{{ $tile }} border-l-4 !border-l-teal-600">
             <span class="{{ $tileLabel }}"><i class="fas fa-money-bill-wave text-teal-700" aria-hidden="true"></i>Collected</span>
             <span class="{{ $tileValue }}">{{ currency() }} {{ $money($amountPaid) }}</span>
-            <span class="{{ $tileHint }}">Money taken in, all methods</span>
+            <span class="{{ $tileHint }}">Money taken in, all methods{{ $oldBalancesCollected > 0 ? ' · incl. '.currency().' '.$money($oldBalancesCollected).' old balances' : '' }}</span>
         </div>
         <div class="{{ $tile }}">
             <span class="{{ $tileLabel }}"><i class="fas fa-cash-register text-green-700" aria-hidden="true"></i>Gross sales</span>

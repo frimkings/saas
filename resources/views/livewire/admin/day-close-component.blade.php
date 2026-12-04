@@ -232,6 +232,8 @@
             <span class="{{ $step }}">3</span>
             <div>
                 <h2 id="payments-title" class="text-base font-semibold text-slate-900">Payments taken <span class="font-normal text-slate-500">({{ $payments->count() }})</span></h2>
+                @php $oldPaid = $payments->filter(fn ($p) => $p->sale?->isOldBalance()); @endphp
+                @if($oldPaid->isNotEmpty())<p class="text-xs text-slate-500">Includes {{ $oldPaid->count() }} on old balances from the previous software: {{ currency() }} {{ $money($oldPaid->sum('amount')) }}</p>@endif
                 <p class="text-xs text-slate-500">Recorded under the wrong method? Use <b>Wrong method?</b>; the owner approves it. To cancel a sale entered by mistake, request a void from Sales Records.</p>
             </div>
         </div>
@@ -243,7 +245,7 @@
                         @foreach($payments as $payment)
                             <tr wire:key="payment-{{ $payment->id }}">
                                 <td class="tabular-nums">{{ $payment->created_at->format('H:i') }}</td>
-                                <td class="font-mono text-xs">{{ $payment->sale?->transaction_id }}</td>
+                                <td class="font-mono text-xs">{{ $payment->sale?->transaction_id }}@if($payment->sale?->isOldBalance())<span class="ml-1 inline-flex rounded-md bg-amber-100 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-amber-800" title="A balance brought in from the previous software">Old balance</span>@endif</td>
                                 <td>{{ $payment->sale?->patient?->name ?? $payment->sale?->customer_name }}</td>
                                 <td class="text-xs text-slate-500">{{ $payment->collectedBy?->name }}</td>
                                 <td>{{ \App\Support\PaymentMethods::label($payment->payment_method) }}</td>

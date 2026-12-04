@@ -124,6 +124,7 @@
                     <div class="p-4 border-b border-slate-200">
                         <h5 class="font-semibold mb-0">Statement</h5>
                         <div class="income-subtitle">Revenue and cost of sales come from the period's sales, including what insurers and patients still owe. Expenses and tax are entered below.</div>
+                        @if($oldBalancesCollected > 0)<div class="income-subtitle">{{ currency() }} {{ number_format($oldBalancesCollected, 2) }} was collected in these dates on balances from your previous software. It is not revenue here: those sales were made before Nexus. It is in the Cash Book and Sales Reports.</div>@endif
                     </div>
                     <div class="ui-table-wrap">
                         <table class="ui-table statement-table mb-0">

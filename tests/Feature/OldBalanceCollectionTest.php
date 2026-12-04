@@ -119,4 +119,77 @@ class OldBalanceCollectionTest extends TestCase
         $this->assertSame(0, $component->instance()->summary['count'], 'the old bills are not in this period\'s sales');
         $component->assertSee('Old balances collected')->assertSee('Esi Cashier')->assertSee('#1711982');
     }
+
+    public function test_old_balances_are_not_sales_of_their_date_on_the_finance_pages(): void
+    {
+        $old = $this->oldBalance(500);
+        $range = [$old->created_at->toDateString(), $old->created_at->toDateString()];
+
+        $reports = Livewire::test(ReportsComponent::class)->set('fromDate', $range[0])->set('toDate', $range[1]);
+        $this->assertSame(0, $reports->instance()->summary['count']);
+        $this->assertSame(0.0, (float) $reports->instance()->summary['total_sales']);
+
+        $daily = Livewire::test(\App\Livewire\Admin\DailyCashSummaryComponent::class)->set('fromDate', $range[0])->set('toDate', $range[1]);
+        $this->assertSame(0.0, (float) $daily->viewData('grossSales'));
+        $this->assertSame(0, $daily->viewData('salesCount'));
+
+        $records = Livewire::test(\App\Livewire\Cashier\SalesRecordsComponent::class)->set('fromDate', $range[0])->set('toDate', $range[1]);
+        $this->assertSame(0.0, (float) $records->viewData('totalSales'));
+        $records->assertSee('Old balance')->assertSee('From previous software')->assertDontSee('By: Dr Owner');
+    }
+
+    public function test_money_collected_on_an_old_balance_shows_on_the_day_it_was_taken(): void
+    {
+        $sale = $this->oldBalance(540);
+        $this->pay($sale, 540);
+        $today = now()->toDateString();
+
+        $daily = Livewire::test(\App\Livewire\Admin\DailyCashSummaryComponent::class)->set('fromDate', $today)->set('toDate', $today);
+        $this->assertSame(540.0, $daily->viewData('amountPaid'));
+        $this->assertSame(540.0, $daily->viewData('oldBalancesCollected'));
+
+        $records = Livewire::test(\App\Livewire\Cashier\SalesRecordsComponent::class)->set('fromDate', $today)->set('toDate', $today);
+        $this->assertSame(540.0, $records->viewData('oldBalancesCollected'));
+
+        $entries = app(\App\Services\Finance\CashBook::class)->entries('cash', today(), today());
+        $this->assertTrue($entries->contains(fn ($row) => $row['label'] === 'Old balance payment — Kofi Mensah' && $row['by'] === 'Esi Cashier' && $row['in'] == 540));
+
+        Livewire::test(\App\Livewire\Admin\DayCloseComponent::class)->assertSee('Old balance')->assertSee('Includes 1 on old balances');
+
+        $statement = Livewire::test(\App\Livewire\Admin\IncomeStatementComponent::class)->set('fromDate', $today)->set('toDate', $today);
+        $this->assertSame(540.0, $statement->viewData('oldBalancesCollected'));
+        $this->assertSame(0.0, (float) $statement->viewData('statement')['revenue'], 'not revenue of this period');
+    }
+
+    public function test_the_patient_ledger_names_the_old_balance_and_its_payment(): void
+    {
+        $sale = $this->oldBalance(280, '1712081');
+        $this->pay($sale, 100);
+
+        Livewire::test(\App\Livewire\Admin\PatientLedgerComponent::class)->call('selectPatient', $this->patient->id)
+            ->assertSee('Balance from previous software — invoice #1712081')
+            ->assertSee('Old balance payment (Cash)');
+    }
+
+    public function test_insurer_invoices_from_the_previous_software_are_owed_on_receivables_and_reports(): void
+    {
+        $insurer = \App\Models\Insurer::create(['name' => 'Acacia Health', 'scheme_type' => 'Private', 'active' => 1]);
+        \App\Models\InsuranceClaim::create([
+            'patient_id' => $this->patient->id, 'insurer_id' => $insurer->id, 'sale_id' => null, 'claim_amount' => 1200, 'amount_received' => 200,
+            'status' => 'submitted', 'submission_date' => now()->subDays(100)->toDateString(), 'created_by' => $this->owner->id,
+            'notes' => 'iTestEMR insurance invoice #88123 (24 Aug 2026, not paid in iTestEMR). Brought in from the previous software: collect it from the insurer.',
+        ]);
+
+        $this->assertSame(1000.0, \App\Support\OldBalances::insurerOwed());
+
+        $receivables = Livewire::test(\App\Livewire\Admin\InsurerReceivablesComponent::class);
+        $row = $receivables->viewData('aging')->firstWhere('insurer_id', $insurer->id);
+        $this->assertSame(1000.0, (float) $row->total);
+        $this->assertSame(1000.0, (float) $row->d90_plus);
+        $receivables->call('switchView', 'previous')->assertSee('#88123')->assertSee('Kofi Mensah');
+
+        $reports = Livewire::test(ReportsComponent::class);
+        $this->assertSame(1000.0, $reports->instance()->insuranceSummary['owedNow']);
+        $this->assertSame(1000.0, $reports->instance()->insuranceSummary['owedOld']);
+    }
 }

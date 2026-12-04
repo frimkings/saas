@@ -155,6 +155,13 @@ public function scopeOldBalances($query)
     return $query->where($query->qualifyColumn('transaction_id'), 'like', self::OLD_BALANCE_PREFIX.'%');
 }
 
+/** Bills made in Nexus: everything except old balances, which are not sales of this period (see App\Support\OldBalances). */
+public function scopeMadeHere($query)
+{
+    return $query->where(fn ($q) => $q->whereNull($q->qualifyColumn('transaction_id'))
+        ->orWhere($q->qualifyColumn('transaction_id'), 'not like', self::OLD_BALANCE_PREFIX.'%'));
+}
+
 public function paymentTransactions()
 {
     // A bill can be paid at any branch (21 Nov 2026): every payment on it, wherever it was taken.

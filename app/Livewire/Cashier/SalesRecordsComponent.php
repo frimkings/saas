@@ -612,7 +612,9 @@ class SalesRecordsComponent extends Component
 
         // The totals follow the scans filter too.
         $inRange = fn () => $this->scanScope(Sales::where('business_line', $this->businessLine)->whereBetween('created_at', [$fromDate, $toDate]));
-        $totalSales = $inRange()->where('is_refunded', false)->sum('total_amount');
+        // Old balances from the previous software are listed (marked) but are not sales of their date: what was
+        // collected on them in these dates is shown on its own (App\Support\OldBalances).
+        $totalSales = $inRange()->madeHere()->where('is_refunded', false)->sum('total_amount');
 
         $totalDiscounts = $inRange()->where('is_refunded', false)->sum('discount_amount');
 
@@ -621,7 +623,7 @@ class SalesRecordsComponent extends Component
         $refundTotal = $inRange()->where('is_refunded', true)->sum('total_amount');
 
         if (!empty($this->searchTerm)) {
-            $totalSales = $inRange()
+            $totalSales = $inRange()->madeHere()
                 ->where('is_refunded', false)
                 ->where(function($q) {
                     $q->where('transaction_id', 'like', '%' . $this->searchTerm . '%')
@@ -651,6 +653,8 @@ class SalesRecordsComponent extends Component
             'totalDiscounts' => (float) $totalDiscounts,
             'refundCount' => $refundCount,
             'refundTotal' => $refundTotal,
+            'oldBalancesCollected' => $this->businessLine === 'clinic'
+                ? \App\Support\OldBalances::collected(\Carbon\Carbon::parse($fromDate), \Carbon\Carbon::parse($toDate)) : 0.0,
             'showScanFilter' => $this->scansFilterShown(),
             // Scan sales are tagged with their Scan Desk order.
             'scanOrders' => $this->businessLine === 'clinic' ? \App\Models\ScanOrder::withTrashed()->whereIn('sale_id', $sales->pluck('id'))->pluck('order_number', 'sale_id') : collect(),

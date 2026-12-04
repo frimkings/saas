@@ -228,6 +228,7 @@
                         <div class="w-full md:w-auto md:flex-1 px-2 mb-2">
                             <div class="text-sm text-slate-500">Insurers owe now</div>
                             <div class="text-sm font-semibold mb-0 text-amber-600">{{ currency() }} {{ number_format($insurance['owedNow'], 2) }}</div>
+                            @if(($insurance['owedOld'] ?? 0) > 0)<div class="text-xs text-slate-500">incl. {{ currency() }} {{ number_format($insurance['owedOld'], 2) }} from previous software</div>@endif
                         </div>
                     </div>
                     <div class="text-sm text-slate-500 mt-1">

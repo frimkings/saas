@@ -111,7 +111,10 @@ class PatientLedgerComponent extends Component
             $gross    = (float) $sale->total_amount + (float) $sale->discount_amount + $writeOff;
             $discount = (float) $sale->discount_amount;
             $itemNames = $sale->items->pluck('display_product_name')->filter()->take(3)->implode(', ');
-            $add($sale, $sale->created_at, 'charge', 'Sale' . ($itemNames ? " — {$itemNames}" . ($sale->items->count() > 3 ? '…' : '') : ''), $gross, 0);
+            $label = $sale->isOldBalance()
+                ? 'Balance from previous software — invoice #' . $sale->old_invoice_number
+                : 'Sale' . ($itemNames ? " — {$itemNames}" . ($sale->items->count() > 3 ? '…' : '') : '');
+            $add($sale, $sale->created_at, 'charge', $label, $gross, 0);
 
             if ($discount > 0) {
                 $label = 'Discount' . ($sale->discount_type === 'percentage' ? ' (' . rtrim(rtrim(number_format((float) $sale->discount_value, 2), '0'), '.') . '%)' : '');
@@ -132,7 +135,7 @@ class PatientLedgerComponent extends Component
             }
 
             foreach ($sale->paymentTransactions as $payment) {
-                $add($sale, $payment->created_at, 'payment', 'Payment (' . PaymentMethods::label($payment->payment_method) . ')', 0, (float) $payment->amount);
+                $add($sale, $payment->created_at, 'payment', ($sale->isOldBalance() ? 'Old balance payment (' : 'Payment (') . PaymentMethods::label($payment->payment_method) . ')', 0, (float) $payment->amount);
             }
 
             foreach ($saleRefunds as $refund) {

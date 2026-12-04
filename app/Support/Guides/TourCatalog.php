@@ -31,13 +31,13 @@ final class TourCatalog
         'clinic.clearance' => 4,
         'clinic.pos' => 4,
         'clinic.queue' => 8,
-        'clinic.sales' => 4,
-        'clinic.day-close' => 2,
+        'clinic.sales' => 5,
+        'clinic.day-close' => 3,
         'clinic.cash-book' => 3,
         'clinic.settings' => 1,
         'clinic.insurers' => 1,
         'clinic.claims' => 1,
-        'clinic.receivables' => 1,
+        'clinic.receivables' => 2,
         'clinic.insurer-payments' => 1,
         'clinic.scans' => 5,
         'clinic.optical-sent' => 6,
@@ -414,6 +414,7 @@ final class TourCatalog
         return ['key' => 'clinic.sales', 'title' => 'Sales Records', 'steps' => [
             ['title' => 'Every sale', 'body' => 'All sales for the days you pick, with the amount after any discount and who made it.'],
             ['target' => 'sales-totals', 'title' => 'The totals', 'body' => 'What was sold, and how much was given in discounts.'],
+            ($c['old'] ?? false) ? ['target' => 'sales-old-balances', 'title' => 'Old balances collected', 'body' => 'Money paid in these days on balances brought in from your previous software. Those bills are listed with an Old balance tag on their old date, and stay out of Total sales because they were sold before Nexus; the money counts on the day it was taken.'] : null,
             ['target' => 'sales-filters', 'title' => 'Find a sale', 'body' => 'Search by name or transaction number, pick the days, show only refunded or paid sales, or download them as CSV.'],
             ($c['scans'] ?? false) ? ['target' => 'sales-scan-filter', 'title' => 'Diagnostic scans', 'body' => 'Show only scan sales from the Scan Desk, or leave them out. The totals and the CSV follow it. Scan sales carry a Scan tag with their order number.'] : null,
             ['target' => 'sales-list', 'title' => 'Look closer or put it right', 'body' => 'The eye shows the items, discount and receipt. The red arrow refunds a sale, or voids one entered by mistake today; on plans with approvals a manager decides first.'],
@@ -430,7 +431,7 @@ final class TourCatalog
             ['title' => 'Balance the till', 'body' => 'At the end of the day, count what is in the drawer, put the day\'s mistakes right and close the day. Once closed, the day\'s figures are settled.'],
             ['target' => 'day-close-count', 'title' => 'Count', 'body' => 'For each method you see what should be there: the start of the day, plus money in, less refunds, expenses and banking. Enter what you count. The cash must be counted; MoMo and card are optional.'],
             ['target' => 'day-close-cashiers', 'title' => 'Who took what', 'body' => 'Each cashier\'s takings by method, so a difference can be traced.'],
-            ['target' => 'day-close-payments', 'title' => 'Wrong method?', 'body' => 'A payment entered as cash that was really MoMo? Ask for a correction here; the owner approves it. To cancel a sale entered by mistake, request a void from Sales Records.'],
+            ['target' => 'day-close-payments', 'title' => 'Wrong method?', 'body' => 'A payment entered as cash that was really MoMo? Ask for a correction here; the owner approves it. To cancel a sale entered by mistake, request a void from Sales Records. Payments on balances from your previous software are tagged Old balance and count like any other.'],
             ['target' => 'day-close-blockers', 'title' => 'Waiting for a decision', 'body' => 'A void or correction still waiting holds the day open until the owner decides.'],
             ['target' => 'day-close-submit', 'title' => 'Close', 'body' => 'The tiles at the top show what the drawer should hold, what you counted and the difference. Here, enter what you bank or hand over (the suggestion leaves the float in the drawer), add a note for any difference, and close the day.'.($owner ? ' Only you can reopen a closed day.' : ' Only the owner can reopen it.')],
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
@@ -464,7 +465,7 @@ final class TourCatalog
     private static function clinicReceivables(): array
     {
         return ['key' => 'clinic.receivables', 'title' => 'Receivables', 'steps' => [
-            ['title' => 'What insurers owe you', 'body' => 'Every bill whose insurer share has not been paid yet.'],
+            ['title' => 'What insurers owe you', 'body' => 'Every bill whose insurer share has not been paid yet, and the insurer invoices brought in from your previous software that are still unpaid.'],
             ['target' => 'rcv-aging', 'title' => 'Owed by insurer', 'body' => 'Each insurer\'s total, split by how long it has been waiting. Chase the ones over 60 and 90 days first.'],
             ['target' => 'rcv-bills', 'title' => 'Bill by bill', 'body' => 'The bills still awaiting payment, and those the insurer rejected, so the patient can be asked to pay. Search by patient, ID or bill number.'],
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],

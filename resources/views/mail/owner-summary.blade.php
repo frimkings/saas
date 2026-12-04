@@ -83,6 +83,7 @@
             }
             $lines[] = ['Transactions', number_format($t['transactions'])];
             foreach ($t['byMethod'] as $method => $amount) $lines[] = ['Received by ' . $method, $money($amount)];
+            if (($t['oldBalancesCollected'] ?? 0) > 0) $lines[] = ['Of which old balances from your previous software', $money($t['oldBalancesCollected'])];
             if ($t['refunds'] > 0) $lines[] = ['Refunds paid out', '-' . $money($t['refunds'])];
             $lines[] = ['Expenses', '-' . $money($t['expenses'])];
         @endphp

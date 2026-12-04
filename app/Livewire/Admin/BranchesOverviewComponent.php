@@ -74,7 +74,8 @@ class BranchesOverviewComponent extends Component
         [$start, $end] = $this->range();
         $by = fn ($query) => $query->withoutGlobalScope('branch')->whereIn('branch_id', $ids)->groupBy('branch_id');
 
-        $billed = $by(Sales::query())->where('is_refunded', false)->whereBetween('created_at', [$start, $end])
+        // Old balances from the previous software are not sales of their date; what is paid on them is in cash.
+        $billed = $by(Sales::query())->madeHere()->where('is_refunded', false)->whereBetween('created_at', [$start, $end])
             ->selectRaw('branch_id, SUM('.Sales::BILLED_SQL.') as agg_value')->pluck('agg_value', 'branch_id');
         $cash = $by(PaymentTransaction::query())->whereBetween('created_at', [$start, $end])
             ->selectRaw('branch_id, SUM(amount) as agg_value')->pluck('agg_value', 'branch_id');

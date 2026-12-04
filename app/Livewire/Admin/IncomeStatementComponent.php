@@ -515,6 +515,8 @@ class IncomeStatementComponent extends Component
             'periodLock' => $this->periodLock,
             'isLocked' => $this->isLocked,
             'clinicSettings' => Setting::getSettings(),
+            // Collected on balances from the previous software: money in, but revenue of the old software's period.
+            'oldBalancesCollected' => (function () { [$from, $to] = $this->dateRange(); return \App\Support\OldBalances::collected($from->copy()->startOfDay(), $to->copy()->endOfDay()); })(),
             'switcher' => \App\Support\FinanceStatements::switcherLinks(auth()->user(), $this->fromDate, $this->toDate),
         ])->layout('layouts.admin.admin-layout');
     }

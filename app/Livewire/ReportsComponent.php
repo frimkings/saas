@@ -269,7 +269,8 @@ class ReportsComponent extends Component
         $from = $from ?? $this->fromDate . ' 00:00:00';
         $to   = $to   ?? $this->toDate   . ' 23:59:59';
 
-        return \App\Support\BranchView::apply(Sales::query(), $this->branchView)->where('business_line', 'clinic')
+        // Old balances from the previous software are not sales of their date; they have their own panel.
+        return \App\Support\BranchView::apply(Sales::query(), $this->branchView)->where('business_line', 'clinic')->madeHere()
             ->when($this->activeTab === 'trash', function ($q) {
                 $q->where('is_refunded', true);
             }, function ($q) {
@@ -428,7 +429,10 @@ class ReportsComponent extends Component
             'toPatients' => round((float) $this->salesBaseQuery()->sum(DB::raw(Sales::MOVED_TO_PATIENT_SQL)), 2),
             'received'   => round((float) InsurerPayment::whereBetween('paid_on', [$this->fromDate, $this->toDate])->sum('amount'), 2),
             'writtenOff' => round((float) SaleAdjustment::where('type', 'insurance_write_off')->whereBetween('created_at', $range)->sum('amount'), 2),
-            'owedNow'    => round((float) \App\Support\BranchView::apply(Sales::query(), $this->branchView)->awaitingInsurer()->sum(DB::raw(Sales::INSURER_OWED_SQL)), 2),
+            'owedNow'    => round((float) \App\Support\BranchView::apply(Sales::query(), $this->branchView)->awaitingInsurer()->sum(DB::raw(Sales::INSURER_OWED_SQL))
+                + \App\Support\OldBalances::insurerOwed(\App\Support\BranchView::apply(\App\Models\InsuranceClaim::query(), $this->branchView)), 2),
+            // Of that, invoices brought in from the previous software (no Nexus bill behind them).
+            'owedOld'    => \App\Support\OldBalances::insurerOwed(\App\Support\BranchView::apply(\App\Models\InsuranceClaim::query(), $this->branchView)),
         ];
     }
 
@@ -458,9 +462,7 @@ class ReportsComponent extends Component
             ->orderByDesc('created_at')
             ->get();
 
-        $owed = round((float) \App\Support\BranchView::apply(Sales::query(), $this->branchView)->oldBalances()
-            ->where('business_line', 'clinic')->where('payment_status', 'partial')->where('is_refunded', false)
-            ->sum(DB::raw(Sales::PATIENT_BALANCE_SQL)), 2);
+        $owed = \App\Support\OldBalances::owed(\App\Support\BranchView::apply(Sales::query(), $this->branchView)->where('business_line', 'clinic'));
 
         if ($payments->isEmpty() && $owed <= 0) {
             return null;

@@ -89,9 +89,10 @@ class DailyCashSummaryComponent extends Component
         $this->dispatch('update-payment-chart', ...$this->buildChartPayload());
     }
 
+    /** Sales made in these days: old balances from the previous software are not sales of their date (App\Support\OldBalances). */
     private function salesQuery()
     {
-        return Sales::query()->when($this->line !== self::COMBINED, fn ($q) => $q->where('business_line', $this->line));
+        return Sales::query()->madeHere()->when($this->line !== self::COMBINED, fn ($q) => $q->where('business_line', $this->line));
     }
 
     /** Payments on this line's sales (including sales deleted since). */
@@ -172,7 +173,9 @@ class DailyCashSummaryComponent extends Component
             'payments'          => $payments,
             'salesCount'        => (int) $agg->sales_count,
             'grossSales'        => $agg->gross_sales,
-            'amountPaid'        => $agg->amount_paid,
+            // Money taken in these days, whatever the bill's date (the method table adds up to it).
+            'amountPaid'        => round((float) $payments->sum('total'), 2),
+            'oldBalancesCollected' => $this->line === BusinessLine::OPTICAL ? 0.0 : \App\Support\OldBalances::collected($start, $end),
             'outstandingCreated' => $agg->outstanding,
             'refundsCount'      => (int) $agg->refunds_count,
             'refundsTotal'      => $agg->refunds_total,
