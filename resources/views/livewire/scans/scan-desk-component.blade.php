@@ -48,7 +48,7 @@
                             <td>{{ $order->items->map->label()->implode(', ') }}</td>
                             <td>{{ $order->referrerLabel() }}@if($order->source === 'partner' && $order->partner)<span class="oo-sub">{{ $order->partner->code }}</span>@endif</td>
                             <td class="oo-num">{{ currency() }} {{ number_format($order->total_amount, 2) }}
-                                <span class="oo-sub">@switch($pay)@case('paid')<span style="color:#065f46">Paid</span>@break @case('partial')<span style="color:#b91c1c">Owes {{ number_format(max(0, $order->sale->total_amount - $order->sale->amount_paid), 2) }}</span>@break @case('unpaid')<span style="color:#b91c1c">Unpaid</span>@break @default<span style="color:#92400e">Not billed</span>@endswitch</span></td>
+                                <span class="oo-sub">@switch($pay)@case('paid')<span style="color:#065f46">Paid</span>@break @case('partial')<span style="color:#b91c1c">Owes {{ number_format(max(0, $order->sale->total_amount - $order->sale->insurer_amount - $order->sale->amount_paid), 2) }}</span>@break @case('unpaid')<span style="color:#b91c1c">Unpaid</span>@break @default<span style="color:#92400e">Not billed</span>@endswitch</span></td>
                             <td>
                                 @php $badge = ['registered' => $order->sale_id ? ['To scan', 'oo-b-blue'] : ['To bill', 'oo-b-amber'], 'scanned' => ['To report', 'oo-b-purple'], 'reported' => ['Reported', 'oo-b-green'], 'sent' => ['Results sent', 'oo-b-teal'], 'cancelled' => ['Cancelled', 'oo-b-grey']][$order->status] ?? [$order->status, 'oo-b-grey']; @endphp
                                 <span class="oo-badge {{ $badge[1] }}">{{ $badge[0] }}</span>
@@ -134,6 +134,7 @@
                             <div><span>Paid</span><b>{{ number_format($viewOrder->sale->amount_paid, 2) }}</b></div>
                             <div><span>Owed</span><b style="color:{{ $owed > 0 ? '#b91c1c' : 'inherit' }}">{{ number_format($owed, 2) }}</b></div>
                         </div>
+                        @if((float) $viewOrder->sale->insurer_amount > 0)<p class="ds-hint" style="margin:6px 0 0">{{ $viewOrder->sale->insurer?->name ?? 'The insurer' }} pays {{ number_format($viewOrder->sale->insurer_amount, 2) }}; the patient's part is {{ number_format((float) $viewOrder->sale->total_amount - (float) $viewOrder->sale->insurer_amount, 2) }}.@if($claim) Claim: <b>{{ ucfirst(str_replace('_', ' ', $claim->status)) }}</b>@if($claim->pre_auth_code) · pre-auth {{ $claim->pre_auth_code }}@endif @if(\Illuminate\Support\Facades\Route::has('admin.insurance.claims'))<a wire:navigate class="oo-link" href="{{ route('admin.insurance.claims') }}">Insurance Claims</a>@endif @endif</p>@endif
                         @if((float) $viewOrder->sale->discount_amount > 0)<p class="ds-hint" style="margin:6px 0 0">Full price {{ number_format((float) $viewOrder->sale->total_amount + (float) $viewOrder->sale->discount_amount, 2) }}, less a discount of {{ number_format($viewOrder->sale->discount_amount, 2) }}{{ $viewOrder->sale->discount_type === 'percentage' ? ' ('.rtrim(rtrim(number_format($viewOrder->sale->discount_value, 2), '0'), '.').'%)' : '' }}.</p>@endif
                         <div class="flex flex-wrap gap-2 mt-2.5">
                             <a href="{{ route('cashier.receipt.show', $viewOrder->sale_id) }}" target="_blank" class="oo-btn">Receipt</a>
@@ -141,15 +142,28 @@
                         </div>
                     @elseif($viewOrder->status !== 'cancelled')
                         <form wire:submit="checkout">
+                            @if($patientInsurer)
+                                <div class="oo-note {{ $insured ? 'green' : 'amber' }}" style="margin-bottom:10px" data-tour="scan-insurance">
+                                    <label class="flex items-center gap-2"><input type="checkbox" wire:model.live="billInsurer"> <b>Bill {{ $patientInsurer->name }}</b>@if($viewOrder->patient?->insurance_member_id)<span class="ui-muted text-xs">· member {{ $viewOrder->patient->insurance_member_id }}</span>@endif</label>
+                                    @if($billInsurer)
+                                        <table class="oo-lines w-full mt-2"><thead><tr><th>Scan</th><th class="oo-num">Price</th><th class="oo-num">Insurer</th><th class="oo-num">Patient</th></tr></thead><tbody>
+                                            @foreach($quote['lines'] as $id => $line)<tr wire:key="sdq-{{ $id }}"><td>{{ $line['label'] }}@unless($line['covered'])<span class="oo-badge oo-b-amber">Not covered</span>@endunless</td><td class="oo-num">{{ number_format($line['line_total'], 2) }}</td><td class="oo-num">{{ number_format($line['insurer'], 2) }}</td><td class="oo-num">{{ number_format($line['line_total'] - $line['insurer'], 2) }}</td></tr>@endforeach
+                                        </tbody></table>
+                                        @if($quote['not_covered'])<p class="ds-hint" style="margin:6px 0 0">{{ $patientInsurer->name }} does not cover {{ implode(', ', $quote['not_covered']) }}: the patient pays for {{ count($quote['not_covered']) === 1 ? 'it' : 'them' }} in full. Cover is set on Insurers → Cover rules.</p>@endif
+                                        @if($insured)<label class="ds-field mt-2"><span>Pre-authorisation code (if the insurer gave one)</span><input autocomplete="off" type="text" wire:model="preAuthCode" maxlength="100" class="ui-input"></label>
+                                            <p class="ds-hint" style="margin:6px 0 0">A claim for {{ number_format($quote['insurer_amount'], 2) }} goes to Insurance Claims. No discount on an insured bill.</p>@endif
+                                    @endif
+                                </div>
+                            @endif
                             @if($canDiscount)
                                 <div class="ds-2" style="margin-bottom:10px" data-tour="scan-discount">
                                     <label class="ds-field"><span>Discount</span><input type="number" step="0.01" min="0" wire:model.live.debounce.400ms="discountValue" class="ui-input" placeholder="0.00"></label>
                                     <label class="ds-field"><span>In</span><select wire:model.live="discountType" class="ui-input"><option value="fixed">{{ currency() }}</option><option value="percentage">Percent (%)</option></select></label>
-                                    @if($discountLimit < 100)<p class="ds-hint full m-0">You can give up to {{ $discountLimit }}% ({{ number_format((float) $viewOrder->total_amount * $discountLimit / 100, 2) }}).</p>@endif
+                                    @if($discountLimit < 100)<p class="ds-hint full m-0">You can give up to {{ $discountLimit }}% ({{ number_format((float) ($quote['gross'] ?? $viewOrder->total_amount) * $discountLimit / 100, 2) }}).</p>@endif
                                 </div>
                             @endif
                             @error('discountValue')<small class="ds-err">{{ $message }}</small>@enderror
-                            @if($discountShown > 0)<p class="text-sm" style="margin:0 0 8px">{{ number_format($viewOrder->total_amount, 2) }} less {{ number_format($discountShown, 2) }} = <b>{{ currency() }} {{ number_format($toPay, 2) }}</b></p>@endif
+                            @if($discountShown > 0)<p class="text-sm" style="margin:0 0 8px">{{ number_format($quote['gross'], 2) }} less {{ number_format($discountShown, 2) }} = <b>{{ currency() }} {{ number_format($toPay, 2) }}</b></p>@endif
                             @foreach($payments as $i => $payment)
                                 <div class="sd-pay" wire:key="sd-pay-{{ $i }}">
                                     <select wire:model="payments.{{ $i }}.method" class="ui-input" aria-label="Payment method">@foreach($methods as $key => $label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select>
@@ -207,7 +221,7 @@
                     <h3>Patient</h3>
                     @if($pickedPatient)
                         <div class="flex items-center justify-between gap-2" style="border:1px solid var(--clinic-line);border-radius:9px;padding:9px 11px">
-                            <span><b>{{ $pickedPatient->name }}</b> <span class="ui-muted text-xs">· {{ $pickedPatient->pxnumber }} · {{ $pickedPatient->contact }}</span></span>
+                            <span><b>{{ $pickedPatient->name }}</b> <span class="ui-muted text-xs">· {{ $pickedPatient->pxnumber }} · {{ $pickedPatient->contact }}</span>@if($pickedPatient->insurer)<span class="oo-badge oo-b-teal">{{ $pickedPatient->insurer->name }}</span>@endif</span>
                             <button type="button" class="oo-link" wire:click="clearPatient">Change</button>
                         </div>
                     @elseif($newPatient)
@@ -216,6 +230,10 @@
                             <label class="ds-field"><span>Phone *</span><input autocomplete="off" type="tel" wire:model.live.debounce.400ms="newPhone" class="ui-input">@error('newPhone')<small class="ds-err">{{ $message }}</small>@enderror</label>
                             <label class="ds-field"><span>Sex *</span><select wire:model="newGender" class="ui-input"><option value="">Choose…</option><option>Male</option><option>Female</option><option>Other</option></select>@error('newGender')<small class="ds-err">{{ $message }}</small>@enderror</label>
                             <label class="ds-field"><span>Date of birth</span><input type="date" wire:model="newDob" class="ui-input" max="{{ now()->toDateString() }}">@error('newDob')<small class="ds-err">{{ $message }}</small>@enderror</label>
+                            @if($insurers->isNotEmpty())
+                                <label class="ds-field"><span>Insurer</span><select wire:model.live="newInsurerId" class="ui-input"><option value="">None (pays cash)</option>@foreach($insurers as $insurer)<option value="{{ $insurer->id }}">{{ $insurer->name }}</option>@endforeach</select>@error('newInsurerId')<small class="ds-err">{{ $message }}</small>@enderror</label>
+                                @if($newInsurerId)<label class="ds-field"><span>Member ID</span><input autocomplete="off" type="text" wire:model="newMemberId" class="ui-input">@error('newMemberId')<small class="ds-err">{{ $message }}</small>@enderror</label>@endif
+                            @endif
                         </div>
                         @if($phoneMatches->isNotEmpty())
                             <div class="oo-note amber" role="alert" style="margin-top:10px">

@@ -3,6 +3,8 @@
 namespace App\Services\Scans;
 
 use App\Models\AuditTrail;
+use App\Models\InsuranceClaim;
+use App\Models\Insurer;
 use App\Models\DiagnosticScan;
 use App\Models\PaymentTransaction;
 use App\Models\SaleItem;
@@ -11,6 +13,7 @@ use App\Models\ScanOrder;
 use App\Models\ScanOrderItem;
 use App\Models\ScanPartnerClinic;
 use App\Models\ScanPartnerDoctor;
+use App\Services\Insurance\InsuranceBilling;
 use App\Services\LicenseService;
 use App\Services\Visits\PatientVisits;
 use App\Support\Access\DiscountLimits;
@@ -109,11 +112,14 @@ class ScanOrderService
     /**
      * Bill the order and take the patient's payment: the whole amount, or part of it with the
      * rest on Outstanding Balances. A discount comes off the whole bill, up to the seller's own
-     * clinic till limit; above it a Manager or the Owner takes the payment.
+     * clinic till limit; above it a Manager or the Owner takes the payment. An insured patient's
+     * insurer pays its share by the insurer's cover rules and the patient pays the rest; the share
+     * becomes a draft claim on Insurance Claims. A bill gets a discount or the insurer, not both.
      *
      * @param list<array{method:string, amount:float|string}> $payments
      */
-    public function checkout(ScanOrder $order, array $payments, string $discountType = 'fixed', float|string|null $discountValue = null): Sales
+    public function checkout(ScanOrder $order, array $payments, string $discountType = 'fixed', float|string|null $discountValue = null,
+        bool $billInsurer = false, ?string $preAuthCode = null): Sales
     {
         if ($order->status === 'cancelled') throw ValidationException::withMessages(['payments' => 'This order was cancelled.']);
         if ($order->sale_id) throw ValidationException::withMessages(['payments' => 'This order is already billed.']);
@@ -125,19 +131,33 @@ class ScanOrderService
             throw ValidationException::withMessages(['payments' => 'Choose a payment method for each payment.']);
         }
 
-        return DB::transaction(function () use ($order, $payments, $discountType, $discountValue) {
-            $order = ScanOrder::with('items.scan', 'patient')->lockForUpdate()->findOrFail($order->id);
+        return DB::transaction(function () use ($order, $payments, $discountType, $discountValue, $billInsurer, $preAuthCode) {
+            $order = ScanOrder::with('items.scan', 'patient.insurer')->lockForUpdate()->findOrFail($order->id);
             if ($order->sale_id) throw ValidationException::withMessages(['payments' => 'This order is already billed.']);
+
+            // What the insurer pays, scan by scan; the price becomes the insurer's tariff when it says so.
+            $quote = $this->insuranceQuote($order, $billInsurer);
+            $insurer = $quote['insurer_amount'] > 0 ? $quote['insurer'] : null;
+            if ($insurer && $discountValue !== null && $discountValue !== '' && is_numeric($discountValue) && (float) $discountValue > 0) {
+                throw ValidationException::withMessages(['discountValue' => 'Give a discount or bill the insurer, not both.']);
+            }
+            foreach ($order->items as $item) {
+                $line = $quote['lines'][$item->id];
+                $item->forceFill(['unit_price' => $line['unit_price'], 'line_total' => $line['line_total']])->save();
+            }
 
             $gross = round((float) $order->items->sum('line_total'), 2);
             $discount = $this->discount($gross, $discountType, $discountValue);
             $total = round($gross - $discount, 2);
+            $insurerAmount = $insurer ? round($quote['insurer_amount'], 2) : 0.0;
+            $patientPart = round($total - $insurerAmount, 2);
             $paid = round((float) $payments->sum('amount'), 2);
-            if ($total > 0 && $paid <= 0) throw ValidationException::withMessages(['payments' => 'Enter the amount the patient pays now.']);
-            if ($paid - $total > 0.005) {
-                throw ValidationException::withMessages(['payments' => 'Payments come to more than the bill of '.currency().' '.number_format($total, 2).'. Enter what is kept, not what was handed over.']);
+            if ($patientPart > 0 && $paid <= 0) throw ValidationException::withMessages(['payments' => 'Enter the amount the patient pays now.']);
+            if ($paid - $patientPart > 0.005) {
+                throw ValidationException::withMessages(['payments' => 'Payments come to more than the patient\'s '.currency().' '.number_format($patientPart, 2)
+                    .($insurer ? ' (the insurer pays '.number_format($insurerAmount, 2).')' : '').'. Enter what is kept, not what was handed over.']);
             }
-            $full = $total - $paid < 0.005;
+            $full = $patientPart - $paid < 0.005;
 
             $sale = Sales::create([
                 'business_line' => 'clinic',
@@ -147,7 +167,8 @@ class ScanOrderService
                 'transaction_id' => now()->format('dmY').'-'.strtoupper(Str::random(8)),
                 'total_amount' => $total,
                 'amount_paid' => $paid,
-                'insurer_amount' => 0,
+                'insurer_id' => $insurer?->id,
+                'insurer_amount' => $insurerAmount,
                 'discount_type' => $discount > 0 ? $discountType : null,
                 'discount_value' => $discount > 0 ? round((float) $discountValue, 2) : null,
                 'discount_amount' => $discount,
@@ -166,7 +187,7 @@ class ScanOrderService
                 $saleItem = SaleItem::create([
                     'sale_id' => $sale->id, 'product_id' => $product->id,
                     'prescribed_quantity' => $item->quantity, 'dispensed_quantity' => $item->quantity,
-                    'selling_price' => $item->unit_price, 'unit_cost' => 0, 'subtotal' => $item->line_total, 'insurer_amount' => 0,
+                    'selling_price' => $item->unit_price, 'unit_cost' => 0, 'subtotal' => $item->line_total, 'insurer_amount' => $insurer ? $quote['lines'][$item->id]['insurer'] : 0,
                     'eye' => $item->eye, 'notes' => 'Diagnostic scan '.$order->order_number,
                 ]);
                 $item->forceFill(['sale_item_id' => $saleItem->id])->save();
@@ -179,16 +200,62 @@ class ScanOrderService
 
             $order->forceFill(['sale_id' => $sale->id, 'total_amount' => $total, 'checked_out_at' => now()])->save();
             app(PatientVisits::class)->attach($sale);
+            if ($insurer) $this->claimFor($sale, $order, $preAuthCode);
             // The sale was saved before the order pointed at it: paid in full, it earns now.
             app(ScanCommissionService::class)->syncForSale($sale);
 
             AuditTrail::record('sale.created', "Scan sale {$sale->transaction_id} for {$order->order_number}: ".currency().' '.number_format($total, 2)
                 .($discount > 0 ? ' after a discount of '.number_format($discount, 2) : '')
+                .($insurer ? ' | '.$insurer->name.' pays '.number_format($insurerAmount, 2) : '')
                 .' | '.$payments->map(fn ($p) => PaymentMethods::label($p['method'], PaymentMethods::CLINIC).' '.number_format($p['amount'], 2))->implode(', ')
-                .($full ? '' : ' | balance '.number_format($total - $paid, 2).' owed'), $sale, [], $discount > 0 ? ['gross' => $gross, 'discount_amount' => $discount] : [], $order->patient_id);
+                .($full ? '' : ' | balance '.number_format($patientPart - $paid, 2).' owed'), $sale, [], $discount > 0 ? ['gross' => $gross, 'discount_amount' => $discount] : [], $order->patient_id);
 
             return $sale;
         });
+    }
+
+    /**
+     * The patient's insurer and what it pays for each scan on the order, by its cover rules.
+     * Without an insurer (or with the switch off) every scan is charged at its price to the patient.
+     *
+     * @return array{insurer: ?Insurer, lines: array<int, array{label:string, unit_price:float, line_total:float, insurer:float, covered:bool}>,
+     *               gross: float, insurer_amount: float, not_covered: list<string>}
+     */
+    public function insuranceQuote(ScanOrder $order, bool $billInsurer = true): array
+    {
+        $order->loadMissing('items.scan', 'patient.insurer');
+        $insurer = $billInsurer && ! $order->sale_id ? app(InsuranceBilling::class)->insurerFor($order->patient) : null;
+        $lines = [];
+        foreach ($order->items as $item) {
+            $unit = round((float) $item->unit_price, 2);
+            $line = ['label' => $item->label(), 'unit_price' => $unit, 'line_total' => round($unit * $item->quantity, 2), 'insurer' => 0.0, 'covered' => false];
+            if ($insurer && $item->scan) {
+                $split = app(InsuranceBilling::class)->splitLine($insurer, $this->catalogue->productFor($item->scan), (int) $item->quantity);
+                $line = ['unit_price' => $split['unit_price'], 'line_total' => round($split['unit_price'] * $item->quantity, 2),
+                    'insurer' => $split['insurer'], 'covered' => $split['covered']] + $line;
+            }
+            $lines[$item->id] = $line;
+        }
+
+        return ['insurer' => $insurer, 'lines' => $lines, 'gross' => round(array_sum(array_column($lines, 'line_total')), 2),
+            'insurer_amount' => round(array_sum(array_column($lines, 'insurer')), 2),
+            'not_covered' => $insurer ? array_values(array_column(array_filter($lines, fn ($l) => ! $l['covered']), 'label')) : []];
+    }
+
+    /** The draft claim for the insurer's share, naming the scans, with the pre-authorisation code when the desk has one. */
+    private function claimFor(Sales $sale, ScanOrder $order, ?string $preAuthCode): void
+    {
+        $claim = app(InsuranceBilling::class)->syncDraftClaim($sale->load('patient'));
+        if (! $claim) return;
+        $code = trim((string) $preAuthCode);
+        $claim->forceFill(array_filter([
+            'notes' => "Scan order {$order->order_number}: ".$order->items->map->label()->implode(', ')
+                .($order->source === 'partner' ? ' — referred by '.$order->referrerLabel() : '').". Bill {$sale->transaction_id}.",
+            'pre_auth_status' => $code !== '' ? 'approved' : null,
+            'pre_auth_code' => $code !== '' ? mb_substr($code, 0, 100) : null,
+            'pre_auth_amount' => $code !== '' ? $sale->insurer_amount : null,
+            'pre_auth_date' => $code !== '' ? now()->toDateString() : null,
+        ], fn ($value) => $value !== null))->save();
     }
 
     /** May this clinic discount scans at all (its plan has discounts)? */

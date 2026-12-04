@@ -4,6 +4,8 @@ namespace App\Livewire\Scans;
 
 use App\Models\AuditTrail;
 use App\Models\DiagnosticScan;
+use App\Models\InsuranceClaim;
+use App\Models\Insurer;
 use App\Models\Patient;
 use App\Models\ScanOrder;
 use App\Models\ScanOrderItem;
@@ -45,6 +47,8 @@ class ScanDeskComponent extends Component
     public string $newDob = '';
     /** Staff said the new patient is someone else who shares a phone already on file. */
     public bool $sharedPhone = false;
+    public ?int $newInsurerId = null;
+    public string $newMemberId = '';
     public string $source = 'partner';
     public ?int $partnerId = null;
     public ?int $partnerDoctorId = null;
@@ -58,6 +62,9 @@ class ScanDeskComponent extends Component
     // Checkout and cancel, on the open order
     /** @var list<array{method:string, amount:string}> */
     public array $payments = [];
+    /** Bill the patient's insurer (when they have one) at checkout. */
+    public bool $billInsurer = true;
+    public string $preAuthCode = '';
     public string $discountType = 'fixed';
     public string $discountValue = '';
     public string $cancelReason = '';
@@ -65,12 +72,11 @@ class ScanDeskComponent extends Component
     public function updated($property): void
     {
         if (in_array($property, ['search', 'sourceFilter'], true)) $this->resetPage();
-        if (in_array($property, ['discountType', 'discountValue'], true)) {
+        if (in_array($property, ['discountType', 'discountValue', 'billInsurer'], true)) {
             $this->resetErrorBag('discountValue');
             // One payment follows the bill; a split is the cashier's to change.
             if ($this->viewOrderId && count($this->payments) === 1) {
-                $gross = (float) $this->order()->total_amount;
-                $this->payments[0]['amount'] = number_format(max(0, $gross - ScanOrderService::discountAmount($gross, $this->discountType, $this->discountValue)), 2, '.', '');
+                $this->payments[0]['amount'] = number_format($this->patientPart(), 2, '.', '');
             }
         }
         if ($property === 'newPhone') {
@@ -102,7 +108,7 @@ class ScanDeskComponent extends Component
 
     public function add(): void
     {
-        $this->reset(['patientSearch', 'patientId', 'newPatient', 'newName', 'newPhone', 'newGender', 'newDob', 'sharedPhone', 'partnerId', 'partnerDoctorId',
+        $this->reset(['patientSearch', 'patientId', 'newPatient', 'newName', 'newPhone', 'newGender', 'newDob', 'sharedPhone', 'newInsurerId', 'newMemberId', 'partnerId', 'partnerDoctorId',
             'orderedBy', 'referrerNote', 'shareConsent', 'notes', 'lines']);
         $this->source = 'partner';
         $this->viewOrderId = null;
@@ -182,7 +188,12 @@ class ScanDeskComponent extends Component
                 'newPhone' => 'required|string|max:50',
                 'newGender' => 'required|in:Male,Female,Other',
                 'newDob' => 'nullable|date|before_or_equal:today',
+                'newMemberId' => 'nullable|string|max:60',
             ], ['newName.required' => "Enter the patient's name.", 'newPhone.required' => "Enter the patient's phone number.", 'newGender.required' => 'Choose the sex.']);
+            if ($this->newInsurerId && ! $this->insurers()->contains('id', $this->newInsurerId)) {
+                $this->addError('newInsurerId', 'Choose one of your insurers.');
+                return;
+            }
             if (! $this->sharedPhone && $this->samePhone()->isNotEmpty()) {
                 $this->addError('sharedPhone', 'Pick the patient already on file, or tick that this is a different person.');
                 return;
@@ -201,7 +212,8 @@ class ScanDeskComponent extends Component
                 $patientId = $this->patientId;
                 if ($this->newPatient) {
                     $patient = Patient::createWithGeneratedPxNumber(['user_id' => auth()->id(), 'name' => trim($this->newName), 'contact' => trim($this->newPhone),
-                        'gender' => $this->newGender, 'dob' => $this->newDob ?: null]);
+                        'gender' => $this->newGender, 'dob' => $this->newDob ?: null]
+                        + ($this->newInsurerId ? ['insurer_id' => $this->newInsurerId, 'insurance_member_id' => trim($this->newMemberId) ?: null] : []));
                     AuditTrail::record('patient.created', "Registered new patient at the scan desk: {$patient->name} ({$patient->pxnumber})", $patient, [], [], $patient->id);
                     $patientId = $patient->id;
                 }
@@ -232,7 +244,9 @@ class ScanDeskComponent extends Component
         $this->cancelReason = '';
         $this->discountType = 'fixed';
         $this->discountValue = '';
-        $this->payments = [['method' => PaymentMethods::first(PaymentMethods::CLINIC), 'amount' => number_format((float) $order->total_amount, 2, '.', '')]];
+        $this->billInsurer = true;
+        $this->preAuthCode = '';
+        $this->payments = [['method' => PaymentMethods::first(PaymentMethods::CLINIC), 'amount' => number_format($this->patientPart(), 2, '.', '')]];
         $this->resetErrorBag();
     }
 
@@ -240,6 +254,21 @@ class ScanDeskComponent extends Component
     {
         $this->viewOrderId = null;
         $this->resetErrorBag();
+    }
+
+    /** Insurers a new patient can be put on (only with the insurance feature). */
+    private function insurers()
+    {
+        return \App\Services\LicenseService::has(Feature::INSURANCE) ? Insurer::where('active', true)->orderBy('name')->get(['id', 'name']) : collect();
+    }
+
+    /** What the patient pays now: the bill less the insurer's share or the discount. */
+    private function patientPart(): float
+    {
+        $quote = app(ScanOrderService::class)->insuranceQuote($this->order(), $this->billInsurer);
+        if ($quote['insurer_amount'] > 0) return max(0, round($quote['gross'] - $quote['insurer_amount'], 2));
+
+        return max(0, round($quote['gross'] - ScanOrderService::discountAmount($quote['gross'], $this->discountType, $this->discountValue), 2));
     }
 
     private function order(): ScanOrder
@@ -265,7 +294,7 @@ class ScanDeskComponent extends Component
         $this->writable();
         $this->resetErrorBag();
         try {
-            $sale = app(ScanOrderService::class)->checkout($this->order(), $this->payments, $this->discountType, trim($this->discountValue));
+            $sale = app(ScanOrderService::class)->checkout($this->order(), $this->payments, $this->discountType, trim($this->discountValue), $this->billInsurer, $this->preAuthCode);
         } catch (ValidationException $e) {
             foreach ($e->errors() as $field => $messages) $this->addError($field, $messages[0]);
             return;
@@ -331,7 +360,7 @@ class ScanDeskComponent extends Component
     public function render()
     {
         $term = trim($this->search);
-        $orders = ScanOrder::with(['patient:id,name,pxnumber,contact', 'partner:id,name,code', 'partnerDoctor:id,name', 'orderedBy:id,name', 'sale:id,payment_status,amount_paid,total_amount', 'items'])
+        $orders = ScanOrder::with(['patient:id,name,pxnumber,contact', 'partner:id,name,code', 'partnerDoctor:id,name', 'orderedBy:id,name', 'sale:id,payment_status,amount_paid,total_amount,insurer_amount', 'items'])
             ->when($this->sourceFilter !== '', fn ($q) => $q->where('source', $this->sourceFilter))
             ->when($term !== '', fn ($q) => $q->where(fn ($w) => $w->where('order_number', 'like', "%{$term}%")
                 ->orWhereHas('patient', fn ($p) => $p->where('name', 'like', "%{$term}%")->orWhere('pxnumber', 'like', "%{$term}%")->orWhere('contact', 'like', "%{$term}%"))))
@@ -355,7 +384,9 @@ class ScanDeskComponent extends Component
         ];
         $counts['open'] = $counts['unbilled'] + $counts['to_scan'] + $counts['to_report'];
 
-        $view = $this->viewOrderId ? ScanOrder::with(['patient', 'partner', 'partnerDoctor', 'orderedBy', 'sale.paymentTransactions', 'items', 'creator:id,name'])->find($this->viewOrderId) : null;
+        $view = $this->viewOrderId ? ScanOrder::with(['patient.insurer', 'partner', 'partnerDoctor', 'orderedBy', 'sale.paymentTransactions', 'sale.insurer', 'items', 'creator:id,name'])->find($this->viewOrderId) : null;
+        $quote = $view && ! $view->sale_id && $view->status !== 'cancelled' ? app(ScanOrderService::class)->insuranceQuote($view, $this->billInsurer) : null;
+        $insured = $quote && $quote['insurer_amount'] > 0;
 
         $patientResults = collect();
         if ($this->showForm && ! $this->patientId && mb_strlen(trim($this->patientSearch)) >= 2) {
@@ -374,7 +405,7 @@ class ScanDeskComponent extends Component
             'viewOrder' => $view,
             'patientResults' => $patientResults,
             'phoneMatches' => $this->showForm && $this->newPatient && ! $this->patientId ? $this->samePhone() : collect(),
-            'pickedPatient' => $this->patientId ? Patient::find($this->patientId, ['id', 'name', 'pxnumber', 'contact']) : null,
+            'pickedPatient' => $this->patientId ? Patient::with('insurer:id,name')->find($this->patientId, ['id', 'name', 'pxnumber', 'contact', 'insurer_id', 'insurance_member_id']) : null,
             'scans' => $scans,
             'scanMap' => $scanMap,
             'formTotal' => $formTotal,
@@ -382,10 +413,15 @@ class ScanDeskComponent extends Component
             'partnerDoctors' => $this->showForm && $this->partnerId ? ScanPartnerDoctor::where('scan_partner_clinic_id', $this->partnerId)->where('is_active', true)->orderBy('name')->get(['id', 'name']) : collect(),
             'doctors' => $this->showForm && $this->source === 'internal' ? $this->doctors() : collect(),
             'methods' => collect(PaymentMethods::keys(PaymentMethods::CLINIC))->mapWithKeys(fn ($key) => [$key => PaymentMethods::label($key, PaymentMethods::CLINIC)]),
-            'canDiscount' => $view && ! $view->sale_id && ScanOrderService::canDiscount() && ScanOrderService::discountLimit() > 0,
+            'canDiscount' => $view && ! $view->sale_id && ! $insured && ScanOrderService::canDiscount() && ScanOrderService::discountLimit() > 0,
+            'quote' => $quote,
+            'insured' => $insured,
+            'patientInsurer' => $quote ? app(\App\Services\Insurance\InsuranceBilling::class)->insurerFor($view->patient) : null,
+            'claim' => $view?->sale_id && (float) $view->sale?->insurer_amount > 0 ? InsuranceClaim::withoutGlobalScope('branch')->where('sale_id', $view->sale_id)->first() : null,
+            'insurers' => $this->showForm ? $this->insurers() : collect(),
             'discountLimit' => $view ? ScanOrderService::discountLimit() : 0,
-            'discountShown' => $discountShown = $view && ! $view->sale_id ? min((float) $view->total_amount, ScanOrderService::discountAmount((float) $view->total_amount, $this->discountType, $this->discountValue)) : 0.0,
-            'toPay' => $view ? round((float) $view->total_amount - $discountShown, 2) : 0.0,
+            'discountShown' => $discountShown = $quote && ! $insured ? min($quote['gross'], ScanOrderService::discountAmount($quote['gross'], $this->discountType, $this->discountValue)) : 0.0,
+            'toPay' => $quote ? round($quote['gross'] - ($insured ? $quote['insurer_amount'] : $discountShown), 2) : 0.0,
             'paymentTotal' => round((float) collect($this->payments)->sum(fn ($p) => (float) ($p['amount'] ?? 0)), 2),
         ]);
     }

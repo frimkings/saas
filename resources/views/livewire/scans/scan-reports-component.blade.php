@@ -14,7 +14,7 @@
 
     <div class="ds-tiles">
         <div class="ds-tile"><span>Orders</span><b>{{ $t['orders'] }}</b><small class="ds-hint">{{ $t['patients'] }} {{ \Illuminate\Support\Str::plural('patient', $t['patients']) }} · {{ $t['scans'] }} {{ \Illuminate\Support\Str::plural('scan', $t['scans']) }}</small></div>
-        <div class="ds-tile"><span>Billed</span><b>{{ currency() }} {{ $m($t['billed']) }}</b><small class="ds-hint">Paid {{ $m($t['paid']) }}</small></div>
+        <div class="ds-tile"><span>Billed</span><b>{{ currency() }} {{ $m($t['billed']) }}</b><small class="ds-hint">Paid {{ $m($t['paid']) }}@if($t['insurer'] > 0) · insurers {{ $m($t['insurer']) }}, received {{ $m($t['insurer_received']) }}@endif</small></div>
         <div class="ds-tile"><span>Commission earned</span><b>{{ currency() }} {{ $m($t['commission']) }}</b></div>
         <div class="ds-tile"><span>Kept by the clinic</span><b>{{ currency() }} {{ $m($t['paid'] - $t['commission']) }}</b><small class="ds-hint">Paid less commission</small></div>
     </div>

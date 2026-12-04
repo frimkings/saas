@@ -30,8 +30,9 @@ use Illuminate\Validation\ValidationException;
  * sale's payment or refunds change, work out what each scan should have earned (nothing until the
  * bill is fully paid; nothing on what was refunded) and correct the difference. Unpaid rows are
  * voided and rewritten; paid rows are never touched, a negative correction is added instead and
- * the next payout nets it off. Rates are frozen on a scan's first row. A discount on the bill comes off
- * each scan in proportion: a percentage is of the discounted price, a fixed amount stays (never above it).
+ * the next payout nets it off. Rates are frozen on a scan's first row. Commission is on what the clinic
+ * gets for each scan: its price (the insurer's tariff when billed at it), less its share of a discount or an
+ * insurer shortfall written off. A percentage is of that; a fixed amount stays (never above it).
  */
 class ScanCommissionService
 {
@@ -50,7 +51,8 @@ class ScanCommissionService
             $saleItems = SaleItem::withoutGlobalScope('branch')->whereIn('id', $order->items->pluck('sale_item_id')->filter())->get()->keyBy('id');
 
             $gross = (float) $order->items->sum('line_total');
-            $share = $gross > 0 ? max(0, 1 - (float) $sale->discount_amount / $gross) : 1;
+            // The bill after any discount and any insurer shortfall the clinic wrote off.
+            $share = $gross > 0 ? min(1, max(0, (float) $sale->total_amount / $gross)) : 1;
 
             foreach ($order->items as $item) {
                 $saleItem = $saleItems[$item->sale_item_id] ?? null;

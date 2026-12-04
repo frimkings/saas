@@ -26,7 +26,9 @@ class ScanReports
             ->where('status', '!=', 'cancelled')
             ->whereBetween('created_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
             ->get();
-        $paid = Sales::withoutGlobalScope('branch')->whereIn('id', $orders->pluck('sale_id')->filter())->pluck('amount_paid', 'id');
+        $sales = Sales::withoutGlobalScope('branch')->whereIn('id', $orders->pluck('sale_id')->filter())->get(['id', 'amount_paid', 'insurer_amount'])->keyBy('id');
+        $paid = $sales->map->amount_paid;
+        $received = \App\Models\InsuranceClaim::withoutGlobalScope('branch')->whereIn('sale_id', $sales->keys())->pluck('amount_received', 'sale_id');
         $commission = ScanCommission::whereIn('scan_order_id', $orders->pluck('id'))->where('status', '!=', 'void')
             ->selectRaw('scan_order_id, SUM(amount) as amount')->groupBy('scan_order_id')->pluck('amount', 'scan_order_id');
 
@@ -37,6 +39,9 @@ class ScanReports
             'billed' => round((float) $group->whereNotNull('sale_id')->sum('total_amount'), 2),
             'paid' => round((float) $group->sum(fn ($order) => (float) ($paid[$order->sale_id] ?? 0)), 2),
             'commission' => round((float) $group->sum(fn ($order) => (float) ($commission[$order->id] ?? 0)), 2),
+            // Billed to insurers, and what they have paid of it so far.
+            'insurer' => round((float) $group->sum(fn ($order) => (float) ($sales[$order->sale_id]->insurer_amount ?? 0)), 2),
+            'insurer_received' => round((float) $group->sum(fn ($order) => (float) ($received[$order->sale_id] ?? 0)), 2),
         ];
 
         $partners = $orders->where('source', 'partner')->groupBy('scan_partner_clinic_id')
@@ -123,12 +128,12 @@ class ScanReports
             }
             fputcsv($out, []);
             fputcsv($out, ['By source']);
-            fputcsv($out, ['Source', 'Orders', 'Patients', 'Scans', 'Billed', 'Paid', 'Commission']);
+            fputcsv($out, ['Source', 'Orders', 'Patients', 'Scans', 'Billed', 'Paid by patients', 'Commission', 'Billed to insurers', 'Received from insurers']);
             foreach ($report['sources'] as $s) {
-                fputcsv($out, [$s['label'], $s['orders'], $s['patients'], $s['scans'], $money($s['billed']), $money($s['paid']), $money($s['commission'])]);
+                fputcsv($out, [$s['label'], $s['orders'], $s['patients'], $s['scans'], $money($s['billed']), $money($s['paid']), $money($s['commission']), $money($s['insurer']), $money($s['insurer_received'])]);
             }
             $t = $report['totals'];
-            fputcsv($out, ['All', $t['orders'], $t['patients'], $t['scans'], $money($t['billed']), $money($t['paid']), $money($t['commission'])]);
+            fputcsv($out, ['All', $t['orders'], $t['patients'], $t['scans'], $money($t['billed']), $money($t['paid']), $money($t['commission']), $money($t['insurer']), $money($t['insurer_received'])]);
             fputcsv($out, []);
             fputcsv($out, ['By scan']);
             fputcsv($out, ['Scan (billed orders)', 'Scans', 'Billed', 'From partners', 'From our doctors', 'Self-referred']);

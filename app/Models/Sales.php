@@ -13,10 +13,10 @@ class Sales extends Model
 
     protected static function booted(): void
     {
-        // A scan bill that becomes fully paid, or is refunded, changes what its referrer earns.
+        // A scan bill that becomes fully paid, is refunded, or comes down (an insurer shortfall written off) changes what its referrer earns.
         static::saved(function (self $sale): void {
             if (($sale->business_line ?? 'clinic') !== 'clinic' || ! $sale->patient_id) return;
-            if ($sale->wasRecentlyCreated || $sale->wasChanged(['payment_status', 'is_refunded'])) {
+            if ($sale->wasRecentlyCreated || $sale->wasChanged(['payment_status', 'is_refunded', 'total_amount'])) {
                 app(\App\Services\Scans\ScanCommissionService::class)->syncForSale($sale);
             }
         });

@@ -279,7 +279,16 @@ refund voiding, payroll totals), following the existing `tests/Feature` style.
   `partial`/`open`, 30-day expiry, balance collected on Outstanding Balances. Payments may not exceed
   the bill. A discount (money or %) comes off the whole bill,
   up to the seller's clinic till limit (`DiscountLimits`); above it a Manager or the Owner takes the
-  payment. No insurance split at the Scan Desk yet.
+  payment.
+- **Insurance** (4 Dec 2026): an insured patient's insurer (on their file; the desk can set it for a new
+  patient) pays its share by its cover rules (`InsuranceBilling::splitLine` on the scan's hidden product;
+  rules on the "Diagnostic Scans" category or per scan). The price becomes the insurer's tariff when the
+  insurer does not let the patient pay the difference. The share is `sales.insurer_amount` and a draft
+  claim (with the order, scans, referrer and any pre-authorisation code) on Insurance Claims. A bill
+  gets a discount or the insurer, not both. Not covered scans are charged to the patient with a warning.
+  Commission earns once the patient's part is paid, on what the clinic gets for the scan (its tariff
+  price, less any discount or written-off shortfall); a shortfall billed to the patient makes the bill
+  part-paid again, so the commission waits until they pay.
 - **Cancel** only before billing, with a reason. After billing the sale is refunded the usual way.
 - **Hidden products**: `App\Services\Scans\ScanCatalogue` creates/updates "Scan: <name>" (made to
   order, cost 0) in an inactive category of type `diagnostic_scan`. `Product::inActiveCategory`
