@@ -66,6 +66,25 @@ class RefractionLensChoiceTest extends TestCase
         $this->assertSame(['PROGRESSIVE BLUE AR' => 1, 'SV BLUE BLOCK' => 1], $this->lines($component));
     }
 
+    /** 4 Dec 2026: the objective is saved on its own while the subjective is still to be done. */
+    public function test_an_objective_only_refraction_is_saved(): void
+    {
+        $doctor = auth()->user();
+        $patient = \App\Models\Patient::createWithGeneratedPxNumber(['user_id' => $doctor->id, 'name' => 'Kofi Mensah', 'contact' => '0241114444', 'gender' => 'Male']);
+        $clearance = \App\Models\CashierPatientClearance::create(['user_id' => $doctor->id, 'patient_id' => $patient->id, 'payment_status' => 'Paid', 'doctor_status' => false, 'clearance_date' => now()->toDateString()]);
+        $consultation = \App\Models\Consultations::create(['user_id' => $doctor->id, 'patient_id' => $patient->id, 'clearance_id' => $clearance->id, 'chiefComplaint' => 'Headache']);
+
+        \Livewire\Livewire::test(PatientRecordsComponent::class, ['clearance' => $clearance])
+            ->set('consultationID', $consultation->id)->call('switchTab', 'refraction')
+            ->set('state.objective_od_sphere', '-2.00')->set('state.objective_od_cylinder', '-12.50')->set('state.objective_od_axis', '180')
+            ->set('state.objective_os_sphere', '-1.50')->set('state.subjective_od_sphere', '')
+            ->call('saveRefraction')->assertHasNoErrors();
+
+        $saved = \App\Models\Refractions::where('consultation_id', $consultation->id)->firstOrFail();
+        $this->assertEquals(-12.5, (float) $saved->objective_od_cylinder);
+        $this->assertNull($saved->subjective_od_sphere);
+    }
+
     /** 20 Nov 2026: the picked lens lived only on screen, so a reload lost it and the cashier never saw it. */
     public function test_saving_the_refraction_puts_the_lens_on_the_visit_for_the_cashier(): void
     {

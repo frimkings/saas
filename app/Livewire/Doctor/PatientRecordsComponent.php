@@ -3093,24 +3093,24 @@ public function deleteAppointment($appointmentId)
                 'state.lensType' => 'nullable|required_if:state.dispensing_required,true|string',
                 'state.objective_method' => 'nullable|in:auto_refraction,retinoscopy,cycloplegic_refraction,other',
                 'state.objective_od_sphere' => 'nullable|numeric|between:-20,20|multiple_of:0.25',
-                'state.objective_od_cylinder' => 'nullable|numeric|between:-10,10|multiple_of:0.25',
+                'state.objective_od_cylinder' => 'nullable|numeric|multiple_of:0.25',
                 'state.objective_od_axis' => ['nullable', 'integer', 'between:1,180', \Illuminate\Validation\Rule::requiredIf(fn () => (float) ($this->state['objective_od_cylinder'] ?? 0) !== 0.0)],
                 'state.objective_od_va' => 'nullable|string|max:20',
                 'state.objective_os_sphere' => 'nullable|numeric|between:-20,20|multiple_of:0.25',
-                'state.objective_os_cylinder' => 'nullable|numeric|between:-10,10|multiple_of:0.25',
+                'state.objective_os_cylinder' => 'nullable|numeric|multiple_of:0.25',
                 'state.objective_os_axis' => ['nullable', 'integer', 'between:1,180', \Illuminate\Validation\Rule::requiredIf(fn () => (float) ($this->state['objective_os_cylinder'] ?? 0) !== 0.0)],
                 'state.objective_os_va' => 'nullable|string|max:20',
                 'state.objective_notes' => 'nullable|string|max:2000',
-                'state.subjective_od_sphere' => 'required|numeric|between:-20,20|multiple_of:0.25',
-                'state.subjective_od_cylinder' => 'nullable|numeric|between:-10,10|multiple_of:0.25',
+                'state.subjective_od_sphere' => 'nullable|required_if:state.dispensing_required,true|required_with:state.subjective_od_cylinder,state.subjective_od_add,state.subjective_od_bcva|numeric|between:-20,20|multiple_of:0.25',
+                'state.subjective_od_cylinder' => 'nullable|numeric|multiple_of:0.25',
                 'state.subjective_od_axis' => ['nullable', 'integer', 'between:1,180', \Illuminate\Validation\Rule::requiredIf(fn () => (float) ($this->state['subjective_od_cylinder'] ?? 0) !== 0.0)],
                 'state.subjective_od_add' => 'nullable|numeric|between:0.5,4|multiple_of:0.25',
-                'state.subjective_od_bcva' => 'required|string|max:20',
-                'state.subjective_os_sphere' => 'required|numeric|between:-20,20|multiple_of:0.25',
-                'state.subjective_os_cylinder' => 'nullable|numeric|between:-10,10|multiple_of:0.25',
+                'state.subjective_od_bcva' => 'nullable|required_if:state.dispensing_required,true|string|max:20',
+                'state.subjective_os_sphere' => 'nullable|required_if:state.dispensing_required,true|required_with:state.subjective_os_cylinder,state.subjective_os_add,state.subjective_os_bcva|numeric|between:-20,20|multiple_of:0.25',
+                'state.subjective_os_cylinder' => 'nullable|numeric|multiple_of:0.25',
                 'state.subjective_os_axis' => ['nullable', 'integer', 'between:1,180', \Illuminate\Validation\Rule::requiredIf(fn () => (float) ($this->state['subjective_os_cylinder'] ?? 0) !== 0.0)],
                 'state.subjective_os_add' => 'nullable|numeric|between:0.5,4|multiple_of:0.25',
-                'state.subjective_os_bcva' => 'required|string|max:20',
+                'state.subjective_os_bcva' => 'nullable|required_if:state.dispensing_required,true|string|max:20',
                 'state.subjective_notes' => 'nullable|string|max:2000',
                 'state.dispensing_required' => 'nullable|boolean',
                 'state.refractionOD_near_va' => 'nullable|string|max:20',
@@ -3146,6 +3146,16 @@ public function deleteAppointment($appointmentId)
                 : (str_starts_with($field, 'state.subjective_') ? 'subjective' : 'dispensing');
             $this->dispatch('focus-refraction-error', field: $field);
             throw $e;
+        }
+
+        // Objective alone may be saved before the subjective is done, but not an empty refraction.
+        $hasPower = collect(['objective_od_sphere', 'objective_os_sphere', 'objective_od_cylinder', 'objective_os_cylinder', 'subjective_od_sphere', 'subjective_os_sphere'])
+            ->contains(fn ($key) => filled($this->state[$key] ?? null));
+        if (! $hasPower) {
+            $this->refractionSection = 'objective';
+            $this->addError('state.objective_od_sphere', 'Enter the objective or subjective findings before saving.');
+            $this->dispatch('focus-refraction-error', field: 'state.objective_od_sphere');
+            return;
         }
 
         if (config('tenancy.enabled')) {
@@ -3199,31 +3209,36 @@ public function deleteAppointment($appointmentId)
                 'objective_os_axis' => $this->state['objective_os_axis'] ?? null,
                 'objective_os_va' => $this->state['objective_os_va'] ?? null,
                 'objective_notes' => $this->state['objective_notes'] ?? null,
-                'subjective_od_sphere' => $this->state['subjective_od_sphere'],
+                'subjective_od_sphere' => $this->state['subjective_od_sphere'] ?? null,
                 'subjective_od_cylinder' => $this->state['subjective_od_cylinder'] ?? null,
                 'subjective_od_axis' => $this->state['subjective_od_axis'] ?? null,
                 'subjective_od_add' => $this->state['subjective_od_add'] ?? null,
-                'subjective_od_bcva' => $this->state['subjective_od_bcva'],
-                'subjective_os_sphere' => $this->state['subjective_os_sphere'],
+                'subjective_od_bcva' => $this->state['subjective_od_bcva'] ?? null,
+                'subjective_os_sphere' => $this->state['subjective_os_sphere'] ?? null,
                 'subjective_os_cylinder' => $this->state['subjective_os_cylinder'] ?? null,
                 'subjective_os_axis' => $this->state['subjective_os_axis'] ?? null,
                 'subjective_os_add' => $this->state['subjective_os_add'] ?? null,
-                'subjective_os_bcva' => $this->state['subjective_os_bcva'],
+                'subjective_os_bcva' => $this->state['subjective_os_bcva'] ?? null,
                 'subjective_notes' => $this->state['subjective_notes'] ?? null,
                 'dispensing_required' => (bool) ($this->state['dispensing_required'] ?? false),
                 'dispensing_authorized_by' => ($this->state['dispensing_required'] ?? false) ? ($existingRefraction?->dispensing_authorized_by ?? Auth::id()) : null,
                 'dispensing_authorized_at' => ($this->state['dispensing_required'] ?? false) ? ($existingRefraction?->dispensing_authorized_at ?? now()) : null,
                 // Keep legacy columns populated for job cards and older reports.
-                'refractionOD' => Refractions::formatPrescription($this->state['subjective_od_sphere'], $this->state['subjective_od_cylinder'] ?? null, $this->state['subjective_od_axis'] ?? null),
-                'refractionOS' => Refractions::formatPrescription($this->state['subjective_os_sphere'], $this->state['subjective_os_cylinder'] ?? null, $this->state['subjective_os_axis'] ?? null),
-                'refractionOD_distance_va' => $this->state['subjective_od_bcva'],
+                'refractionOD' => Refractions::formatPrescription($this->state['subjective_od_sphere'] ?? null, $this->state['subjective_od_cylinder'] ?? null, $this->state['subjective_od_axis'] ?? null),
+                'refractionOS' => Refractions::formatPrescription($this->state['subjective_os_sphere'] ?? null, $this->state['subjective_os_cylinder'] ?? null, $this->state['subjective_os_axis'] ?? null),
+                'refractionOD_distance_va' => $this->state['subjective_od_bcva'] ?? '',
                 'refractionOD_ADD' => $this->state['subjective_od_add'] ?? null,
                 'refractionOD_near_va' => $this->state['refractionOD_near_va'] ?? null,
-                'refractionOS_distance_va' => $this->state['subjective_os_bcva'],
+                'refractionOS_distance_va' => $this->state['subjective_os_bcva'] ?? '',
                 'refractionOS_ADD' => $this->state['subjective_os_add'] ?? null,
                 'refractionOS_near_va' => $this->state['refractionOS_near_va'] ?? null,
                 'refractionnotes' => $this->state['refractionnotes'] ?? null,
             ];
+
+            // Blank boxes arrive as '' and must be stored as null in the number columns.
+            foreach ($refractionData as $key => $value) {
+                if ($value === '' && preg_match('/_(sphere|cylinder|axis|add)$|^pd$/', $key)) $refractionData[$key] = null;
+            }
 
             $before = $existingRefraction ? clone $existingRefraction : null;
             $savedRefraction = Refractions::updateOrCreate(
