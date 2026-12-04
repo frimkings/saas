@@ -239,6 +239,68 @@
             </div>
             @endif
 
+            {{-- Old balances from the previous software paid in these dates: cash in now, billed under the old invoice date --}}
+            @if($oldBalances)
+            <div class="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+                    <span class="font-semibold"><i class="fas fa-history text-amber-600 mr-1" aria-hidden="true"></i>Old balances collected</span>
+                    <a href="{{ route('cashier.outstanding-balances') }}" class="text-sm">Outstanding balances &rarr;</a>
+                </div>
+                <div class="p-4">
+                    <div class="flex flex-wrap -mx-2 text-center">
+                        <div class="w-full md:w-auto md:flex-1 px-2 mb-2">
+                            <div class="text-sm text-slate-500">Collected in this period</div>
+                            <div class="text-sm font-semibold mb-0 text-green-700">{{ currency() }} {{ number_format($oldBalances['collected'], 2) }}</div>
+                        </div>
+                        <div class="w-full md:w-auto md:flex-1 px-2 mb-2">
+                            <div class="text-sm text-slate-500">Payments</div>
+                            <div class="text-sm font-semibold mb-0">{{ number_format($oldBalances['count']) }}</div>
+                        </div>
+                        <div class="w-full md:w-auto md:flex-1 px-2 mb-2">
+                            <div class="text-sm text-slate-500">Old balances still owed</div>
+                            <div class="text-sm font-semibold mb-0 text-amber-600">{{ currency() }} {{ number_format($oldBalances['owedNow'], 2) }}</div>
+                        </div>
+                    </div>
+
+                    @if($oldBalances['payments']->isNotEmpty())
+                        <div class="overflow-x-auto mt-2">
+                            <table class="ui-table text-sm">
+                                <thead>
+                                    <tr>
+                                        <th>Paid on</th>
+                                        <th>Patient</th>
+                                        <th>Old invoice</th>
+                                        <th class="text-right">Amount</th>
+                                        <th>Method</th>
+                                        <th>Received by</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach($oldBalances['payments'] as $payment)
+                                        <tr wire:key="old-balance-payment-{{ $payment->id }}">
+                                            <td class="whitespace-nowrap">{{ $payment->created_at->format('d M Y H:i') }}</td>
+                                            <td>{{ $payment->sale?->patient?->name ?? '—' }} @if($payment->sale?->patient?->pxnumber)<span class="text-slate-400">· {{ $payment->sale->patient->pxnumber }}</span>@endif</td>
+                                            <td class="whitespace-nowrap">#{{ $payment->sale?->old_invoice_number }} <span class="text-slate-400">· {{ $payment->sale?->created_at?->format('d M Y') }}</span>
+                                                @if($payment->sale && $payment->sale->payment_status !== 'paid')<span class="ml-1 text-xs text-amber-600">({{ currency() }} {{ number_format($payment->sale->remaining_balance, 2) }} left)</span>@endif
+                                            </td>
+                                            <td class="text-right font-semibold">{{ currency() }} {{ number_format($payment->amount, 2) }}</td>
+                                            <td>{{ \App\Support\PaymentMethods::label($payment->payment_method) }}</td>
+                                            <td>{{ $payment->collectedBy?->name ?? '—' }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+
+                    <div class="text-sm text-slate-500 mt-2">
+                        Balances brought in from the previous software. Each bill keeps the old invoice date, so it is not in this period's sales list or Net Revenue (that was earned before Nexus);
+                        the money collected is counted here, under Payment Methods and in the Cash Book on the day it was taken.
+                    </div>
+                </div>
+            </div>
+            @endif
+
             {{-- ════════════════════════════════════════════════ --}}
             {{-- OVERVIEW TAB                                     --}}
             {{-- ════════════════════════════════════════════════ --}}

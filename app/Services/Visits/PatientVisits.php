@@ -54,7 +54,7 @@ class PatientVisits
     public function summary(PatientVisit $visit): array
     {
         $sales = Sales::with([
-                'items.product.category', 'items.opticalProduct', 'paymentTransactions', 'insurer:id,name', 'user:id,name',
+                'items.product.category', 'items.opticalProduct', 'paymentTransactions.collectedBy:id,name', 'insurer:id,name', 'user:id,name',
             ])
             ->where('patient_visit_id', $visit->id)
             ->orderBy('created_at')
@@ -73,6 +73,15 @@ class PatientVisits
                     'subtotal' => (float) $item->subtotal,
                 ];
             }
+        }
+        // A balance brought in from the previous software has no item lines: it shows as one line of its own.
+        foreach ($live->filter->isOldBalance() as $sale) {
+            if ($sale->items->reject->is_empty_line->isNotEmpty()) continue;
+            $sections['Balance from previous software'][] = [
+                'name' => 'Invoice #'.$sale->old_invoice_number.' · '.$sale->created_at->format('d M Y'),
+                'quantity' => 1, 'refunded' => 0, 'on_hold' => false,
+                'price' => (float) $sale->total_amount, 'subtotal' => (float) $sale->total_amount,
+            ];
         }
         // Services first, then drugs, then everything else, as on the counter.
         $order = array_flip(['Consultation & services', 'Drugs', 'Frames, lenses & other items']);
@@ -109,7 +118,10 @@ class PatientVisits
             'refunded'     => $refunded,
             'balance'      => $balance,
             'settled'      => $live->isNotEmpty() && $balance <= 0.005,
-            'servedBy'     => $live->pluck('user.name')->filter()->unique()->values()->all(),
+            // An old balance was created in the owner's name by the import: whoever took the money served it.
+            'servedBy'     => $servedBy = $live->reject->isOldBalance()->pluck('user.name')->filter()->unique()->values()->all(),
+            'receivedBy'   => $live->flatMap(fn (Sales $sale) => $sale->paymentTransactions)->pluck('collectedBy.name')
+                ->filter()->unique()->reject(fn ($name) => in_array($name, $servedBy, true))->values()->all(),
         ];
     }
 

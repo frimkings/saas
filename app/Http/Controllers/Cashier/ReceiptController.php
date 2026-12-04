@@ -87,6 +87,7 @@ class ReceiptController extends Controller
                 'insurer:id,name',
                 'approvedBy:id,name',
                 'paymentTransactions:id,sale_id,amount,payment_method,notes,collected_by,created_at',
+                'paymentTransactions.collectedBy:id,name',
                 'adjustments:id,sale_id,type,amount,method,input_value,approved_by,created_by,reason,created_at',
             ]);
 

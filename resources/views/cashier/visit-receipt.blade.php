@@ -123,6 +123,7 @@
         <div>Please keep this receipt for your records.</div>
         <div class="divider"></div>
         @if($servedBy)<div>Served by: {{ implode(', ', $servedBy) }}</div>@endif
+        @if(! empty($receivedBy))<div>Received by: {{ implode(', ', $receivedBy) }}</div>@endif
         <div>{{ now()->format('M d, Y h:i A') }}</div>
     </div>
 </body>

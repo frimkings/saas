@@ -14,6 +14,11 @@
     $changeAmount = (float) ($change ?? 0);
     $insurerAmount = (float) ($sale->insurer_amount ?? 0);
     $balanceAmount = max(0, (float) $sale->total_amount - $insurerAmount - $amountPaid);
+    // An old balance from the previous software was created in the owner's name: it was served by whoever took the money here.
+    $oldBalance = $sale->isOldBalance();
+    $servedBy = $oldBalance ? null : ($sale->user->name ?? 'Staff');
+    $receivedBy = $sale->paymentTransactions->pluck('collectedBy.name')->filter()->unique()
+        ->reject(fn ($name) => $name === $servedBy)->values();
 @endphp
 
 @if($sale->is_refunded)
@@ -89,6 +94,15 @@
                     <td class="col-total">{{ number_format($item->shown_subtotal, 2) }}</td>
                 </tr>
             @endforeach
+            @if($oldBalance && $sale->items->reject->is_empty_line->isEmpty())
+                <tr>
+                    <td class="col-item" colspan="3">
+                        Balance from previous software
+                        <div class="small muted">Invoice #{{ $sale->old_invoice_number }} · {{ $sale->created_at->format('d M Y') }}</div>
+                    </td>
+                    <td class="col-total">{{ number_format($sale->total_amount, 2) }}</td>
+                </tr>
+            @endif
         </tbody>
     </table>
 
@@ -188,7 +202,8 @@
         <div>Thank you for your business!</div>
         <div>Please keep this receipt for your records.</div>
         <div class="divider"></div>
-        <div>Served by: {{ $sale->user->name ?? 'Staff' }}</div>
+        @if($servedBy)<div>Served by: {{ $servedBy }}</div>@endif
+        @if($receivedBy->isNotEmpty())<div>Received by: {{ $receivedBy->implode(', ') }}</div>@endif
         <div>{{ now()->format('M d, Y h:i A') }}</div>
     </div>
 </body>

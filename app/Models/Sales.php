@@ -132,6 +132,29 @@ public function isFullyPaid(): bool
     return $this->payment_status === 'paid';
 }
 
+/**
+ * A balance brought in from the previous software (iTestEMR "Outstanding balances"): a bill for the amount
+ * still owed, with no item lines, created in the owner's name by the import. Who serves it is whoever
+ * takes the payment in Nexus, and the money counts when it is collected (4 Dec 2026).
+ */
+public const OLD_BALANCE_PREFIX = 'ITE-INV-';
+
+public function isOldBalance(): bool
+{
+    return str_starts_with((string) $this->transaction_id, self::OLD_BALANCE_PREFIX);
+}
+
+/** The invoice number the previous software gave the balance, for receipts. */
+public function getOldInvoiceNumberAttribute(): ?string
+{
+    return $this->isOldBalance() ? substr((string) $this->transaction_id, strlen(self::OLD_BALANCE_PREFIX)) : null;
+}
+
+public function scopeOldBalances($query)
+{
+    return $query->where($query->qualifyColumn('transaction_id'), 'like', self::OLD_BALANCE_PREFIX.'%');
+}
+
 public function paymentTransactions()
 {
     // A bill can be paid at any branch (21 Nov 2026): every payment on it, wherever it was taken.

@@ -432,6 +432,48 @@ class ReportsComponent extends Component
         ];
     }
 
+    /* ---------------- OLD BALANCES COLLECTED ---------------- */
+
+    /**
+     * Balances brought in from the previous software that were paid in the picked dates (4 Dec 2026). Their
+     * bills keep the old invoice date, so they are not in this period's sales list or Net Revenue; the money
+     * is, here and in the cash reports, on the day it was taken. Null when nothing was collected and none is owed.
+     */
+    public function getOldBalancesProperty(): ?array
+    {
+        if ($this->activeTab === 'trash' || $this->purchaseType === 'direct') {
+            return null;
+        }
+        $anyBranch = \App\Support\BranchView::ids($this->branchView) !== null;
+        $onOldBalance = function ($q) use ($anyBranch) {
+            if ($anyBranch) $q->withoutGlobalScope('branch');
+            $q->oldBalances()->where('business_line', 'clinic');
+        };
+
+        $payments = \App\Support\BranchView::apply(PaymentTransaction::query(), $this->branchView)
+            ->whereBetween('created_at', [$this->fromDate . ' 00:00:00', $this->toDate . ' 23:59:59'])
+            ->whereHas('sale', $onOldBalance)
+            ->with(['sale' => fn ($q) => $q->withoutGlobalScope('branch')->select('id', 'transaction_id', 'patient_id', 'total_amount', 'amount_paid', 'insurer_amount', 'payment_status', 'created_at'),
+                'sale.patient:id,name,pxnumber', 'collectedBy:id,name'])
+            ->orderByDesc('created_at')
+            ->get();
+
+        $owed = round((float) \App\Support\BranchView::apply(Sales::query(), $this->branchView)->oldBalances()
+            ->where('business_line', 'clinic')->where('payment_status', 'partial')->where('is_refunded', false)
+            ->sum(DB::raw(Sales::PATIENT_BALANCE_SQL)), 2);
+
+        if ($payments->isEmpty() && $owed <= 0) {
+            return null;
+        }
+
+        return [
+            'collected' => round((float) $payments->sum('amount'), 2),
+            'count'     => $payments->count(),
+            'payments'  => $payments,
+            'owedNow'   => $owed,
+        ];
+    }
+
     /* ---------------- SALES BY ITEM ---------------- */
 
     public function getSalesByItemsProperty()
@@ -978,6 +1020,7 @@ class ReportsComponent extends Component
             'summary'         => $this->summary,
             'previous'        => $this->previousSummary,
             'insurance'       => $this->insuranceSummary,
+            'oldBalances'     => $this->oldBalances,
             'salesByItems'    => $this->analyticsView === 'items'      ? $this->salesByItems    : collect(),
             'salesByCategory' => $this->analyticsView === 'categories' ? $this->salesByCategory : collect(),
             'paymentMethods'  => $this->analyticsView === 'payments'   ? $this->paymentMethods  : collect(),
