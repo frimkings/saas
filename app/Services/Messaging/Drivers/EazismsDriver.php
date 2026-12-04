@@ -46,6 +46,23 @@ class EazismsDriver implements SmsDriver
         return ['success' => false, 'error' => ($body['message'] ?? $body['error'] ?? null) ?: ($raw !== '' ? $raw : 'Unknown gateway response.')];
     }
 
+    /**
+     * Make a connection error safe to show: Guzzle puts the full request URL, API key included,
+     * into its messages, and those reach clinic screens, SMS logs and the platform balance card.
+     */
+    public static function safeError(string $error): string
+    {
+        $error = preg_replace('/(api_key=)[^&\s"\']+/i', '$1***', $error);
+        $error = preg_replace('/\s*\(see https:\/\/curl\.se\/[^)]*\)/i', '', $error);
+        $error = preg_replace('/\s+for\s+https?:\/\/\S+$/i', '', $error);
+
+        if (preg_match('/cURL error 6\b.*?host:?\s*([^\s(]+)/i', $error, $m)) {
+            return "Could not reach the SMS provider ({$m[1]}): its address did not resolve. This is on the provider's side; try again later.";
+        }
+
+        return trim($error);
+    }
+
     public function send(SmsCredentials $credentials, string $to, string $message): array
     {
         $query = [
@@ -77,7 +94,7 @@ class EazismsDriver implements SmsDriver
             return ['success' => false, 'error' => ($body['message'] ?? $body['error'] ?? null) ?: $raw];
         } catch (\Exception $e) {
             // Timeouts, DNS and 5xx responses are worth retrying; 4xx rejections are not.
-            return ['success' => false, 'error' => $e->getMessage(), 'retryable' => true];
+            return ['success' => false, 'error' => self::safeError($e->getMessage()), 'retryable' => true];
         }
     }
 
@@ -97,7 +114,7 @@ class EazismsDriver implements SmsDriver
 
             return ['success' => true, 'response' => $body];
         } catch (\Exception $e) {
-            return ['success' => false, 'error' => $e->getMessage()];
+            return ['success' => false, 'error' => self::safeError($e->getMessage())];
         }
     }
 }

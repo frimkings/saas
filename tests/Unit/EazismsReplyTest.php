@@ -40,4 +40,16 @@ class EazismsReplyTest extends TestCase
         $this->assertFalse($this->read('{"status":"success","error":"Number blacklisted"}')['success']);
         $this->assertSame('Unknown gateway response.', $this->read('')['error']);
     }
+
+    public function test_connection_errors_never_show_the_api_key(): void
+    {
+        $dns = 'cURL error 6: Could not resolve host: dashboard.eazismspro.com (see https://curl.se/libcurl/c/libcurl-errors.html) for https://dashboard.eazismspro.com/sms/api?action=send-sms&api_key=SECRETKEY123&to=233200000000&sms=Hi';
+        $safe = EazismsDriver::safeError($dns);
+        $this->assertStringNotContainsString('SECRETKEY123', $safe);
+        $this->assertStringContainsString('Could not reach the SMS provider (dashboard.eazismspro.com)', $safe);
+
+        $other = EazismsDriver::safeError('Server error: `GET https://x.test/sms/api?action=check-balance&api_key=SECRETKEY123&response=json` resulted in a 500');
+        $this->assertStringNotContainsString('SECRETKEY123', $other);
+        $this->assertStringContainsString('api_key=***', $other);
+    }
 }
