@@ -86,7 +86,8 @@ class Product extends Model
 
     public function scopeTrackingBatchExpiry($query)
     {
-        return $query->whereHas('category', fn ($c) => $c->trackingBatchExpiry());
+        // The products are already limited to the clinic; the category's own clinic filter would hide everything in a console command.
+        return $query->whereHas('category', fn ($c) => $c->withoutGlobalScope('clinic')->trackingBatchExpiry());
     }
 
     /** Products that need a batch and dates but are missing one of them (imported from old software, or cleared placeholders). */
