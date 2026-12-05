@@ -51,8 +51,8 @@ class RxSlipPrintTest extends TestCase
         $this->drug($visit);
 
         $this->signIn($this->staff('Secretary'));
-        $this->get(route('frontdesk.rx.spectacle', $visit))->assertOk()->assertHeader('content-type', 'application/pdf');
-        $this->get(route('frontdesk.rx.drug', $visit))->assertOk()->assertHeader('content-type', 'application/pdf');
+        $this->get(route('frontdesk.rx.spectacle', $visit))->assertOk()->assertSee('Spectacle Prescription')->assertSee('window.print()', false);
+        $this->get(route('frontdesk.rx.drug', $visit))->assertOk()->assertSee('Medicines to buy at a pharmacy')->assertSee('thermal', false);
         $this->get(route('refraction.print', $visit))->assertForbidden();
 
         $this->signIn($this->staff('Cashier'));

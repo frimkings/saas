@@ -140,7 +140,17 @@ class PatientMedicalRecordController extends Controller
         $refraction = $consultation->refraction()->first();
         abort_unless($refraction, 404, 'No refraction was recorded for this consultation.');
 
-        return $this->spectacleSlip($consultation, $prints->record($consultation, RxSlipPrint::SPECTACLE, collect([$refraction])));
+        $isCopy = $prints->record($consultation, RxSlipPrint::SPECTACLE, collect([$refraction]));
+        $consultation->load(['patient', 'doctor', 'user']);
+
+        // The front desk prints on the 80mm thermal printer, like the receipts and the optical job card (5 Dec 2026).
+        return view('clinical.thermal.spectacle-rx', [
+            'consultation' => $consultation,
+            'refraction'   => $refraction,
+            'patient'      => $consultation->patient,
+            'settings'     => Setting::getSettings(),
+            'isCopy'       => $isCopy,
+        ]);
     }
 
     /** Front desk: the drug slip, as above. Refused when the visit has no drugs to buy at a pharmacy. */
@@ -149,7 +159,18 @@ class PatientMedicalRecordController extends Controller
         $items = $consultation->outsidePrescriptions()->orderBy('id')->get();
         abort_if($items->isEmpty(), 404, 'No drugs to buy at a pharmacy were prescribed at this visit.');
 
-        return $this->drugSlip($consultation, $prints->record($consultation, RxSlipPrint::DRUG, $items));
+        $isCopy = $prints->record($consultation, RxSlipPrint::DRUG, $items);
+        $consultation->load(['patient', 'doctor', 'user']);
+
+        // Thermal, as the spectacle slip above.
+        return view('clinical.thermal.drug-rx', [
+            'consultation' => $consultation,
+            'outsideItems' => $items,
+            'patient'      => $consultation->patient,
+            'doctor'       => $consultation->doctor,
+            'settings'     => Setting::getSettings(),
+            'isCopy'       => $isCopy,
+        ]);
     }
 
     public function printPrescription(Consultations $consultation)
