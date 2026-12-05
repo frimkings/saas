@@ -81,6 +81,10 @@ class PrescriptionSlipsTest extends TestCase
         $two = $this->get(route('refraction.print', $consultation))->assertOk();
         $this->assertSame([842, 595], $this->mediaBox($two->getContent()), 'A4 landscape, two copies');
 
+        Livewire::test(ReceiptSettingsComponent::class)->set('prescription_paper', Slip::THERMAL)->call('save')->assertHasNoErrors();
+        $this->get(route('refraction.print', $consultation))->assertOk()->assertSee('Spectacle Prescription')->assertSee('size: 80mm', false);
+        Setting::getSettings()->update(['prescription_paper' => Slip::A4_TWO]);
+
         $html = view('pdf.refraction-slip', ['consultation' => $consultation, 'refraction' => Refractions::first(), 'patient' => $consultation->patient,
             'settings' => Setting::getSettings(), 'paper' => Slip::A4_TWO])->render();
         $this->assertStringContainsString('Patient copy', $html);
@@ -98,6 +102,11 @@ class PrescriptionSlipsTest extends TestCase
 
         Setting::getSettings()->update(['prescription_paper' => Slip::A4_TWO]);
         $this->assertSame([842, 595], $this->mediaBox($this->get(route('doctor.prescription.print', $consultation))->assertOk()->getContent()));
+
+        // 5 Dec 2026: or on the 80mm receipt printer, as the front desk slips.
+        Setting::getSettings()->update(['prescription_paper' => Slip::THERMAL]);
+        $this->get(route('doctor.prescription.print', $consultation))->assertOk()
+            ->assertSee('Medicines to buy at a pharmacy')->assertSee('size: 80mm', false);
     }
 
     public function test_staff_without_a_clinical_role_cannot_print_a_refraction(): void

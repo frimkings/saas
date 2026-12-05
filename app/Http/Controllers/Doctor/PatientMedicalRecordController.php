@@ -190,6 +190,12 @@ class PatientMedicalRecordController extends Controller
         $filename = 'Drug_Prescription_' . ($patientName ?: 'patient') . '_' . $consultation->created_at->format('Ymd') . '.pdf';
 
         $paper = \App\Support\Clinical\Slip::paper($settings);
+        if ($paper === \App\Support\Clinical\Slip::THERMAL) {
+            return view('clinical.thermal.drug-rx', [
+                'consultation' => $consultation, 'outsideItems' => $outsideItems, 'patient' => $consultation->patient,
+                'doctor' => $consultation->doctor, 'settings' => $settings, 'isCopy' => $isCopy,
+            ]);
+        }
         $pdf = Pdf::loadView('pdf.prescription-slip', [
             'consultation' => $consultation,
             'patient'      => $consultation->patient,
@@ -203,7 +209,7 @@ class PatientMedicalRecordController extends Controller
         return $pdf->stream($filename);
     }
 
-    /** The spectacle prescription on A5 (or two copies on A4), for the patient to take to an optical lab. */
+    /** The spectacle prescription on A5, two copies on A4 or 80mm thermal (Settings), for the patient to take to an optical lab. */
     public function printRefraction(Consultations $consultation)
     {
         abort_unless(\App\Support\Access\Access::can('clinical.print'), 403);
@@ -219,6 +225,12 @@ class PatientMedicalRecordController extends Controller
 
         $settings = Setting::getSettings();
         $paper = \App\Support\Clinical\Slip::paper($settings);
+        if ($paper === \App\Support\Clinical\Slip::THERMAL) {
+            return view('clinical.thermal.spectacle-rx', [
+                'consultation' => $consultation, 'refraction' => $refraction, 'patient' => $consultation->patient,
+                'settings' => $settings, 'isCopy' => $isCopy,
+            ]);
+        }
         $filename = 'Spectacle_Prescription_' . (Str::slug($consultation->patient->name ?? '') ?: 'patient') . '_' . $consultation->created_at->format('Ymd') . '.pdf';
 
         return Pdf::loadView('pdf.refraction-slip', [

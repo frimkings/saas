@@ -37,8 +37,9 @@
                             </select>
                             @error('prescription_paper') <span class="text-red-700 text-sm">{{ $message }}</span> @enderror
                             <small class="mt-1 block text-xs text-slate-500">
-                                How the spectacle prescription (Print Refraction) and the drug prescription print. Choose A4 if the printer has no A5 paper:
-                                each sheet then holds a patient copy and a clinic copy, to cut along the dashed line.
+                                How the doctor's spectacle prescription (Print Refraction) and drug prescription print. Choose A4 if the printer has no A5 paper:
+                                each sheet then holds a patient copy and a clinic copy, to cut along the dashed line. Choose 80mm thermal to print them on the receipt printer.
+                                The Spectacle Rx and Drug Rx slips printed at Clearance and the Registry Hub always print on the 80mm thermal printer.
                             </small>
                         </div>
 

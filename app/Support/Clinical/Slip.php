@@ -15,7 +15,12 @@ class Slip
 {
     public const A5 = 'a5';
     public const A4_TWO = 'a4_two';
-    public const PAPERS = [self::A5 => 'A5 (one slip per sheet)', self::A4_TWO => 'A4, two copies side by side (patient and clinic)'];
+    public const THERMAL = 'thermal';
+    public const PAPERS = [
+        self::A5 => 'A5 (one slip per sheet)',
+        self::A4_TWO => 'A4, two copies side by side (patient and clinic)',
+        self::THERMAL => '80mm thermal (receipt printer)',
+    ];
 
     /** A spectacle prescription is good for two years (one for children); a drug prescription for 30 days. */
     public static function spectaclesValidUntil(CarbonInterface $examined, ?int $age): CarbonInterface
