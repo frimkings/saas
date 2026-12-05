@@ -42,7 +42,8 @@ class ClinicQaFixesTest extends TestCase
         $service = Product::where('name', 'General Consultation')->sole();
         $this->assertTrue($service->made_to_order);
         $this->assertSame(0, (int) $service->quantity);
-        $this->assertStringStartsWith('SVC-', $service->batch_number);
+        $this->assertNull($service->batch_number, 'a service keeps no batch number or dates');
+        $this->assertNull($service->expiry_date);
         $this->assertSame(0.0, (float) $service->cost_price);
 
         // A drug still needs its stock details.

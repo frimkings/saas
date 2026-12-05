@@ -250,7 +250,7 @@ class ExternalImportCloudifyTest extends TestCase
         $products = DB::table('products')->join('categories', 'categories.id', '=', 'products.category_id')->where('products.clinic_id', $this->clinic->id)->orderBy('products.name')->get(['products.name', 'products.quantity', 'products.selling_price', 'categories.name as category', 'categories.type']);
         $this->assertSame([['Ciprofloxacin', 0, 'Drugs', 'drug'], ['Consultation', 0, 'Services', 'service']], $products->map(fn ($p) => [$p->name, (int) $p->quantity, $p->category, $p->type])->all());
         $cipro = DB::table('products')->where('name', 'Ciprofloxacin')->first();
-        $this->assertSame(['CLD-1', today()->toDateString(), today()->addYears(2)->toDateString()], [$cipro->batch_number, $cipro->manufacture_date, $cipro->expiry_date], 'the fields every product here must have');
+        $this->assertSame([null, null, null], [$cipro->batch_number, $cipro->manufacture_date, $cipro->expiry_date], 'no made-up batch or dates: the drug is flagged instead');
         $this->assertEquals(0, $cipro->cost_price);
         $this->assertDatabaseHas('legacy_expenses', ['clinic_id' => $this->clinic->id, 'expense_date' => '2024-03-08', 'amount' => 100, 'description' => 'Dispenser bottle',
             'category' => 'Drinking water', 'reference' => 'CLD-7', 'source' => 'cloudify']);
@@ -322,17 +322,6 @@ class ExternalImportCloudifyTest extends TestCase
         $this->assertSame(3, ExternalImportBatch::sole()->analysis['patients']['total']);
     }
 
-    public function test_batch_numbers_stay_unique_and_valid(): void
-    {
-        $taken = ['cld-7125' => true];
-        $a = \App\Services\ExternalImport\CloudifyImport::productDefaults('7125', now()->addDay(), $taken);
-        $b = \App\Services\ExternalImport\CloudifyImport::productDefaults('ABCDEFGHIJKLMNOP', now()->subYear(), $taken);
-        $this->assertSame('CLD-7125-2', $a['batch_number']);
-        $this->assertSame(today()->toDateString(), $a['manufacture_date'], 'never in the future');
-        $this->assertSame('CLD-ABCDEFGHI', $b['batch_number']);
-        foreach ([$a, $b] as $d) $this->assertTrue(strlen($d['batch_number']) >= 4 && strlen($d['batch_number']) <= 15 && $d['expiry_date'] > $d['manufacture_date']);
-    }
-
     public function test_the_patient_record_lists_old_payments_apart_from_bills(): void
     {
         $this->imported();
@@ -355,8 +344,9 @@ class ExternalImportCloudifyTest extends TestCase
         $otherClearance = CashierPatientClearance::create(['user_id' => $this->doctor->id, 'patient_id' => $other->id, 'payment_status' => 'Paid', 'doctor_status' => false, 'clearance_date' => now()->toDateString()]);
         Livewire::test(PatientRecordsComponent::class, ['clearance' => $otherClearance])->assertDontSee('Previous Software Payments');
 
-        // Imported products have what the Products page needs (batch, dates), so it opens.
-        Livewire::test(\App\Livewire\Admin\ProductsComponent::class)->assertOk()->assertSee('Ciprofloxacin')->assertSee('CLD-1');
+        // Imported drugs have no batch or dates yet: the Products page opens and flags them.
+        Livewire::test(\App\Livewire\Admin\ProductsComponent::class)->assertOk()->assertSee('Ciprofloxacin')->assertSee('Missing batch/expiry')
+            ->set('activeTab', 'missing-batch')->assertSee('Ciprofloxacin')->assertDontSee('Consultation');
     }
 
     public function test_the_prescription_tab_lists_previous_medications_and_adds_one_again(): void

@@ -75,10 +75,25 @@ class Product extends Model
             return false;
         }
 
-        $type = strtolower((string) ($category->type ?? ''));
-        $name = strtolower((string) ($category->name ?? ''));
+        return Category::isDrugType($category->type, $category->name);
+    }
 
-        return $type === 'drug' || in_array($name, ['drug', 'drugs', 'medication', 'medications'], true);
+    /** Drugs (and categories the owner switched on) need a batch number, manufacture date and expiry date; others leave them empty. */
+    public function tracksBatchExpiry(): bool
+    {
+        return (bool) $this->category?->tracksBatchExpiry();
+    }
+
+    public function scopeTrackingBatchExpiry($query)
+    {
+        return $query->whereHas('category', fn ($c) => $c->trackingBatchExpiry());
+    }
+
+    /** Products that need a batch and dates but are missing one of them (imported from old software, or cleared placeholders). */
+    public function scopeMissingBatchExpiry($query)
+    {
+        return $query->trackingBatchExpiry()->where(fn ($q) => $q->whereNull('batch_number')->orWhere('batch_number', '')
+            ->orWhereNull('manufacture_date')->orWhereNull('expiry_date'));
     }
 
     /**

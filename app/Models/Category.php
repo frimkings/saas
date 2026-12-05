@@ -15,6 +15,7 @@ class Category extends Model
         'user_id',
         'name',
         'type',
+        'tracks_batch_expiry',
         'description',
         'is_active',
         'part_payment',
@@ -23,6 +24,7 @@ class Category extends Model
 
     protected $casts = [
         'is_active' => 'boolean',
+        'tracks_batch_expiry' => 'boolean',
         'part_payment' => 'boolean',
         'part_payment_min_percent' => 'integer',
     ];
@@ -42,6 +44,30 @@ class Category extends Model
         $name = strtolower((string) $name);
 
         return in_array($type, ['frame', 'lens'], true) || str_contains($name, 'frame') || str_contains($name, 'lens');
+    }
+
+    /** Names that make a category a drug category whatever its type (the same test as Product::isDrugCategory()). */
+    public const DRUG_NAMES = ['drug', 'drugs', 'medication', 'medications'];
+
+    public static function isDrugType(?string $type, ?string $name): bool
+    {
+        return strtolower((string) $type) === 'drug' || in_array(strtolower(trim((string) $name)), self::DRUG_NAMES, true);
+    }
+
+    /**
+     * Whether this category's products need a batch number, manufacture date and expiry date.
+     * Always for drugs; for anything else only when the owner switched it on (solutions, consumables).
+     */
+    public function tracksBatchExpiry(): bool
+    {
+        return self::isDrugType($this->type, $this->name) || (bool) $this->tracks_batch_expiry;
+    }
+
+    /** Categories whose products need a batch and dates, as a query condition (mirrors tracksBatchExpiry()). */
+    public function scopeTrackingBatchExpiry($query)
+    {
+        return $query->where(fn ($q) => $q->where('type', 'drug')->orWhere('tracks_batch_expiry', true)
+            ->orWhereIn(\Illuminate\Support\Facades\DB::raw('LOWER(name)'), self::DRUG_NAMES));
     }
 
     /** Share of an item's price the patient may leave owing (0 when part payment is off). */

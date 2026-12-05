@@ -23,7 +23,6 @@ class AddMadeToOrderProductsCommand extends Command
     protected $signature = 'products:add-made-to-order {clinic : The clinic id} {file : CSV of names and prices}
         {--category=Lenses : The clinic\'s category to put them in}
         {--create-category= : If the clinic has no such category, create it with this type (lens, drug, frame, product)}
-        {--prefix=LNS : Batch number prefix}
         {--stocked : Counted stock instead of made to order (a drug; book the count with stock:opening)}
         {--update-costs : Also set the cost price of products already in this category (selling prices stay; a blank or 0 cost is ignored)}
         {--allow-unpriced : Also add rows with no selling price, not on sale (no stock, not made to order) until priced; with --update-costs a later price in the file puts them on sale}
@@ -133,23 +132,15 @@ class AddMadeToOrderProductsCommand extends Command
 
     private function add(Category $category, string $name, float $sell, float $cost): void
     {
-        $prefix = strtoupper((string) $this->option('prefix'));
-        $n = 1;
-        do {
-            $batch = $prefix.'-'.str_pad((string) $n++, 3, '0', STR_PAD_LEFT);
-        } while (Product::withTrashed()->where('batch_number', $batch)->exists());
-
         $product = Product::create([
             'user_id' => $this->userId,
             'name' => $name,
             'category_id' => $category->id,
-            'batch_number' => $batch,
             'quantity' => 0,
             'made_to_order' => $sell > 0 && ! $this->option('stocked'),
             'cost_price' => $cost,
             'selling_price' => $sell,
-            'manufacture_date' => now()->toDateString(),
-            'expiry_date' => $this->option('stocked') ? now()->addYears(2)->toDateString() : '2099-12-31',
+            // No made-up batch or dates: drugs show under "Missing batch/expiry" until the real ones are entered.
         ]);
 
         $kind = $product->made_to_order ? 'made to order' : 'stocked';

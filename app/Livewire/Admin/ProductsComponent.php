@@ -86,26 +86,27 @@ class ProductsComponent extends Component
         $this->clearSelection();
     }
 
-    public function updatingPage()
-    {
-        $this->clearSelection();
-    }
-
+    /** The header box ticks or unticks this page's rows; ticks on other pages are kept. */
     public function updatedSelectAllPage($value)
     {
-        if (!$value) {
-            $this->selectedProductIds = [];
-            return;
-        }
+        $pageIds = $this->currentPageProductIds();
+        $selected = $this->selectedIds();
 
-        $this->selectedProductIds = $this->currentPageProductIds();
+        $this->selectedProductIds = $value
+            ? array_values(array_unique(array_merge($selected, $pageIds)))
+            : array_values(array_diff($selected, $pageIds));
     }
 
-    public function updatedSelectedProductIds()
+    /** Ticks every product the current tab, search and category show, on all pages. */
+    public function selectAllMatching(): void
     {
-        $pageIds = $this->currentPageProductIds();
-        $selected = array_map('intval', $this->selectedProductIds);
-        $this->selectAllPage = !empty($pageIds) && empty(array_diff($pageIds, $selected));
+        $this->selectedProductIds = $this->getFilteredQuery()->reorder()->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $this->selectAllPage = true;
+    }
+
+    private function selectedIds(): array
+    {
+        return collect($this->selectedProductIds)->map(fn ($id) => (int) $id)->filter()->unique()->values()->all();
     }
 
     public function clearSelection()
@@ -274,22 +275,47 @@ class ProductsComponent extends Component
         return $category && ($category->type === 'service' || stripos((string) $category->name, 'service') !== false);
     }
 
-    /**
-     * A service has no stock, batch or expiry: it is never counted (made to order), and the fields the
-     * products table still needs get defaults so the form doesn't ask for them.
-     */
+    /** A service has no stock: it is never counted (made to order) and may cost nothing to provide. */
     private function fillServiceDefaults(): void
     {
         if (! $this->isService) return;
         $this->state['made_to_order'] = true;
         $this->state['quantity'] = 0;
-        if (trim((string) ($this->state['batch_number'] ?? '')) === '') {
-            do { $batch = 'SVC-'.strtoupper(\Illuminate\Support\Str::random(6)); } while (Product::where('batch_number', $batch)->exists());
-            $this->state['batch_number'] = $batch;
-        }
-        if (empty($this->state['manufacture_date'])) $this->state['manufacture_date'] = now()->toDateString();
-        if (empty($this->state['expiry_date']) || $this->state['expiry_date'] <= $this->state['manufacture_date']) $this->state['expiry_date'] = '2099-12-31';
         if ($this->state['cost_price'] === '' || $this->state['cost_price'] === null) $this->state['cost_price'] = 0;
+    }
+
+    /** Whether the chosen category's products need a batch number and dates (always for drugs; owner's choice for others). */
+    public function getTracksBatchExpiryProperty(): bool
+    {
+        if (empty($this->state['category_id'])) return false;
+
+        return (bool) Category::find($this->state['category_id'])?->tracksBatchExpiry();
+    }
+
+    /** Batch, manufacture and expiry rules: required for tracked categories, otherwise not asked (and saved empty). */
+    private function batchExpiryRules(?int $ignoreId = null): array
+    {
+        if (! $this->tracksBatchExpiry) {
+            return ['batch_number' => 'nullable', 'manufacture_date' => 'nullable', 'expiry_date' => 'nullable'];
+        }
+
+        return [
+            'batch_number' => ['required', 'string', 'min:4', 'max:15',
+                Rule::unique('products', 'batch_number')->where('clinic_id', Product::clinicIdForWrite())->ignore($ignoreId)],
+            'manufacture_date' => 'required|date|date_format:Y-m-d|before:expiry_date',
+            'expiry_date' => 'required|date|date_format:Y-m-d|after:manufacture_date',
+        ];
+    }
+
+    /** Untracked products keep no batch or dates, so nothing made-up shows in lists, exports or expiry alerts. */
+    private function batchExpiryValues(array $validated): array
+    {
+        if (! $this->tracksBatchExpiry) {
+            return ['batch_number' => null, 'manufacture_date' => null, 'expiry_date' => null] + $validated;
+        }
+        $validated['batch_number'] = trim((string) $validated['batch_number']);
+
+        return $validated;
     }
 
     /** Services may cost the clinic nothing to provide; stocked products need a cost. */
@@ -384,17 +410,15 @@ class ProductsComponent extends Component
         $clinicId = Product::clinicIdForWrite();
         $validatedData = Validator::make($this->state, [
             'name' => ['required', 'string', Rule::unique('products', 'name')->where('clinic_id', $clinicId)],
-            'batch_number' => ['required', 'string', 'min:4', 'max:15', Rule::unique('products', 'batch_number')->where('clinic_id', $clinicId)],
             'category_id' => ['required', Rule::exists('categories', 'id')->where('clinic_id', $clinicId)],
-            'expiry_date' => 'required|date|date_format:Y-m-d|after:manufacture_date',
-            'manufacture_date' => 'required|date|date_format:Y-m-d|before:expiry_date',
             'quantity' => $this->quantityRule(1),
             'made_to_order' => 'boolean',
             'cost_price' => $this->costRule(),
             'selling_price' => 'required|numeric|min:0.01|gte:cost_price',
-        ], [
+        ] + $this->batchExpiryRules(), [
             'selling_price.gte' => 'The selling price cannot be below the cost price.',
         ])->validate();
+        $validatedData = $this->batchExpiryValues($validatedData);
 
         $validatedData['user_id'] = Auth::id();
         $validatedData['optical_category_id'] = null;
@@ -423,11 +447,11 @@ class ProductsComponent extends Component
 
         $this->state = [
             'name'             => $this->editingProduct->name,
-            'batch_number'     => $this->editingProduct->batch_number,
+            'batch_number'     => $this->editingProduct->batch_number ?? '',
             'category_id'      => $this->editingProduct->category_id,
             'optical_category_id' => null,
-            'manufacture_date' => $this->editingProduct->manufacture_date->format('Y-m-d'),
-            'expiry_date'      => $this->editingProduct->expiry_date->format('Y-m-d'),
+            'manufacture_date' => $this->editingProduct->manufacture_date?->format('Y-m-d') ?? '',
+            'expiry_date'      => $this->editingProduct->expiry_date?->format('Y-m-d') ?? '',
             'quantity'         => $this->editingProduct->quantity,
             'made_to_order'    => (bool) $this->editingProduct->made_to_order,
             'cost_price'       => $cost,
@@ -455,17 +479,15 @@ class ProductsComponent extends Component
         $clinicId = Product::clinicIdForWrite();
         $validatedData = Validator::make($this->state, [
             'name' => ['required', 'string', Rule::unique('products', 'name')->where('clinic_id', $clinicId)->ignore($this->editingProduct->id)],
-            'batch_number' => ['required', 'string', 'min:4', 'max:15', Rule::unique('products', 'batch_number')->where('clinic_id', $clinicId)->ignore($this->editingProduct->id)],
             'category_id' => ['required', Rule::exists('categories', 'id')->where('clinic_id', $clinicId)],
-            'expiry_date' => 'required|date|date_format:Y-m-d|after:manufacture_date',
-            'manufacture_date' => 'required|date|date_format:Y-m-d|before:expiry_date',
             'quantity' => $this->quantityRule(0),
             'made_to_order' => 'boolean',
             'cost_price' => $this->costRule(),
             'selling_price' => 'required|numeric|min:0.01|gte:cost_price',
-        ], [
+        ] + $this->batchExpiryRules($this->editingProduct->id), [
             'selling_price.gte' => 'The selling price cannot be below the cost price.',
         ])->validate();
+        $validatedData = $this->batchExpiryValues($validatedData);
 
         $validatedData['optical_category_id'] = null;
         $validatedData += $this->drugFields();
@@ -568,9 +590,13 @@ class ProductsComponent extends Component
     public function exportCsv()
     {
         abort_if(!\App\Services\LicenseService::has(\App\Support\Feature::PRODUCT_IMPORT), 403);
-        $products = $this->getFilteredQuery()->get();
-        
-        $filename = 'products_' . $this->activeTab . '_' . now()->format('Y-m-d_His') . '.csv';
+        // With products ticked (on any page), only those are exported; otherwise everything the list shows.
+        $selected = $this->selectedIds();
+        $products = $selected
+            ? Product::query()->with('category')->notScans()->whereIn('id', $selected)->orderBy('name')->get()
+            : $this->getFilteredQuery()->get();
+
+        $filename = 'products_' . ($selected ? 'selected' : $this->activeTab) . '_' . now()->format('Y-m-d_His') . '.csv';
         $headers = [
             'Content-Type' => 'text/csv',
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
@@ -588,10 +614,11 @@ class ProductsComponent extends Component
 
             // Add data
             foreach ($products as $product) {
-                $expiryDate = $product->expiry_date->startOfDay();
+                // Products that keep no expiry (frames, lenses, services) leave the date cells empty.
+                $expiryDate = $product->expiry_date?->copy()->startOfDay();
                 $today = Carbon::today();
-                $isExpired = $expiryDate->lt($today);
-                $daysToExpiry = $isExpired ? 0 : $today->diffInDays($expiryDate);
+                $isExpired = $expiryDate && $expiryDate->lt($today);
+                $daysToExpiry = $expiryDate ? ($isExpired ? 0 : (int) $today->diffInDays($expiryDate)) : '';
                 $status = $this->getProductStatus($product);
                 
                 fputcsv($file, [
@@ -602,8 +629,8 @@ class ProductsComponent extends Component
                     $product->quantity,
                     $product->cost_price,
                     $product->selling_price,
-                    $product->manufacture_date,
-                    $product->expiry_date,
+                    $product->manufacture_date?->toDateString() ?? '',
+                    $product->expiry_date?->toDateString() ?? '',
                     $isExpired ? 'Expired' : $daysToExpiry,
                     $status
                 ]);
@@ -668,22 +695,22 @@ class ProductsComponent extends Component
             // A service row needs only a name, category and price, as on the form.
             $isService = $category->type === 'service' || stripos((string) $category->name, 'service') !== false;
             if ($isService) {
-                if (trim((string) $payload['batch_number']) === '') {
-                    do { $payload['batch_number'] = 'SVC-' . strtoupper(\Illuminate\Support\Str::random(6)); } while (Product::where('batch_number', $payload['batch_number'])->exists());
-                }
                 $payload['quantity'] = 0;
-                $payload['manufacture_date'] = $payload['manufacture_date'] ?: now()->toDateString();
-                $payload['expiry_date'] = $payload['expiry_date'] ?: '2099-12-31';
                 $payload['cost_price'] = ($payload['cost_price'] === null || $payload['cost_price'] === '') ? 0 : $payload['cost_price'];
+            }
+            // Batch and dates only for drugs (and categories set to keep them); other rows leave them empty.
+            $tracked = $category->tracksBatchExpiry();
+            if (! $tracked) {
+                $payload['batch_number'] = $payload['manufacture_date'] = $payload['expiry_date'] = null;
             }
 
             $clinicId = Product::clinicIdForWrite();
             $validator = Validator::make($payload, [
                 'name' => ['required', 'string', 'max:255', Rule::unique('products', 'name')->where('clinic_id', $clinicId)],
-                'batch_number' => ['required', 'string', 'min:4', 'max:15', Rule::unique('products', 'batch_number')->where('clinic_id', $clinicId)],
+                'batch_number' => $tracked ? ['required', 'string', 'min:4', 'max:15', Rule::unique('products', 'batch_number')->where('clinic_id', $clinicId)] : 'nullable',
                 'category_id' => ['required', Rule::exists('categories', 'id')->where('clinic_id', $clinicId)],
-                'expiry_date' => 'required|date|date_format:Y-m-d|after:manufacture_date',
-                'manufacture_date' => 'required|date|date_format:Y-m-d|before:expiry_date',
+                'expiry_date' => $tracked ? 'required|date|date_format:Y-m-d|after:manufacture_date' : 'nullable',
+                'manufacture_date' => $tracked ? 'required|date|date_format:Y-m-d|before:expiry_date' : 'nullable',
                 'quantity' => 'required|integer|min:0|max:10000',
                 'cost_price' => $isService ? 'required|numeric|min:0' : 'required|numeric|min:0.01',
                 'selling_price' => 'required|numeric|min:0.01|gte:cost_price',
@@ -760,16 +787,14 @@ class ProductsComponent extends Component
             return 'Made to order';
         }
 
-        $expiryDate = $product->expiry_date->startOfDay();
+        $expiryDate = $product->expiry_date?->copy()->startOfDay();
         $today = Carbon::today();
 
-        if ($expiryDate->lt($today)) {
+        if ($expiryDate && $expiryDate->lt($today)) {
             return 'Expired';
         }
 
-        $daysToExpiry = $today->diffInDays($expiryDate);
-
-        if ($daysToExpiry <= 120) {
+        if ($expiryDate && $today->diffInDays($expiryDate) <= 120) {
             return 'Expiring Soon';
         }
 
@@ -831,6 +856,11 @@ class ProductsComponent extends Component
             case 'expired':
                 // Products that expired before today
                 $query->stocked()->whereDateIndexed('expiry_date', '<', Carbon::today());
+                break;
+
+            case 'missing-batch':
+                // Drugs (and categories set to keep them) still waiting for a batch number or dates.
+                $query->missingBatchExpiry();
                 break;
 
             case 'no-form':
@@ -915,6 +945,9 @@ class ProductsComponent extends Component
     public function render()
     {
         $products = $this->getFilteredQuery()->paginate(10);
+        // The header box shows whether every row on this page is ticked (ticks on other pages are kept).
+        $pageIds = $products->getCollection()->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $this->selectAllPage = !empty($pageIds) && empty(array_diff($pageIds, $this->selectedIds()));
         // New and edited products go into a switched-on category (or keep the one they are in).
         $categories = Category::where(fn ($q) => $q->where('is_active', true)->orWhere('id', $this->state['category_id'] ?? 0))
             ->where('type', '!=', Product::SCAN_CATEGORY_TYPE)->orderBy('name')->get();
@@ -936,6 +969,7 @@ class ProductsComponent extends Component
             'expiring'  => (int) $allProducts->expiring,
             'expired'   => (int) $allProducts->expired,
             'no_form'   => Product::drugs()->whereNull('dosage_form')->count(),
+            'missing_batch' => Product::notScans()->missingBatchExpiry()->count(),
         ];
 
         // Drug names from the clinic's previous software are matched to products on a page of their own (owners only).

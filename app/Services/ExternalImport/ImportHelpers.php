@@ -132,23 +132,6 @@ trait ImportHelpers
         return $known[$key] = $this->insert('diagnoses', ['clinic_id' => $this->batch->clinic_id, 'name' => Str::limit(Str::ucfirst($this->withoutEye($name)), 250, ''), 'created_at' => now(), 'updated_at' => now()]);
     }
 
-    /**
-     * Every product here has a batch number (4-15 characters, unique in the clinic), a manufacture date and a
-     * later expiry date: the Products page and the stock lists rely on them. Old software has none, so an imported
-     * product gets batch <prefix>-<item id>, its creation date, and an expiry two years from the import,
-     * to be replaced with real batches and dates at the stock count. $taken is updated with the batch used.
-     */
-    public static function productDefaults($itemId, Carbon $created, array &$taken, string $prefix = 'CLD'): array
-    {
-        $base = $prefix.'-'.Str::limit(preg_replace('/[^A-Za-z0-9]/', '', (string) $itemId) ?: Str::upper(Str::random(6)), 12 - strlen($prefix), '');
-        $batch = $base;
-        for ($n = 2; isset($taken[mb_strtolower($batch)]); $n++) $batch = Str::limit($base, 15 - strlen("-$n"), '')."-$n";
-        $taken[mb_strtolower($batch)] = true;
-        $made = $created->copy()->startOfDay()->min(today());
-
-        return ['batch_number' => $batch, 'manufacture_date' => $made->toDateString(), 'expiry_date' => today()->addYears(2)->toDateString()];
-    }
-
     /** The clinic's category id for a product type, created when the clinic has none. */
     private function categoryFor(string $type, int $ownerId, array &$cache): int
     {
