@@ -53,9 +53,15 @@
     <div class="row"><span>Processed by</span><span>{{ $refund->processedBy?->name ?? 'N/A' }}</span></div>
     <p class="center small muted">References the original payment; it is not a new sale receipt.</p>
 
-    <div class="center no-print">
-        <button onclick="window.print()">Print</button>
-        <a href="{{ route('refunds.receipt.pdf', $refund) }}">Download PDF</a>
-    </div>
+    @unless($forPdf ?? false)
+        <div class="center no-print">
+            <button onclick="window.print()">Print</button>
+            <a href="{{ route('refunds.receipt.pdf', $refund) }}">Download PDF</a>
+            @if(\App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled())
+                {{-- Receipt by WhatsApp (owner switch): opens WhatsApp with a link to this refund receipt. --}}
+                <a href="{{ route('refunds.receipt.whatsapp', $refund) }}" target="_blank" rel="noopener" style="color:#16a34a;font-weight:bold">WhatsApp</a>
+            @endif
+        </div>
+    @endunless
 </body>
 </html>

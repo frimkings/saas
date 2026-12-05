@@ -795,6 +795,6 @@ class CashierPatientClearanceComponent extends Component
             'patients', 'clearances', 'services',
             'pendingCount', 'clearedToday', 'paidToday', 'unpaidToday',
             'reconciliation', 'reconciliationTotal'
-        ) + ['visitReceipts' => PatientVisits::enabled(), 'vitalsEnabled' => $vitalsEnabled, 'vitalsDone' => $vitalsDone, 'canPrintRx' => \App\Support\Access\Access::can('rx.print')])->layout('layouts.clinic', ['menu' => 'reception']);
+        ) + ['visitReceipts' => PatientVisits::enabled(), 'waReceipts' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled() && \App\Support\Access\Access::can('pos.sell'), 'vitalsEnabled' => $vitalsEnabled, 'vitalsDone' => $vitalsDone, 'canPrintRx' => \App\Support\Access\Access::can('rx.print')])->layout('layouts.clinic', ['menu' => 'reception']);
     }
 }

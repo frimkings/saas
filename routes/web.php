@@ -266,10 +266,17 @@ Route::get('/cashier/receipt/{saleId}/pdf', function (int $saleId, \Illuminate\H
 Route::get('/cashier/receipt/{saleId}/whatsapp', [\App\Http\Controllers\Cashier\ReceiptWhatsAppController::class, 'send'])
     ->whereNumber('saleId')
     ->name('cashier.receipt.whatsapp');
+Route::get('/cashier/visit-receipt/{visit}/whatsapp', [\App\Http\Controllers\Cashier\ReceiptWhatsAppController::class, 'sendVisit'])
+    ->name('cashier.visit-receipt.whatsapp');
+Route::get('/cashier/visit-receipt/sale/{saleId}/whatsapp', [\App\Http\Controllers\Cashier\ReceiptWhatsAppController::class, 'sendVisitForSale'])
+    ->whereNumber('saleId')
+    ->name('cashier.visit-receipt.sale.whatsapp');
 Route::get('/cashier/refund-receipt/{refund}', [\App\Http\Controllers\RefundReceiptController::class, 'show'])
     ->name('refunds.receipt');
 Route::get('/cashier/refund-receipt/{refund}/pdf', [\App\Http\Controllers\RefundReceiptController::class, 'downloadPdf'])
     ->name('refunds.receipt.pdf');
+Route::get('/cashier/refund-receipt/{refund}/whatsapp', [\App\Http\Controllers\Cashier\ReceiptWhatsAppController::class, 'sendRefund'])
+    ->name('refunds.receipt.whatsapp');
 
 // Printable clearance receipt; CashierPatientClearance is branch-scoped, so other branches' records 404.
 Route::get('/cashier/clearance-receipt/{id}', function ($id) {

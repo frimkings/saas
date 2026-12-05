@@ -232,6 +232,10 @@
                                 <td>
                                     <div class="flex flex-wrap justify-center gap-1">
                                         @if($canPrintRx)<x-rx-print-buttons :visit="$clearance->consultation" />@endif
+                                        @if($clearance->sale_id && $waReceipts)
+                                            <a href="{{ $visitReceipts ? route('cashier.visit-receipt.sale.whatsapp', $clearance->sale_id) : route('cashier.receipt.whatsapp', $clearance->sale_id) }}" target="_blank" rel="noopener"
+                                               class="{{ $iconButton }} border-green-300 text-green-700" title="Send the receipt by WhatsApp" aria-label="Send the receipt by WhatsApp"><i class="fab fa-whatsapp" aria-hidden="true"></i></a>
+                                        @endif
                                         @if($clearance->sale_id && $visitReceipts)
                                             <button type="button" onclick="window.open('{{ route('cashier.visit-receipt.sale', $clearance->sale_id) }}','_blank','width=302,height=600')"
                                                     class="{{ $iconButton }} border-green-300 text-green-700" title="Print visit receipt" aria-label="Print visit receipt"><i class="fas fa-file-invoice" aria-hidden="true"></i></button>

@@ -409,6 +409,13 @@ window.printReceiptFromDom = function(event) {
                             onclick="window.open('{{ $visitUrl }}','_blank','width=302,height=600')">
                         <i class="fas fa-file-invoice mr-1"></i> Print visit receipt ({{ $visitNo }})
                     </button>
+                    @if(\App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled())
+                        {{-- The same visit receipt by WhatsApp link (owner switch); the show URL has no query, so /whatsapp follows it. --}}
+                        <a class="pos-btn pos-btn--wa w-full mt-2" href="{{ $visitUrl }}/whatsapp" target="_blank" rel="noopener"
+                           title="Opens WhatsApp on the patient's number with a link to the visit receipt; press Send there">
+                            <i class="fab fa-whatsapp mr-1"></i> WhatsApp visit receipt
+                        </a>
+                    @endif
                 </div>
             @endif
 

@@ -202,4 +202,54 @@ class ReceiptWhatsAppLinkTest extends TestCase
         $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
         (new \App\Livewire\Optical\OpticalSettingsComponent)->toggleReceiptLinks();
     }
+
+    /** Opens the patient's link from a WhatsApp redirect and returns the PDF response. */
+    private function openLinkIn(string $location): \Illuminate\Testing\TestResponse
+    {
+        $this->assertTrue((bool) preg_match('#/r/([A-Za-z0-9-]+)#', rawurldecode($location), $m), $location);
+
+        return $this->get('/r/'.$m[1])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    }
+
+    public function test_the_visit_receipt_goes_by_whatsapp(): void
+    {
+        $this->get(route('cashier.visit-receipt.sale.whatsapp', $this->sale->id))->assertNotFound(); // off
+        $this->switchOn();
+
+        $location = $this->get(route('cashier.visit-receipt.sale.whatsapp', $this->sale->id))->assertRedirect()->headers->get('Location');
+        $visit = \App\Models\PatientVisit::findOrFail($this->sale->fresh()->patient_visit_id);
+        $this->assertStringStartsWith('https://wa.me/233208606385?text=', $location);
+        $this->assertStringContainsString('visit '.$visit->visit_number, rawurldecode($location));
+        $this->assertStringContainsString('Total: '.currency().' 65.00', rawurldecode($location));
+        $this->openLinkIn($location);
+
+        // Straight from the visit (the till's button), to a number typed by staff.
+        $again = $this->get(route('cashier.visit-receipt.whatsapp', ['visit' => $visit, 'phone' => '0551112222']))->headers->get('Location');
+        $this->assertStringStartsWith('https://wa.me/233551112222?text=', $again);
+        $this->assertSame(['visit_receipt_link', 'visit_receipt_link'], SmsLog::pluck('template_key')->all());
+    }
+
+    public function test_the_refund_receipt_goes_by_whatsapp(): void
+    {
+        $refund = \App\Models\RefundLog::create(['sale_id' => $this->sale->id, 'request_type' => \App\Models\RefundLog::TYPE_REFUND,
+            'status' => \App\Models\RefundLog::STATUS_PROCESSED, 'refund_number' => 'RF-77', 'refunded_amount' => 30, 'reason' => 'Returned',
+            'reason_code' => 'other', 'initiated_by' => $this->cashier->id, 'processed_by' => $this->owner->id, 'processed_at' => now(),
+            'original_payment_references' => [['payment_method' => 'cash', 'amount' => 65]]]);
+
+        $this->get(route('refunds.receipt', $refund))->assertOk()->assertDontSee(route('refunds.receipt.whatsapp', $refund), false);
+        $this->switchOn();
+        $this->get(route('refunds.receipt', $refund))->assertSee(route('refunds.receipt.whatsapp', $refund), false);
+
+        $location = $this->get(route('refunds.receipt.whatsapp', $refund))->assertRedirect()->headers->get('Location');
+        $text = rawurldecode($location);
+        $this->assertStringStartsWith('https://wa.me/233208606385?text=', $location);
+        $this->assertStringContainsString('refund receipt RF-77 for receipt 05122026-2BYJKXLH', $text);
+        $this->assertStringContainsString('Refunded: '.currency().' 30.00', $text);
+        $this->openLinkIn($location);
+        $this->assertSame('refund_receipt_link', SmsLog::sole()->template_key);
+
+        // Someone who may not see the refund cannot send it.
+        $this->actingAs($this->userWith('Cashier', 'Cashier Yaw'));
+        $this->get(route('refunds.receipt.whatsapp', $refund))->assertForbidden();
+    }
 }

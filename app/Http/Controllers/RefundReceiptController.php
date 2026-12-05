@@ -18,14 +18,19 @@ class RefundReceiptController extends Controller
     public function downloadPdf(RefundLog $refund)
     {
         $this->authorizeReceipt($refund);
-        $data = $this->receiptData($refund);
 
-        return Pdf::loadView('cashier.refund-receipt', $data)
-            ->setPaper([0, 0, 226.77, 841.89])
-            ->download(($refund->refund_number ?: 'Refund') . '.pdf');
+        return $this->pdf($refund)->download(($refund->refund_number ?: 'Refund') . '.pdf');
     }
 
-    private function authorizeReceipt(RefundLog $refund): void
+    /** The refund receipt as a PDF (download, and the copy sent by WhatsApp link). */
+    public function pdf(RefundLog $refund): \Barryvdh\DomPDF\PDF
+    {
+        return Pdf::loadView('cashier.refund-receipt', $this->receiptData($refund) + ['forPdf' => true])
+            ->setPaper([0, 0, 226.77, 841.89]);
+    }
+
+    /** 404 unless processed; only refund approvers, whoever asked for it, or the seller may see it. */
+    public function authorizeReceipt(RefundLog $refund): void
     {
         $refund->loadMissing('sale');
         $user = auth()->user();
