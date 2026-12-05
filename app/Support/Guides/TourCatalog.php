@@ -29,7 +29,7 @@ final class TourCatalog
         'clinic.dashboard' => 7,
         'clinic.registry' => 4,
         'clinic.clearance' => 4,
-        'clinic.pos' => 4,
+        'clinic.pos' => 5,
         'clinic.queue' => 8,
         'clinic.sales' => 5,
         'clinic.day-close' => 3,
@@ -83,7 +83,7 @@ final class TourCatalog
             'clinic.dashboard' => self::clinicDashboard($context),
             'clinic.registry' => self::clinicRegistry(),
             'clinic.clearance' => self::clinicClearance(),
-            'clinic.pos' => self::clinicPos(),
+            'clinic.pos' => self::clinicPos($context),
             'clinic.queue' => self::clinicQueue(),
             'clinic.sales' => self::clinicSales($context),
             'clinic.day-close' => self::clinicDayClose($context),
@@ -382,16 +382,17 @@ final class TourCatalog
         ]];
     }
 
-    private static function clinicPos(): array
+    private static function clinicPos(array $c = []): array
     {
-        return ['key' => 'clinic.pos', 'title' => 'Point of Sale', 'steps' => [
+        return ['key' => 'clinic.pos', 'title' => 'Point of Sale', 'steps' => array_values(array_filter([
             ['title' => 'The cashier\'s desk', 'body' => 'Three columns: who is waiting to pay, their bill, and the payment.'],
             ['target' => 'pos-queue', 'title' => 'Waiting to pay', 'body' => 'Patients the doctors have sent, oldest first. Tap one to load their bill. Walk-in sale starts a bill for someone who did not see a doctor; Find a patient looks anyone up.'],
             ['target' => 'pos-cart', 'title' => 'The bill', 'body' => 'The doctor\'s lines are marked Rx and locked, with the dosing in grey. Lines you add are marked Added and can be removed.'],
             ['target' => 'pos-add-item', 'title' => 'Add items', 'body' => 'Add item opens the product search: tap an item to put it on the bill. Drugs and lenses for a patient come from the doctor; the desk adds services, frames and other items. Add frame finds the frame for prescribed glasses.'],
             ['target' => 'pos-payment', 'title' => 'Take payment', 'body' => 'Pick cash, MoMo or card, enter the amount and press Add; split it if needed. Total, paid and what is still needed stay at the bottom with Complete sale. A discount within your limit applies when you press Apply; a bigger one goes to a Manager or the Owner. Part payment shows when the items allow it, with the least to pay now.'],
+            ($c['raise'] ?? false) ? ['title' => 'Raise a price', 'body' => 'In categories the owner allows, a bill line shows Raise price. Enter the amount to add to each item, and a reason if you like, then Apply. The line then shows the list price plus what you added. It works for cash, walk-in and insured patients; the insurer shares the new price as usual. The owner sees every increase under Price Increases.'] : null,
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
-        ]];
+        ]))];
     }
 
     private static function clinicQueue(): array

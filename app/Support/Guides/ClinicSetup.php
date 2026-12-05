@@ -39,6 +39,7 @@ final class ClinicSetup
         ]));
         $extras = array_values(array_filter([
             ['key' => 'payments', 'title' => 'Payment methods and receipts', 'body' => 'The methods your tills take (cash, MoMo, card...) and what a receipt says.', 'done' => PaymentMethod::query()->exists(), 'url' => $settings, 'button' => 'Settings'],
+            LicenseService::has(Feature::POS_PRICE_INCREASE) ? ['key' => 'price-increase', 'title' => 'Raise prices at the till', 'body' => 'Choose the categories whose prices till staff may raise: open a category and tick "Raise price at the till".', 'done' => \App\Models\Category::query()->where('price_increase', true)->exists(), 'url' => route('admin.category'), 'button' => 'Categories'] : null,
             LicenseService::has(Feature::INSURANCE) ? ['key' => 'insurers', 'title' => 'Insurers', 'body' => 'The schemes you bill, and what each covers.', 'done' => Insurer::query()->exists(), 'url' => route('admin.insurance.insurers'), 'button' => 'Insurers'] : null,
         ]));
         $done = count(array_filter($steps, fn ($step) => $step['done']));

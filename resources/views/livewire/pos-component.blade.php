@@ -255,7 +255,7 @@ window.printReceiptFromDom = function(event) {
         <div class="pos-topbar__actions">
             <div class="pos-chip"><i class="fas fa-user-circle"></i> {{ Auth::user()->name }}</div>
             <div class="pos-chip"><i class="fas fa-clock"></i> <span id="currentTime"></span></div>
-            <x-guide-tour page="clinic.pos" />
+            <x-guide-tour page="clinic.pos" :context="['raise' => $this->canRaisePrices()]" />
             <button class="pos-topbtn" data-tour="pos-doctor-carts" wire:click="loadAllPendingCarts" {{ $purchaseMode === 'direct' ? 'disabled' : '' }}>
                 <i class="fas fa-layer-group"></i>
                 <span>Doctor Carts</span>
@@ -415,6 +415,8 @@ window.printReceiptFromDom = function(event) {
                                 $frequency       = is_array($cartItem) ? ($cartItem['frequency'] ?? null) : null;
                                 $eye             = is_array($cartItem) ? ($cartItem['eye'] ?? null) : null;
                                 $wireCartKey     = addslashes((string) $cartKey);
+                                $linePrice       = $linePrices[$cartKey] ?? null;
+                                $unitPrice       = $linePrice['unit'] ?? (float) ($product->selling_price ?? 0);
                                 $showDrugOptions = $product && $product->isDrugCategory();
                                 $fromRx          = is_array($cartItem) && ($cartItem['from_prescription'] ?? false);
                                 $isFrame         = is_array($cartItem) && ($cartItem['is_frame'] ?? false);
@@ -437,7 +439,7 @@ window.printReceiptFromDom = function(event) {
                                             <span class="pos-added-badge" title="Added at the desk, not by the doctor">Added</span>
                                         @endif
                                         <span class="pos-cart-item__name">{{ Str::limit($product->name, 30) }}</span>
-                                        <span class="pos-cart-item__total">{{ currency() }} {{ number_format($quantity * $product->selling_price, 2) }}</span>
+                                        <span class="pos-cart-item__total">{{ currency() }} {{ number_format($quantity * $unitPrice, 2) }}</span>
                                         @if($isLocked)
                                             {{-- Locked: show padlock, no remove --}}
                                             <span class="pos-lock-icon" title="Prescription item — cannot be removed"><i class="fas fa-lock"></i></span>
@@ -455,7 +457,7 @@ window.printReceiptFromDom = function(event) {
                                         </div>
                                     @endif
                                     <div class="pos-cart-item__row2">
-                                        <span class="pos-cart-item__price">{{ currency() }} {{ number_format($product->selling_price, 2) }} ea.</span>
+                                        <span class="pos-cart-item__price">{{ currency() }} {{ number_format($unitPrice, 2) }} ea.</span>
                                         @if($isLocked)
                                             {{-- Locked: quantity read-only --}}
                                             <span class="pos-qty-locked">Qty: {{ $quantity }}</span>
@@ -490,6 +492,43 @@ window.printReceiptFromDom = function(event) {
                                         </select>
                                         @endif
                                     </div>
+                                    @if(($linePrice['can_raise'] ?? false) || ($linePrice['increase'] ?? 0) > 0)
+                                        {{-- Raise price (add-on): the owner allows it per category; a GHS amount per item. --}}
+                                        <div class="pos-cart-item__raise" data-tour="{{ $loop->first ? 'pos-raise-price' : '' }}"
+                                             x-data="{ open: false, amount: '{{ ($linePrice['entered'] ?? 0) > 0 ? number_format($linePrice['entered'], 2, '.', '') : '' }}', reason: @js($linePrice['reason'] ?? '') }">
+                                            <div class="flex flex-wrap items-center gap-2 text-xs">
+                                                @if(($linePrice['increase'] ?? 0) > 0)
+                                                    <span class="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-800"
+                                                          title="{{ $linePrice['reason'] ? 'Reason: '.$linePrice['reason'] : 'No reason given' }}">
+                                                        List {{ number_format($linePrice['list'], 2) }} + {{ number_format($linePrice['increase'], 2) }}
+                                                    </span>
+                                                @elseif(($linePrice['entered'] ?? 0) > 0)
+                                                    <span class="text-amber-700" title="The insurer's tariff sets this price, so the amount added does not change it.">Insurer tariff price applies</span>
+                                                @endif
+                                                @if($linePrice['can_raise'] ?? false)
+                                                    <button type="button" class="font-semibold text-teal-700 hover:underline" x-on:click="open = !open">
+                                                        <i class="fas fa-arrow-up mr-0.5"></i>{{ ($linePrice['entered'] ?? 0) > 0 ? 'Change increase' : 'Raise price' }}
+                                                    </button>
+                                                @endif
+                                            </div>
+                                            @if($linePrice['can_raise'] ?? false)
+                                                <form x-show="open" x-cloak class="mt-1.5 flex flex-wrap items-center gap-1.5"
+                                                      x-on:submit.prevent="$wire.raisePrice('{{ $wireCartKey }}', amount === '' ? 0 : amount, reason); open = false">
+                                                    <label class="text-xs text-slate-600" for="raise-{{ $loop->index }}">Add {{ currency() }}</label>
+                                                    <input id="raise-{{ $loop->index }}" type="number" min="0" step="0.01" x-model="amount" placeholder="0.00"
+                                                           class="ui-input ui-input-sm !w-24" aria-label="Amount to add to each {{ $product->name }}">
+                                                    <input type="text" maxlength="250" x-model="reason" placeholder="Reason (optional)"
+                                                           class="ui-input ui-input-sm !w-40" aria-label="Reason for the increase">
+                                                    <button type="submit" class="ui-button ui-button-sm ui-button-primary">Apply</button>
+                                                    @if(($linePrice['entered'] ?? 0) > 0)
+                                                        <button type="button" class="ui-button ui-button-sm ui-button-secondary"
+                                                                x-on:click="$wire.raisePrice('{{ $wireCartKey }}', 0); open = false">Remove</button>
+                                                    @endif
+                                                    <span class="w-full text-[11px] text-slate-500">Per item. The patient's insurer, if any, shares the new price as usual.</span>
+                                                </form>
+                                            @endif
+                                        </div>
+                                    @endif
                                 </div>
                             @endif
                         @endforeach
@@ -1750,6 +1789,7 @@ window.printReceiptFromDom = function(event) {
 }
 
 .pos-cart-item__price { color: #64748b; font-size: .72rem; }
+.pos-cart-item__raise { margin-top: 4px; }
 
 /* Qty control */
 .pos-qty {

@@ -50,7 +50,7 @@
                                     <th class="text-center">Products</th>
                                     <th class="text-center">In Stock</th>
                                     <th class="text-center">Low Stock</th>
-                                    <th title="Clinic till: may a patient pay part now and owe the rest?">Part payment</th>
+                                    <th title="Clinic till: may a patient pay part now and owe the rest?{{ $hasPriceIncreaseAddon ? ' May staff raise prices?' : '' }}">{{ $hasPriceIncreaseAddon ? 'Till rules' : 'Part payment' }}</th>
                                     <th>Status</th>
                                     <th class="text-right">Actions</th>
                                 </tr>
@@ -80,6 +80,9 @@
                                                 </span>
                                             @else
                                                 <span class="text-xs text-slate-500">Off · pay in full</span>
+                                            @endif
+                                            @if($hasPriceIncreaseAddon && $category->price_increase)
+                                                <span class="mt-1 inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200" title="Till staff may raise prices in this category">Price can be raised</span>
                                             @endif
                                         </td>
                                         <td>
@@ -216,6 +219,20 @@
                                 @unless($canSetPartPayment) Only the clinic owner can change this. @endunless
                             </small>
                         </fieldset>
+
+                        @if($hasPriceIncreaseAddon)
+                            <fieldset class="rounded-lg border border-slate-200 p-3" data-tour="category-price-increase" @disabled(! $canSetPartPayment)>
+                                <legend class="px-1 text-sm font-semibold">Raise price at the till</legend>
+                                <div class="flex items-center gap-2">
+                                    <input type="checkbox" wire:model="state.price_increase" class="rounded border-slate-300 text-teal-700" id="category-price-increase">
+                                    <label for="category-price-increase">Till staff may add an amount (GHS) to the price of items in this category</label>
+                                </div>
+                                <small class="mt-2 block text-slate-500">
+                                    Works for cash, walk-in and insured patients. Every increase is listed in Reports &rarr; Price increases.
+                                    @unless($canSetPartPayment) Only the clinic owner can change this. @endunless
+                                </small>
+                            </fieldset>
+                        @endif
             </form>
             <footer class="oo-drawer-foot">
                 @if($showEditModal && $viewCategory && $viewCategory->products_count === 0)

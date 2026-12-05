@@ -78,6 +78,9 @@ class Feature
     // an "everything" plan: a clinic has it only when its plan names it or it buys the add-on
     // (PlanProduct::EXPLICIT_ONLY). Not REFERRALS, which is the outgoing referral letters.
     const DIAGNOSTIC_SCANS     = 'diagnostic_scans';
+    // Raise price at the POS: the owner switches it on per category and staff add a GHS amount to a
+    // line at the clinic till (any payer, insurers included). Paid add-on, never part of '*'.
+    const POS_PRICE_INCREASE   = 'pos_price_increase';
     // On every plan saved since the tiers. A list without it (older plans, offline keys) has every tier feature.
     const CLINIC_TIERS_CHOSEN  = 'clinic_tiers_chosen';
 }

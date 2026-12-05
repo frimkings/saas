@@ -225,6 +225,7 @@ class ClinicNavigation
             $menu[] = ['label' => 'Finances', 'icon' => 'fa-chart-line', 'items' => [
                 ['label' => FinanceStatements::hasBothLines() ? 'Clinic Sales Reports' : 'Sales Reports', 'route' => $opticalOnly ? 'optical.reports' : 'admin.reports',
                     'show' => $opticalOnly || $has(Feature::SALES_REPORTS) || $has(Feature::SALES_REPORTS_MONTH)],
+                ['label' => 'Price Increases', 'route' => 'admin.price-increases', 'show' => ! $opticalOnly && $has(Feature::POS_PRICE_INCREASE)],
                 ['label' => 'Sales Records', 'route' => $opticalOnly ? 'optical.sales' : 'cashier.sales-records', 'active' => $opticalOnly ? 'optical.sales' : ['cashier.sales-records', 'admin.sales-records', 'admin.sales-records.previous']],
                 ['label' => $opticalOnly ? 'Profit & Loss' : 'Income Statement', 'route' => $opticalOnly ? 'optical.profit' : 'admin.income-statement', 'activePath' => $opticalOnly ? null : 'admin/income-statement*',
                     'show' => $opticalOnly || $has(Feature::ADVANCED_REPORTS)],

@@ -226,7 +226,18 @@ class OwnerSummaryService
             'insurerOwed' => 0.0,
             'insurerOwed90' => 0.0,
             'insurerWrittenOff' => 0.0,
+            'priceIncreases' => 0.0,
+            'priceIncreaseLines' => 0,
         ];
+        if ($clinical) {
+            // Raise price at the till (add-on): what was charged above list prices, so the owner sees it every day.
+            $raised = \App\Models\SaleItem::query()->where('price_increase', '>', 0)
+                ->whereHas('sale', fn ($sale) => $sale->where('business_line', 'clinic')->madeHere()->where('is_refunded', false)->whereBetween('created_at', $range))
+                ->selectRaw('COUNT(*) as n, COALESCE(SUM(price_increase * GREATEST(dispensed_quantity, prescribed_quantity, 1)), 0) as extra')
+                ->first();
+            $figures['priceIncreases'] = round((float) ($raised->extra ?? 0), 2);
+            $figures['priceIncreaseLines'] = (int) ($raised->n ?? 0);
+        }
         $figures['sales'] = round($figures['clinicSales'] + $figures['opticalSales'], 2);
 
         if ($clinical) {
@@ -283,7 +294,7 @@ class OwnerSummaryService
             $total['hasOptical'] = $total['hasOptical'] || $row['hasOptical'];
             foreach (['sales', 'clinicSales', 'opticalSales', 'transactions', 'received', 'refunds', 'expenses', 'owed', 'owed90', 'discounts',
                 'claimsWaiting', 'claimsWaitingAmount', 'claimsRejected', 'claimsRejectedAmount',
-                'insurerReceived', 'insurerOwed', 'insurerOwed90', 'insurerWrittenOff', 'oldBalancesCollected'] as $field) {
+                'insurerReceived', 'insurerOwed', 'insurerOwed90', 'insurerWrittenOff', 'oldBalancesCollected', 'priceIncreases', 'priceIncreaseLines'] as $field) {
                 $total[$field] = round(($total[$field] ?? 0) + $row[$field], 2);
             }
             foreach ($row['byMethod'] as $method => $amount) {

@@ -52,6 +52,7 @@ final class Permissions
         'sales.refund_any' => ['Request refunds on any sale', 'Sales & money'],
         'sales.refund_own' => ['Request refunds on sales they made', 'Sales & money'],
         'receipts.view_all' => ['See every receipt, not only their own', 'Sales & money'],
+        'pos.raise_price' => ['Raise item prices at the till (categories the owner allows)', 'Sales & money'],
         'pos.all_open_sales' => ["Continue other staff's open sales at the till", 'Sales & money'],
         'cashbook.correct' => ['Correct the cash book and reopen closed days', 'Sales & money'],
 

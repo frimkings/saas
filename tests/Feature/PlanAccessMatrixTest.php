@@ -81,6 +81,8 @@ class PlanAccessMatrixTest extends TestCase
         'admin.attendance' => 'none', 'admin.attendance.departments' => 'none', 'admin.attendance.export' => 'none',
         'admin.attendance.roster' => 'none', 'admin.attendance.roster-page' => 'none',
         'frontdesk.scans' => 'none', 'frontdesk.scans.report' => 'none',
+        // Raise price at the till: add-on only, on no plan.
+        'admin.price-increases' => 'none',
         'admin.backup.download' => 'none', 'admin.report-delivery' => 'none',
         'admin.combined-statement' => 'none', 'admin.combined-statement.export' => 'none',
     ];

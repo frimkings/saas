@@ -14,7 +14,7 @@ final class RoleMap
     public const OWNER = 'Super Admin';
 
     /** Front desk and cashier work the till. */
-    private const TILL = ['pos.sell', 'sales.view', 'balances.view', 'refunds.view'];
+    private const TILL = ['pos.sell', 'pos.raise_price', 'sales.view', 'balances.view', 'refunds.view'];
 
     private const FRONT_DESK = [
         'patients.view', 'appointments.manage', 'clearance.manage', 'spectacles.manage',

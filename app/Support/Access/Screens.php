@@ -100,6 +100,7 @@ final class Screens
         'admin.dashboard' => ['dashboard.view'],
         'admin.reports' => ['reports.sales'],
         'reports.export.pdf' => ['reports.sales'],
+        'admin.price-increases' => ['reports.sales'],
         'admin.income-statement' => ['reports.finance'],
         'admin.income-statement.preview' => ['reports.finance'],
         'admin.income-statement.export.csv' => ['reports.finance'],

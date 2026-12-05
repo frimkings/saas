@@ -26,6 +26,10 @@ class SaleItem extends Model
         'unit_cost',
         'subtotal',
         'insurer_amount',
+        'list_price',
+        'price_increase',
+        'price_increase_reason',
+        'price_raised_by',
         'notes',
         'frequency',
         'duration_value',
@@ -45,6 +49,8 @@ class SaleItem extends Model
         'refunded_quantity' => 'integer',
         'selling_price' => 'decimal:2',
         'unit_cost' => 'decimal:2',
+        'list_price' => 'decimal:2',
+        'price_increase' => 'decimal:2',
         'subtotal' => 'decimal:2',
         'insurer_amount' => 'decimal:2',
         'frequency' => ProductFrequency::class,
@@ -76,6 +82,12 @@ class SaleItem extends Model
     public function sale()
     {
         return $this->belongsTo(Sales::class);
+    }
+
+    /** Who raised this line's price at the till (add-on). */
+    public function raisedBy()
+    {
+        return $this->belongsTo(User::class, 'price_raised_by');
     }
 
     public function cart()

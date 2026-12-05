@@ -626,6 +626,8 @@ class POSComponent extends Component
             'duration_unit' => null,
             'eye'       => null,
             'cart_id'   => $this->cart[$productId]['cart_id'] ?? null,
+            'price_increase' => $this->cart[$productId]['price_increase'] ?? 0,
+            'price_increase_reason' => $this->cart[$productId]['price_increase_reason'] ?? null,
         ];
 
         $this->resetDiscountApprovalForCartChange();
@@ -737,6 +739,93 @@ class POSComponent extends Component
             'type'    => 'info',
             'message' => 'Cart cleared successfully.'
         ]);
+    }
+
+    /* ===================== RAISE PRICE (add-on) ===================== */
+
+    /** The clinic has the add-on and this person may raise prices at the till. */
+    public function canRaisePrices(): bool
+    {
+        return \App\Services\LicenseService::has(\App\Support\Feature::POS_PRICE_INCREASE)
+            && \App\Support\Access\Access::can('pos.raise_price');
+    }
+
+    /** Prices of this product may be raised here: the add-on, the permission and the owner's category switch. */
+    public function canRaisePriceOf(?Product $product): bool
+    {
+        return $product !== null && (bool) ($product->category?->price_increase) && $this->canRaisePrices();
+    }
+
+    /**
+     * The GHS amount added to each item on a cart line. The cart is browser state, so it counts only
+     * when this person may raise this product's price now; anything else is 0.
+     */
+    private function lineIncrease($cartItem, Product $product): float
+    {
+        $increase = is_array($cartItem) ? ($cartItem['price_increase'] ?? 0) : 0;
+        if (!is_numeric($increase) || (float) $increase <= 0 || !$this->canRaisePriceOf($product)) {
+            return 0.0;
+        }
+
+        return round(min((float) $increase, 1000000), 2);
+    }
+
+    /** Add an amount (GHS, per item) to a line's price, or remove it with 0. Locked once paid: it is only on the open cart. */
+    public function raisePrice($cartKey, $amount, $reason = null): void
+    {
+        if (!isset($this->cart[$cartKey]) || !is_array($this->cart[$cartKey])) {
+            return;
+        }
+        $product = Product::with('category')->find($this->getCartItemProductId($cartKey, $this->cart[$cartKey]));
+        if (!$this->canRaisePriceOf($product)) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'The price of this item cannot be raised here.']);
+            return;
+        }
+
+        $amount = is_numeric($amount) ? round((float) $amount, 2) : -1;
+        if ($amount < 0 || $amount > 1000000) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'Enter the amount to add, in ' . currency() . ' (0 to remove it).']);
+            return;
+        }
+        $reason = trim(Str::limit(strip_tags((string) $reason), 250, ''));
+
+        $this->cart[$cartKey]['price_increase'] = $amount;
+        $this->cart[$cartKey]['price_increase_reason'] = $amount > 0 && $reason !== '' ? $reason : null;
+
+        // A new price means a new bill: drop a discount and any payments typed in so far.
+        $this->resetDiscountApprovalForCartChange();
+        $this->payments = [];
+        $this->calculateTotal();
+        $this->newPaymentAmount = $this->amountDue > 0 ? $this->amountDue : '';
+
+        $this->dispatch('notify', ...[
+            'type'    => 'success',
+            'message' => $amount > 0
+                ? $product->name . ': ' . currency() . ' ' . number_format($amount, 2) . ' added to the price.'
+                : $product->name . ': back to the list price.',
+        ]);
+    }
+
+    /** cartKey => ['unit' => price charged per item, 'list' => list price, 'increase' => amount added] for the cart view. */
+    private function linePrices(\Illuminate\Support\Collection $products): array
+    {
+        $prices = [];
+        foreach ($this->cart as $cartKey => $cartItem) {
+            $product = $products[$this->getCartItemProductId($cartKey, $cartItem)] ?? null;
+            if (!$product) continue;
+            $split = $this->lineSplits[$cartKey] ?? null;
+            $increase = $split['increase'] ?? $this->lineIncrease($cartItem, $product);
+            $prices[$cartKey] = [
+                'unit'      => (float) ($split['unit_price'] ?? ((float) $product->selling_price + $increase)),
+                'list'      => (float) ($split['list_price'] ?? $product->selling_price),
+                'increase'  => (float) $increase,
+                'entered'   => is_array($cartItem) && is_numeric($cartItem['price_increase'] ?? null) ? (float) $cartItem['price_increase'] : 0.0,
+                'reason'    => is_array($cartItem) ? ($cartItem['price_increase_reason'] ?? null) : null,
+                'can_raise' => $this->canRaisePriceOf($product),
+            ];
+        }
+
+        return $prices;
     }
 
     /* ===================== FRAME EDITING ===================== */
@@ -978,11 +1067,21 @@ class POSComponent extends Component
             $productId = $this->getCartItemProductId($cartKey, $cartItem);
 
             if (isset($products[$productId])) {
-                $qty   = is_array($cartItem) ? $cartItem['quantity'] : $cartItem;
+                $qty      = is_array($cartItem) ? $cartItem['quantity'] : $cartItem;
+                $increase = $this->lineIncrease($cartItem, $products[$productId]);
                 $split = $billInsurer
-                    ? $this->insuranceBilling()->splitLine($insurer, $products[$productId], (int) $qty)
-                    : ['unit_price' => (float) $products[$productId]->selling_price, 'insurer' => 0.0];
-                $this->lineSplits[$cartKey] = ['unit_price' => $split['unit_price'], 'insurer' => $split['insurer']];
+                    ? $this->insuranceBilling()->splitLine($insurer, $products[$productId], (int) $qty, $increase)
+                    : ['unit_price' => round((float) $products[$productId]->selling_price + $increase, 2), 'insurer' => 0.0];
+                // What the line would cost without the increase (an insurer's tariff can swallow some of it).
+                $listUnit = $increase <= 0 ? $split['unit_price'] : ($billInsurer
+                    ? $this->insuranceBilling()->splitLine($insurer, $products[$productId], (int) $qty)['unit_price']
+                    : (float) $products[$productId]->selling_price);
+                $this->lineSplits[$cartKey] = [
+                    'unit_price' => $split['unit_price'],
+                    'insurer'    => $split['insurer'],
+                    'list_price' => round((float) $listUnit, 2),
+                    'increase'   => round(max(0, $split['unit_price'] - $listUnit), 2),
+                ];
                 $this->totalAmount += $qty * $split['unit_price'];
             }
         }
@@ -1142,7 +1241,7 @@ class POSComponent extends Component
             if (!$product) continue;
             $qty = is_array($cartItem) ? $cartItem['quantity'] : $cartItem;
             $gross = $qty * (float) ($this->lineSplits[$cartKey]['unit_price'] ?? $product->selling_price);
-            $discount = $eligible > 0 && $this->isDiscountEligibleProduct($product) ? (float) $this->discountAmount * $gross / $eligible : 0;
+            $discount = $eligible > 0 && $this->isDiscountEligibleProduct($product) ? (float) $this->discountAmount * $qty * (float) $product->selling_price / $eligible : 0;
             $line = max(0, $gross - (float) ($this->lineSplits[$cartKey]['insurer'] ?? 0) - $discount);
             $owed[] = $line;
             $holdable[] = $line * ($product->category?->holdableShare() ?? 0.0);
@@ -2423,6 +2522,10 @@ class POSComponent extends Component
                     'selling_price'       => $this->lineUnitPrice($cartKey, $product),
                     'subtotal'            => $lineTotals[$cartKey] ?? $qty * $this->lineUnitPrice($cartKey, $product),
                     'insurer_amount'      => $lineInsurer[$cartKey] ?? 0,
+                    'list_price'          => $this->lineSplits[$cartKey]['list_price'] ?? (float) $product->selling_price,
+                    'price_increase'      => $lineIncrease = (float) ($this->lineSplits[$cartKey]['increase'] ?? 0),
+                    'price_increase_reason' => $lineIncrease > 0 && is_array($cartItem) ? ($cartItem['price_increase_reason'] ?? null) : null,
+                    'price_raised_by'     => $lineIncrease > 0 ? Auth::id() : null,
                     'frequency'           => $frequency,
                     'duration_value'      => $durationValue,
                     'duration_unit'       => $durationUnit,
@@ -2910,6 +3013,7 @@ class POSComponent extends Component
         $clinicSettings = Setting::getSettings();
 
         $cartProducts = $this->fetchCartProducts();
+        $linePrices   = $this->linePrices($cartProducts);
 
         $totalPaid       = $this->getTotalPaid();
         $discountBlocked = $this->discountAmount > 0 && !$this->discountApproved;
@@ -2937,7 +3041,7 @@ class POSComponent extends Component
         return view('livewire.pos-component', compact(
             'patientVisit',
             'clinicSettings',
-            'cartProducts', 'discountBlocked', 'canCheckout', 'totalPaid',
+            'cartProducts', 'linePrices', 'discountBlocked', 'canCheckout', 'totalPaid',
             'pendingPrescriptionCartCount', 'approvedDiscountCount', 'openVisitSale', 'waitingQueue'
         ))->layout('layouts.clinic', ['menu' => 'reception']);
     }

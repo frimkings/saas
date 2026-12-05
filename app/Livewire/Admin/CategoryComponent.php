@@ -22,6 +22,7 @@ class CategoryComponent extends Component
         'is_active' => true,
         'part_payment' => false,
         'part_payment_min_percent' => 0,
+        'price_increase' => false,
     ];
 
     public $category;
@@ -85,9 +86,10 @@ class CategoryComponent extends Component
         $validatedData = $this->validateCategory();
 
         $partPayment = $this->partPaymentFields($validatedData);
+        $priceIncrease = $this->priceIncreaseFields($validatedData);
         $created = Category::create(array_merge($validatedData, [
             'user_id' => Auth::id(),
-        ], $partPayment ?? []));
+        ], $partPayment ?? [], $priceIncrease ?? []));
 
         $this->resetCategoryForm();
         $this->showForm = false;
@@ -106,6 +108,7 @@ class CategoryComponent extends Component
             'is_active' => (bool) $category->is_active,
             'part_payment' => (bool) $category->part_payment,
             'part_payment_min_percent' => (int) $category->part_payment_min_percent,
+            'price_increase' => (bool) $category->price_increase,
         ];
         $this->showEditModal = true;
         $this->viewCategoryId = $category->id;
@@ -123,10 +126,17 @@ class CategoryComponent extends Component
         $before = ['part_payment' => (bool) $this->category->part_payment, 'part_payment_min_percent' => (int) $this->category->part_payment_min_percent];
         $partPayment = $this->partPaymentFields($validatedData);
 
-        $this->category->update(array_merge($validatedData, $partPayment ?? []));
+        $priceIncreaseBefore = (bool) $this->category->price_increase;
+        $priceIncrease = $this->priceIncreaseFields($validatedData);
+
+        $this->category->update(array_merge($validatedData, $partPayment ?? [], $priceIncrease ?? []));
         if ($partPayment !== null && $partPayment !== $before) {
             \App\Models\AuditTrail::record('category.part_payment', "Part payment for {$this->category->name}: "
                 . ($partPayment['part_payment'] ? 'on, at least ' . $partPayment['part_payment_min_percent'] . '% now' : 'off'), $this->category, $before, $partPayment);
+        }
+        if ($priceIncrease !== null && $priceIncrease['price_increase'] !== $priceIncreaseBefore) {
+            \App\Models\AuditTrail::record('category.price_increase', "Raise price at the till for {$this->category->name}: "
+                . ($priceIncrease['price_increase'] ? 'on' : 'off'), $this->category, ['price_increase' => $priceIncreaseBefore], $priceIncrease);
         }
 
         $this->resetCategoryForm();
@@ -194,6 +204,20 @@ class CategoryComponent extends Component
         return \App\Support\Access\Access::can('settings.manage');
     }
 
+    /** Raise price at the till: the paid add-on, set per category by the owner only. */
+    public function getHasPriceIncreaseAddonProperty(): bool
+    {
+        return \App\Services\LicenseService::has(\App\Support\Feature::POS_PRICE_INCREASE);
+    }
+
+    private function priceIncreaseFields(array &$validated): ?array
+    {
+        $on = (bool) ($validated['price_increase'] ?? false);
+        unset($validated['price_increase']);
+
+        return $this->canSetPartPayment && $this->hasPriceIncreaseAddon ? ['price_increase' => $on] : null;
+    }
+
     private function partPaymentFields(array &$validated): ?array
     {
         $on = (bool) ($validated['part_payment'] ?? false);
@@ -219,6 +243,7 @@ class CategoryComponent extends Component
             'state.is_active' => 'boolean',
             'state.part_payment' => 'boolean',
             'state.part_payment_min_percent' => 'nullable|integer|min:0|max:100',
+            'state.price_increase' => 'boolean',
         ], [], [
             'state.name' => 'category name',
             'state.type' => 'category type',
@@ -240,6 +265,7 @@ class CategoryComponent extends Component
             'is_active' => true,
             'part_payment' => false,
             'part_payment_min_percent' => 0,
+            'price_increase' => false,
         ];
     }
 
@@ -263,9 +289,10 @@ class CategoryComponent extends Component
             ->paginate(10);
 
         $canSetPartPayment = $this->canSetPartPayment;
+        $hasPriceIncreaseAddon = $this->hasPriceIncreaseAddon;
         $viewCategory = $this->viewCategoryId ? Category::withCount('products')->find($this->viewCategoryId) : null;
 
-        return view('livewire.admin.category-component', compact('categories', 'canSetPartPayment', 'viewCategory'))
+        return view('livewire.admin.category-component', compact('categories', 'canSetPartPayment', 'hasPriceIncreaseAddon', 'viewCategory'))
             ->layout('layouts.admin.admin-layout');
     }
 }

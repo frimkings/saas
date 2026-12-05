@@ -367,6 +367,8 @@ Route::get('/admin/subscription/receipts/{invoice}', [\App\Http\Controllers\Clin
 Route::get('/admin/sales-records', SalesRecordsComponent::class)->name('admin.sales-records');
 Route::get('/admin/sales-records/previous-software', \App\Livewire\Admin\LegacyPaymentsComponent::class)->name('admin.sales-records.previous');
 Route::get('/admin/reports/export/pdf', [\App\Http\Controllers\ReportExportController::class, 'exportPdf'])->name('reports.export.pdf')->middleware('feature:sales_reports')->middleware('optical-only');
+// Raise price at the till (add-on): what was sold above list price, by payer, category and staff.
+Route::get('/admin/price-increases', \App\Livewire\Admin\PriceIncreasesComponent::class)->name('admin.price-increases')->middleware(['optical-only', 'feature:pos_price_increase']);
 Route::get('/admin/income-statement', \App\Livewire\Admin\IncomeStatementComponent::class)->name('admin.income-statement')->middleware(['optical-only', 'feature:advanced_reports']);
 Route::get('/admin/combined-statement', \App\Livewire\Admin\CombinedStatementComponent::class)->name('admin.combined-statement')->middleware(['feature:advanced_reports', 'feature:optical']);
 Route::get('/admin/combined-statement/export/{format}', \App\Http\Controllers\CombinedStatementExportController::class)->whereIn('format', ['csv', 'pdf'])->name('admin.combined-statement.export')->middleware(['feature:advanced_reports', 'feature:optical']);

@@ -56,7 +56,7 @@ class PlanProduct
      * clinic has one only when its plan names it or it bought the add-on. They can be ticked on a
      * plan, unlike ADDON_ONLY packs.
      */
-    public const EXPLICIT_ONLY = [Feature::DIAGNOSTIC_SCANS];
+    public const EXPLICIT_ONLY = [Feature::DIAGNOSTIC_SCANS, Feature::POS_PRICE_INCREASE];
 
     /** How many staff a pack holds until the platform says otherwise. */
     public const STAFF_PACK_SIZE = 50;
@@ -115,6 +115,7 @@ class PlanProduct
         Feature::SCAN_STORAGE_PACK => ['Scans & attachments: storage (packs)', self::CLINIC],
         Feature::EXTRA_USER => ['Extra users', null],
         Feature::DIAGNOSTIC_SCANS => ['Diagnostic scans & referral commissions', self::CLINIC],
+        Feature::POS_PRICE_INCREASE => ['Raise prices at the till (per category)', self::CLINIC],
         Feature::SMS_CAMPAIGNS => ['SMS reminders & campaigns', null],
         Feature::APPROVALS => ['Approval workflows', null],
         Feature::AUDIT_TRAIL => ['Audit trail & login history', null],

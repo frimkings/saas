@@ -19,12 +19,14 @@ class Category extends Model
         'is_active',
         'part_payment',
         'part_payment_min_percent',
+        'price_increase',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
         'part_payment' => 'boolean',
         'part_payment_min_percent' => 'integer',
+        'price_increase' => 'boolean',
     ];
 
     /** Frames and lenses may be part-paid unless the owner says otherwise (the till's rule before 2026-11-24). */

@@ -48,9 +48,10 @@ class InsuranceBilling
      *
      * @return array{unit_price: float, insurer: float, covered: bool}
      */
-    public function splitLine(Insurer $insurer, Product $product, int $quantity = 1): array
+    public function splitLine(Insurer $insurer, Product $product, int $quantity = 1, float $increase = 0.0): array
     {
-        $price = round((float) $product->selling_price, 2);
+        // A price raised at the till (add-on) counts as the clinic's price for this sale.
+        $price = round((float) $product->selling_price + max(0, $increase), 2);
         $rule = $this->ruleFor($insurer, $product);
 
         if (!$rule || $rule->coverage_type === 'excluded') {

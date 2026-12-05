@@ -142,6 +142,8 @@ class ClinicalSuitePlans
         Feature::SCAN_STORAGE_PACK => 20,
         // Add-on only: clinics that run diagnostic scans for referrals
         Feature::DIAGNOSTIC_SCANS => 30,
+        // Add-on only: raise prices at the till, per category (2026-12-05)
+        Feature::POS_PRICE_INCREASE => 20,
     ];
 
     /** The stored feature list for one of the plans. */

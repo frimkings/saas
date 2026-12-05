@@ -119,6 +119,7 @@
 
   @php
       $watch = [];
+      if (($t['priceIncreases'] ?? 0) > 0) $watch[] = ['Prices raised at the till', $money($t['priceIncreases']), ($t['priceIncreaseLines'] ?? 0) . ' ' . \Illuminate\Support\Str::plural('item line', (int) ($t['priceIncreaseLines'] ?? 0)) . ' sold above list price. Details under Finances → Price Increases.'];
       if (!empty($s['longView'])) {
           if ($t['owed90'] > 0) $watch[] = ['Owed for more than 90 days', $money($t['owed90']), 'The debts least likely to be paid. Worth a follow-up call.'];
           if ($t['discounts'] > 0) $watch[] = ['Discounts given', $money($t['discounts']), $t['sales'] > 0 ? number_format($t['discounts'] / ($t['sales'] + $t['discounts']) * 100, 1) . '% of sales before discounts' : null];
