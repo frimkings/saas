@@ -265,4 +265,29 @@ class DiagnosticScanDeskTest extends TestCase
             ->set('search', 'Una')->call('setStage', 'all')->assertSee('Unbilled Una')->assertDontSee('ToScan Tom');
         $this->assertNotNull($unbilled);
     }
+
+    /** Receipt by WhatsApp (owner switch, 5 Dec 2026): any desk user sends a billed order's receipt. */
+    public function test_a_billed_order_receipt_goes_by_whatsapp_when_the_owner_allows_it(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake(\App\Models\PatientDocument::uploadDisk());
+        $order = app(ScanOrderService::class)->create(['patient_id' => $this->patient()->id, 'source' => 'self', 'items' => [['diagnostic_scan_id' => $this->vft->id]]]);
+        $this->get(route('frontdesk.scans.receipt.whatsapp', $order->id))->assertNotFound(); // switch off
+
+        \App\Models\Setting::getSettings()->update(['whatsapp_receipt_links' => true]);
+        \App\Models\Setting::forgetCached();
+        $this->get(route('frontdesk.scans.receipt.whatsapp', $order->id))->assertNotFound(); // not billed yet
+
+        app(ScanOrderService::class)->checkout($order->fresh(), [['method' => 'cash', 'amount' => 200]]);
+        Livewire::test(ScanDeskComponent::class)->call('openOrder', $order->id)
+            ->assertSee(route('frontdesk.scans.receipt.whatsapp', $order->id), false);
+
+        // Billed by someone else: the desk can still send it.
+        $colleague = User::factory()->create()->id;
+        Sales::whereKey($order->fresh()->sale_id)->update(['user_id' => $colleague]);
+        \App\Models\PaymentTransaction::where('sale_id', $order->fresh()->sale_id)->update(['collected_by' => $colleague]);
+        $location = $this->get(route('frontdesk.scans.receipt.whatsapp', $order->id))->assertRedirect()->headers->get('Location');
+        $this->assertStringStartsWith('https://wa.me/233241234567?text=', $location);
+        $this->assertStringContainsString('200.00', rawurldecode($location));
+        $this->assertSame('scan_receipt_link', \App\Models\SmsLog::sole()->template_key);
+    }
 }

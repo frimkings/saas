@@ -138,6 +138,9 @@
                         @if((float) $viewOrder->sale->discount_amount > 0)<p class="ds-hint" style="margin:6px 0 0">Full price {{ number_format((float) $viewOrder->sale->total_amount + (float) $viewOrder->sale->discount_amount, 2) }}, less a discount of {{ number_format($viewOrder->sale->discount_amount, 2) }}{{ $viewOrder->sale->discount_type === 'percentage' ? ' ('.rtrim(rtrim(number_format($viewOrder->sale->discount_value, 2), '0'), '.').'%)' : '' }}.</p>@endif
                         <div class="flex flex-wrap gap-2 mt-2.5">
                             <a href="{{ route('cashier.receipt.show', $viewOrder->sale_id) }}" target="_blank" class="oo-btn">Receipt</a>
+                            @if(\App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled())
+                                <a href="{{ route('frontdesk.scans.receipt.whatsapp', $viewOrder->id) }}" target="_blank" rel="noopener" class="oo-btn" title="Opens WhatsApp on the patient's number with a link to the receipt; press Send there"><i class="fab fa-whatsapp" style="color:#16a34a" aria-hidden="true"></i> WhatsApp receipt</a>
+                            @endif
                             @if($pay !== 'paid' && \Illuminate\Support\Facades\Route::has('cashier.outstanding-balances'))<a wire:navigate href="{{ route('cashier.outstanding-balances') }}" class="oo-btn">Collect the balance</a>@endif
                         </div>
                     @elseif($viewOrder->status !== 'cancelled')

@@ -242,6 +242,9 @@ Route::get('front-desk/scans/report.csv', function (\Illuminate\Http\Request $re
 Route::get('front-desk/rx/{consultation}/spectacle', [PatientMedicalRecordController::class, 'deskSpectacleSlip'])->name('frontdesk.rx.spectacle')->middleware('access');
 Route::get('front-desk/rx/{consultation}/drug', [PatientMedicalRecordController::class, 'deskDrugSlip'])->name('frontdesk.rx.drug')->middleware('access');
 Route::get('front-desk/scans', \App\Livewire\Scans\DiagnosticScansComponent::class)->name('frontdesk.scans')->middleware(['access', 'feature:diagnostic_scans']);
+// A billed scan order's receipt by WhatsApp link (owner switch).
+Route::get('front-desk/scans/{order}/receipt/whatsapp', [\App\Http\Controllers\Cashier\ReceiptWhatsAppController::class, 'sendScan'])
+    ->whereNumber('order')->name('frontdesk.scans.receipt.whatsapp')->middleware(['access', 'feature:diagnostic_scans']);
 Route::get('/cashier/sales-records', SalesRecordsComponent::class)->name('cashier.sales-records');
 Route::get('/cashier/refund-logs', RefundLogsComponent::class)->name('refunds.logs');
 // The old cart page needed a patient it was never given; the till is the Point of Sale.

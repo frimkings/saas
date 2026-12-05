@@ -23,6 +23,7 @@ final class Screens
         'secretary.optical-centres' => ['optical_centres.manage'],
         'secretary.optical-owed' => ['optical_centres.manage'],
         'frontdesk.scans' => ['scans.desk'],
+        'frontdesk.scans.receipt.whatsapp' => ['scans.desk'],
         'frontdesk.scans.report' => ['scans.export'],
 
         // Clinical

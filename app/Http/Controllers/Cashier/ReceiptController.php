@@ -58,8 +58,11 @@ class ReceiptController extends Controller
         return "Receipt_{$nameSlug}_{$sale->created_at->format('Y-m-d')}.pdf";
     }
 
-    /** The sale, if the signed-in user may see its receipt (404 otherwise). */
-    public function receiptSale($saleId): Sales
+    /**
+     * The sale, if the signed-in user may see its receipt (404 otherwise). $anyStaff: the caller has
+     * already checked access some other way (the Scan Desk sends the receipt of any order it can open).
+     */
+    public function receiptSale($saleId, bool $anyStaff = false): Sales
     {
         $user  = auth()->user();
         // Any branch of the clinic (a bill paid at another branch prints there); who may see it is checked below.
@@ -102,7 +105,7 @@ class ReceiptController extends Controller
 
         // Cashiers can only view receipts for their own sales, or ones they took a payment on (a visit
         // bill opened at clearance by the front desk and paid at the till).
-        if (! \App\Support\Access\Access::allows($user, 'receipts.view_all')) {
+        if (! $anyStaff && ! \App\Support\Access\Access::allows($user, 'receipts.view_all')) {
             $query->where(fn ($q) => $q->where('user_id', $user->id)
                 ->orWhereHas('paymentTransactions', fn ($p) => $p->withoutGlobalScope('branch')->where('collected_by', $user->id)));
         }

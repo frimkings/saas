@@ -37,14 +37,24 @@ class ReceiptWhatsAppController extends Controller
         return $this->handOver($saleId, $request, $links);
     }
 
-    private function handOver(int $saleId, Request $request, ReceiptShareLinks $links)
+    /** A billed scan order's receipt, from the Scan Desk (anyone who may open the desk, as for the order itself). */
+    public function sendScan(int $order, Request $request, ReceiptShareLinks $links)
+    {
+        abort_unless(self::enabled(), 404);
+        $saleId = \App\Models\ScanOrder::query()->whereKey($order)->whereNotNull('sale_id')->value('sale_id');
+        abort_unless($saleId, 404);
+
+        return $this->handOver((int) $saleId, $request, $links, true, 'scan_receipt_link');
+    }
+
+    private function handOver(int $saleId, Request $request, ReceiptShareLinks $links, bool $anyStaff = false, string $templateKey = 'receipt_link')
     {
         $receipts = app(ReceiptController::class);
-        $sale = $receipts->receiptSale($saleId);
+        $sale = $receipts->receiptSale($saleId, $anyStaff);
 
         $url = $links->store($receipts->pdf($sale, $request->query('change', 0))->output());
 
-        return $this->openWhatsApp($request->query('phone') ?: self::phoneFor($sale), self::message($sale, $url), $sale->patient_id, 'receipt_link');
+        return $this->openWhatsApp($request->query('phone') ?: self::phoneFor($sale), self::message($sale, $url), $sale->patient_id, $templateKey);
     }
 
     /** The whole visit's receipt (interim or final), from the till or the clearance list. */
