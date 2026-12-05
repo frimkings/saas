@@ -13,15 +13,18 @@ use App\Models\PaymentTransaction;
 use App\Models\RefundLog;
 use App\Models\Sales;
 use App\Support\Feature;
+use App\Support\HostedSchedule;
+use App\Support\OwnerReportSchedule;
 use App\Support\Tenancy\ActAsClinic;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The daily, weekly and monthly sales emails to the clinic owner. Each goes at 10 AM clinic
- * time: the daily one for yesterday, the weekly one on Monday for last week, the monthly one
- * on the 1st for last month. The platform decides which a clinic gets by ticking them on its
- * plan. Every branch is counted, and each is also shown on its own.
+ * The daily, weekly and monthly sales emails to the clinic owner. The platform decides which a
+ * clinic gets by ticking them on its plan; the owner chooses when each goes (OwnerReportSchedule:
+ * on/off, 8 AM–7 PM, same day or next). By default each goes at 10 AM clinic time: the daily one
+ * for yesterday, the weekly one on Monday for last week, the monthly one on the 1st for last
+ * month. Every branch is counted, and each is also shown on its own.
  */
 class OwnerSummaryService
 {
@@ -44,13 +47,21 @@ class OwnerSummaryService
     public function sendDue(Clinic $clinic, ?Carbon $now = null): array
     {
         $local = ($now ?? Carbon::now())->copy()->setTimezone($this->timezone($clinic));
-        if ($local->hour < self::SEND_HOUR) return [];
+        $changedAt = OwnerReportSchedule::changedAt($clinic);
+        // A send time missed while the scheduler slept (overnight, quiet days) is caught up on the
+        // first run after it; older ones are not (a stale summary days late helps no one).
+        $catchUpHours = HostedSchedule::hoursSincePreviousRun($local->copy()->setTimezone(config('app.timezone'))) + 0.5;
 
-        $due = ['daily' => true, 'weekly' => $local->isMonday(), 'monthly' => $local->day === 1];
         $results = [];
-        foreach (array_keys(array_filter($due)) as $period) {
-            [$from, $to] = self::period($period, $local);
+        foreach (OwnerReportSchedule::all($clinic) as $period => $setting) {
+            if (! $setting['on']) continue;
+            $sendAt = OwnerReportSchedule::lastSendTime($period, $setting, $local);
+            $recent = $sendAt->isSameDay($local) || $sendAt->diffInMinutes($local, true) <= $catchUpHours * 60;
+            // Changing the hour or timing does not send an old summary that was due before the change.
+            if (! $recent || ($changedAt && $sendAt->lt($changedAt))) continue;
             if (! $this->includes($clinic, self::PERIODS[$period])) continue;
+
+            [$from, $to] = OwnerReportSchedule::covers($period, $setting['timing'], $sendAt);
             $results[$period] = $this->send($clinic, $period, $from, $to);
         }
 

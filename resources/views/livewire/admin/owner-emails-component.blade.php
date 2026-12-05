@@ -25,23 +25,50 @@
         <div class="w-full lg:w-7/12 px-2 mb-4">
             <div class="border border-slate-200 rounded-md p-4 h-full">
                 <div class="text-sm text-slate-500 uppercase font-semibold mb-2">Scheduled emails on your plan</div>
-                @foreach([
-                    'daily' => ['Daily', 'Every morning at 10:00, for the day before'],
-                    'weekly' => ['Weekly', 'Monday at 10:00, for the week before'],
-                    'monthly' => ['Monthly', 'The 1st at 10:00, for the month before'],
-                    'alerts' => ['Morning alerts', 'At 10:00 when something new needs attention: low or expiring stock, bills due, late or uncollected jobs'],
-                ] as $period => [$name, $when])
+                <form wire:submit="saveSchedule">
+                    @foreach(['daily' => 'Daily', 'weekly' => 'Weekly', 'monthly' => 'Monthly'] as $period => $name)
+                        <div class="mb-2" wire:key="schedule-{{ $period }}">
+                            @if($included[$period])
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <label class="inline-flex items-center gap-2 font-semibold whitespace-nowrap" style="min-width:6.5rem">
+                                        <input type="checkbox" wire:model.live="schedule.{{ $period }}.on" class="rounded border-slate-300 text-teal-700"> {{ $name }}
+                                    </label>
+                                    @if($schedule[$period]['on'] ?? true)
+                                        <select wire:model.live="schedule.{{ $period }}.hour" class="ui-input !w-28 text-sm" aria-label="{{ $name }} summary time">
+                                            @foreach($hours as $hour => $label)<option value="{{ $hour }}">{{ $label }}</option>@endforeach
+                                        </select>
+                                        <select wire:model.live="schedule.{{ $period }}.timing" class="ui-input !w-44 text-sm" aria-label="{{ $name }} summary covers">
+                                            <option value="next">{{ ['daily' => 'Next day', 'weekly' => 'Next day (Monday)', 'monthly' => 'Next day (the 1st)'][$period] }}</option>
+                                            <option value="same">{{ ['daily' => 'Same day', 'weekly' => 'Same day (Sunday)', 'monthly' => 'Same day (last day)'][$period] }}</option>
+                                        </select>
+                                    @else
+                                        <span class="text-slate-500 text-sm">Off: not emailed</span>
+                                    @endif
+                                </div>
+                                @if($schedule[$period]['on'] ?? true)
+                                    <div class="text-slate-500 text-sm" style="margin-left:1.6rem">{{ \App\Support\OwnerReportSchedule::describe($period, \App\Support\OwnerReportSchedule::normalise($schedule)[$period]) }}</div>
+                                @endif
+                            @else
+                                <i class="far fa-circle text-slate-500 mr-2"></i><span class="text-slate-500 mr-2 whitespace-nowrap">{{ $name }}</span>
+                                <span class="text-slate-500 text-sm">Not on your plan</span>
+                            @endif
+                        </div>
+                    @endforeach
                     <div class="flex items-center mb-1">
-                        @if($included[$period])
-                            <i class="fas fa-check-circle text-green-700 mr-2"></i><span class="font-semibold mr-2 whitespace-nowrap">{{ $name }}</span>
-                            <span class="text-slate-500 text-sm">{{ $when }}</span>
+                        @if($included['alerts'])
+                            <i class="fas fa-check-circle text-green-700 mr-2"></i><span class="font-semibold mr-2 whitespace-nowrap">Morning alerts</span>
+                            <span class="text-slate-500 text-sm">At 10:00 when something new needs attention: low or expiring stock, bills due, late or uncollected jobs</span>
                         @else
-                            <i class="far fa-circle text-slate-500 mr-2"></i><span class="text-slate-500 mr-2 whitespace-nowrap">{{ $name }}</span>
+                            <i class="far fa-circle text-slate-500 mr-2"></i><span class="text-slate-500 mr-2 whitespace-nowrap">Morning alerts</span>
                             <span class="text-slate-500 text-sm">Not on your plan</span>
                         @endif
                     </div>
-                @endforeach
-                <div class="text-slate-500 text-sm mt-2">Times are clinic time ({{ $timezone }}). Every branch is included.</div>
+                    @if($included['daily'] || $included['weekly'] || $included['monthly'])
+                        <button type="submit" class="ui-button ui-button-primary mt-2" wire:loading.attr="disabled" wire:target="saveSchedule">Save email times</button>
+                    @endif
+                </form>
+                <div class="text-slate-500 text-sm mt-2">Times are clinic time ({{ $timezone }}), between 8 AM and 7 PM. Same day sends the figures up to that time. Every branch is included.</div>
+                @if($quietNote)<div class="text-slate-500 text-sm">{{ $quietNote }}</div>@endif
             </div>
         </div>
     </div>

@@ -23,7 +23,10 @@ class Clinic extends Model
         'default_timezone',
         'default_currency',
         'domain', 'billing_email', 'billing_phone', 'billing_legal_name', 'billing_tax_id', 'billing_address', 'storage_limit_mb',
+        'owner_report_schedule',
     ];
+
+    protected $casts = ['owner_report_schedule' => 'array'];
 
     protected static function booted(): void
     {

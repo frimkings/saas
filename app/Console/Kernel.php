@@ -114,9 +114,13 @@ class Kernel extends ConsoleKernel
         // for clinics that switched it on. Hourly so it catches up after the server sleeps.
         $hourly('tenancy:run-scheduled sms:visit-receipts')->withoutOverlapping();
 
-        // Daily, weekly and monthly sales emails to each clinic owner, from 10 AM clinic time;
-        // the platform ticks which ones each plan includes. Replaces the old report delivery.
+        // Daily, weekly and monthly sales emails to each clinic owner at the hour the owner chose
+        // (8 AM–7 PM clinic time, default 10 AM); the platform ticks which ones each plan includes.
         $hourly('owner:send-summaries')->withoutOverlapping();
+        // Hosted day hours end before 7 PM, so one more wake at 19:00 for owners who chose 7 PM.
+        if ($hosted && \App\Support\HostedSchedule::hours()[1] < \App\Support\OwnerReportSchedule::LAST_HOUR) {
+            $schedule->command('owner:send-summaries')->cron('0 '.\App\Support\OwnerReportSchedule::LAST_HOUR.' * * *')->withoutOverlapping();
+        }
         // Attendance: remind staff still clocked in to clock out. Hosted, with the hourly wake-ups
         // (no extra ones, to keep the bill down), looking an hour ahead; offline every 5 minutes.
         $often('attendance:clock-out-reminders', fn ($event) => $event->everyFiveMinutes())->withoutOverlapping();
