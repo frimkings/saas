@@ -13,7 +13,6 @@ use Livewire\WithPagination;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Barryvdh\DomPDF\Facade\Pdf;
 use App\Services\SmsService;
 use App\Models\SmsTemplate;
 
@@ -848,20 +847,6 @@ class SpectaclesComponent extends Component
         $this->showPrintPreview    = false;
         $this->printPreviewOrderId = null;
         $this->autoPrint           = false;
-    }
-
-    public function downloadJobCard($orderId)
-    {
-        $order      = LensOrder::with([
-            'refraction.consultation.patient',
-            'refraction.consultation.sale.items.product.category',
-            'frameProduct',
-            'lensProduct',
-            'user',
-        ])->findOrFail($orderId);
-        $appSettings = Setting::getSettings();
-        $pdf        = Pdf::loadView('pdf.job-card-thermal', compact('order', 'appSettings'));
-        return response()->streamDownload(fn() => print($pdf->output()), "JobCard_{$order->order_id}.pdf");
     }
 
     /* =================== PRODUCT SEARCH =================== */

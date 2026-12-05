@@ -187,10 +187,6 @@ class SpectacleOrderStockTest extends TestCase
         $component->call('openPrintPreview', $order->id)
             ->assertSee("PATIENT'S OWN FRAME - BLACK METAL RAY-BAN")
             ->assertSee("GLAZED AT OWNER'S RISK", false);
-        $this->assertStringContainsString("GLAZED AT OWNER'S RISK", view('pdf.job-card-thermal', [
-            'order' => $order->fresh(['refraction.consultation.patient', 'refraction.consultation.sale.items.product.category', 'frameProduct', 'user']),
-            'appSettings' => \App\Models\Setting::getSettings(),
-        ])->render());
     }
 
     public function test_staff_can_sell_a_frame_when_pos_sale_has_only_a_lens(): void
