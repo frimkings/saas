@@ -18,9 +18,12 @@ class OpticalSettingsComponent extends Component
     public $lens_hold_prompt_days = 1;
     public $quote_validity_days = 30;
     public $pos_max_discount_percent = 10;
+    /** Owner switch shared with Communications → WhatsApp (settings.whatsapp_receipt_links); optical-only plans have no Communications pages. */
+    public bool $receiptLinks = false;
 
     public function mount(): void
     {
+        $this->receiptLinks = \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled();
         $settings = OpticalSetting::first();
         if ($settings) {
             $this->min_deposit_percentage = $settings->min_deposit_percentage;
@@ -66,6 +69,16 @@ class OpticalSettingsComponent extends Component
         \App\Models\AuditTrail::recordSave($settings, 'optical.settings', 'optical settings');
         $this->reminder_schedule = implode(', ', $schedule);
         session()->flash('success', 'Optical module settings saved successfully.');
+    }
+
+    public function toggleReceiptLinks(): void
+    {
+        abort_unless(\App\Support\Access\Access::can('settings.manage'), 403);
+        $this->receiptLinks = ! $this->receiptLinks;
+        \App\Models\Setting::getSettings()->update(['whatsapp_receipt_links' => $this->receiptLinks]);
+        session()->flash('success', $this->receiptLinks
+            ? 'Receipts by WhatsApp switched on. Staff now see a WhatsApp button on receipts.'
+            : 'Receipts by WhatsApp switched off.');
     }
 
     public function render()

@@ -37,7 +37,19 @@
         </div>
     @endif
 
-    <div x-show="tab === 'general'" role="tabpanel">
+    <div x-show="tab === 'general'" role="tabpanel" class="space-y-4">
+        @if($isOwner)
+            {{-- Same switch as Communications → WhatsApp (one per clinic): optical-only plans have no Communications pages. --}}
+            <div class="ui-panel max-w-3xl p-6">
+                <div class="flex items-center justify-between gap-3">
+                    <h2 class="text-sm font-semibold text-slate-900"><i class="fab fa-whatsapp mr-1 text-green-600" aria-hidden="true"></i>Send receipts by WhatsApp</h2>
+                    <label class="flex items-center gap-2 text-sm font-semibold">
+                        <input type="checkbox" wire:click="toggleReceiptLinks" id="optWaReceiptLinks" @checked($receiptLinks)> {{ $receiptLinks ? 'On' : 'Off' }}
+                    </label>
+                </div>
+                <p class="ui-muted mt-2 text-xs">Adds a WhatsApp button to receipts at the counter, in Sales and on orders. It opens WhatsApp on the customer's number with a short message and a link to the receipt PDF; staff press Send. Free: it uses your own WhatsApp. The link opens without signing in and stops working after {{ \App\Services\Receipts\ReceiptShareLinks::DAYS }} days.</p>
+            </div>
+        @endif
         <div class="ui-panel max-w-3xl p-6">
             <form wire:submit.prevent="saveSettings" class="ui-form !p-0 space-y-5">
                 <div class="grid gap-x-4 gap-y-4 sm:grid-cols-2">

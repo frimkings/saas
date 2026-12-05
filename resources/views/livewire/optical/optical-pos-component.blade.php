@@ -5,12 +5,24 @@
             <p class="ui-muted">Walk-in retail checkout for accessories, contact lens solution, ready readers, and cleaning sprays (No Rx needed).</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-            <x-guide-tour page="optical.pos" />
+            <x-guide-tour page="optical.pos" :context="['whatsapp' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled()]" />
             <span class="ui-badge" style="background:#dcfce7; color:#166534;">POS Register Active</span>
         </div>
     </div>
 
     <x-ui.flash :link="$lastSaleId ? route('optical.receipt', $lastSaleId) : null" link-label="Print receipt" link-new-tab />
+    @if($lastSaleId && \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled() && ($waSale = \App\Models\Sales::with('patient:id,contact')->find($lastSaleId)))
+        {{-- Receipt by WhatsApp for the sale just made (owner switch). --}}
+        <div class="ui-panel flex flex-wrap items-center gap-2 p-3" data-tour="opt-pos-whatsapp"
+             x-data="{ phone: @js(\App\Http\Controllers\Cashier\ReceiptWhatsAppController::phoneFor($waSale)), base: @js(route('optical.receipt.whatsapp', $lastSaleId)) }">
+            <span class="text-sm text-slate-600">Last sale <strong>{{ $waSale->transaction_id }}</strong>:</span>
+            <a href="{{ route('optical.receipt', $lastSaleId) }}" target="_blank" class="ui-button ui-button-secondary"><i class="fas fa-print" aria-hidden="true"></i>Print receipt</a>
+            <label for="opt-wa-phone" class="ml-auto text-sm font-semibold text-green-700"><i class="fab fa-whatsapp" aria-hidden="true"></i> Send to</label>
+            <input id="opt-wa-phone" type="tel" x-model="phone" placeholder="Customer's phone" autocomplete="off" class="ui-input !w-44">
+            <a class="ui-button ui-button-primary" style="background:#16a34a;border-color:#16a34a" target="_blank" rel="noopener" :href="base + '?phone=' + encodeURIComponent(phone.trim())"
+               title="Opens WhatsApp with a link to this receipt; press Send there"><i class="fab fa-whatsapp" aria-hidden="true"></i>WhatsApp</a>
+        </div>
+    @endif
     @error('cart') <div class="ui-panel p-3 text-red-700" role="alert">{{ $message }}</div> @enderror
     @error('discount') <div class="ui-panel p-3 text-red-700" role="alert">{{ $message }}</div> @enderror
 

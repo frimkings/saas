@@ -217,7 +217,9 @@
                         <a href="{{ route('optical.orders.docket', $o->id) }}" target="_blank" class="oo-btn">Lab docket</a>
                         {{-- The docket is the printable job sheet (A5); printing the panel itself left blank pages. --}}
                         <a href="{{ route('optical.orders.docket', ['order' => $o->id, 'print' => 1]) }}" target="_blank" class="oo-btn">Print (A5)</a>
-                        @if($o->sale_id && $o->status !== 'Cancelled')<a href="{{ route('optical.receipt', $o->sale_id) }}" target="_blank" class="oo-btn">Receipt</a>@endif
+                        @if($o->sale_id && $o->status !== 'Cancelled')<a href="{{ route('optical.receipt', $o->sale_id) }}" target="_blank" class="oo-btn">Receipt</a>
+                            @if(\App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled())<a href="{{ route('optical.receipt.whatsapp', $o->sale_id) }}" target="_blank" rel="noopener" class="oo-btn" title="Opens WhatsApp on the customer's number with a link to the receipt; press Send there"><i class="fab fa-whatsapp" style="color:#16a34a" aria-hidden="true"></i> WhatsApp receipt</a>@endif
+                        @endif
                         @if($o->refundLog)<a href="{{ route('refunds.receipt', $o->refundLog) }}" target="_blank" class="oo-btn">Refund receipt</a>@endif
                         @if($o->status === 'Quotation' && $deskOk)<a href="{{ route('optical.orders.create', ['quotation_id' => $o->id]) }}" class="oo-btn">Edit quote</a>@endif
                     </div>

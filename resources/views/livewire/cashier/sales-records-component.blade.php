@@ -11,7 +11,7 @@
             <h1>{{ ucfirst($businessLine) }} sales records</h1>
             <p class="ui-muted">Viewing records for period: {{ $fromDate }} to {{ $toDate }}</p>
             <div class="mt-2 flex flex-wrap gap-2">
-                <x-guide-tour page="clinic.sales" :context="['previous' => $hasLegacyPayments, 'scans' => $showScanFilter, 'old' => $oldBalancesCollected > 0, 'whatsapp' => $businessLine === 'clinic' && \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled()]" />
+                <x-guide-tour page="clinic.sales" :context="['previous' => $hasLegacyPayments, 'scans' => $showScanFilter, 'old' => $oldBalancesCollected > 0, 'whatsapp' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled()]" />
                 @if($hasLegacyPayments)<x-ui.button :href="route('admin.sales-records.previous')" data-tour="sales-previous">Previous software payments</x-ui.button>@endif
             </div>
         </div>
@@ -180,7 +180,7 @@
                 @if($businessLine === 'clinic' && \App\Services\Visits\PatientVisits::enabled())
                     <button type="button" onclick="printVisitReceipt()" class="ui-button ui-button-secondary"><i class="fas fa-file-invoice" aria-hidden="true"></i>Visit receipt</button>
                 @endif
-                @if($businessLine === 'clinic' && \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled())
+                @if(\App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled())
                     <button type="button" onclick="whatsAppCurrentReceipt()" class="ui-button ui-button-secondary" title="Opens WhatsApp on the patient's number with a link to this receipt; press Send there"><i class="fab fa-whatsapp text-green-600" aria-hidden="true"></i>WhatsApp</button>
                 @endif
                 <button type="button" onclick="printCurrentReceipt()" class="ui-button ui-button-primary" id="printBtn"><i class="fas fa-print" aria-hidden="true"></i>Print receipt</button>
@@ -323,7 +323,7 @@
         /** Saves the receipt PDF and opens WhatsApp on the patient's number with its link (owner switch). */
         function whatsAppCurrentReceipt() {
             if (!currentSaleId) return;
-            window.open(`{{ url('/cashier/receipt') }}/${currentSaleId}/whatsapp`, '_blank', 'noopener');
+            window.open(`{{ $businessLine === 'optical' ? url('/optical/receipt') : url('/cashier/receipt') }}/${currentSaleId}/whatsapp`, '_blank', 'noopener');
         }
 
         function printCurrentReceipt() {

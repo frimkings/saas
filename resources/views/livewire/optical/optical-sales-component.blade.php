@@ -175,6 +175,9 @@
             </div>
             <footer class="oo-drawer-foot">
                 @if($canRefund)<button type="button" class="oo-btn danger" wire:click="initiateRefund({{ $panelSale->id }})">Request refund</button>@endif
+                @if(\App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled())
+                    <a class="oo-btn" href="{{ route('optical.receipt.whatsapp', $panelSale->id) }}" target="_blank" rel="noopener" title="Opens WhatsApp on the customer's number with a link to this receipt; press Send there"><i class="fab fa-whatsapp" style="color:#16a34a" aria-hidden="true"></i> WhatsApp</a>
+                @endif
                 <a class="oo-btn primary" href="{{ route('optical.receipt', $panelSale->id) }}" target="_blank">Print receipt</a>
             </footer>
         </aside>

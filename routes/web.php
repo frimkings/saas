@@ -350,6 +350,10 @@ Route::get('/optical/receipt/{saleId}', function (int $saleId, \Illuminate\Http\
 
     return app(ReceiptController::class)->show($saleId, $request);
 })->name('optical.receipt');
+// Receipt by WhatsApp link (owner switch); opens WhatsApp in a new tab.
+Route::get('/optical/receipt/{saleId}/whatsapp', [\App\Http\Controllers\Cashier\ReceiptWhatsAppController::class, 'sendOptical'])
+    ->whereNumber('saleId')
+    ->name('optical.receipt.whatsapp');
 Route::get('/optical/reports', \App\Livewire\Optical\OpticalReportsComponent::class)->name('optical.reports');
 Route::get('/optical/reports/{report}/{format}', \App\Http\Controllers\OpticalReportExportController::class)
     ->whereIn('report', array_keys(\App\Http\Controllers\OpticalReportExportController::REPORTS))->whereIn('format', ['print', 'pdf', 'csv'])->name('optical.reports.export');

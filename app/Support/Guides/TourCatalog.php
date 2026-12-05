@@ -24,7 +24,7 @@ final class TourCatalog
         'optical.special-order' => 1,
         'optical.lab' => 3,
         'optical.catalogue' => 1,
-        'optical.pos' => 2,
+        'optical.pos' => 3,
         'optical.requests' => 8,
         'clinic.dashboard' => 7,
         'clinic.registry' => 4,
@@ -78,7 +78,7 @@ final class TourCatalog
             'optical.special-order' => self::opticalSpecialOrder($context),
             'optical.lab' => self::opticalLab($context),
             'optical.catalogue' => self::opticalCatalogue($context),
-            'optical.pos' => self::opticalPos(),
+            'optical.pos' => self::opticalPos($context),
             'optical.requests' => self::opticalRequests(),
             'clinic.dashboard' => self::clinicDashboard($context),
             'clinic.registry' => self::clinicRegistry(),
@@ -327,12 +327,13 @@ final class TourCatalog
         ]];
     }
 
-    private static function opticalPos(): array
+    private static function opticalPos(array $c = []): array
     {
         return ['key' => 'optical.pos', 'title' => 'Retail POS', 'steps' => [
             ['title' => 'The counter', 'body' => 'For selling things off the shelf with no prescription: cases, cloths, solutions, ready readers. Glasses made to a prescription go through New Order instead.'],
             ['target' => 'opt-pos-search', 'title' => 'Find or scan', 'body' => 'Type a name or scan the barcode (SKU). Tap Add to put it in the cart.'],
             ['target' => 'opt-pos-cart', 'title' => 'Take the payment', 'body' => 'Check the cart, add the customer\'s name and phone if they want a receipt by text, take the payment and print the receipt. A discount up to your limit (shown under the field) goes through; a bigger one needs a Manager or the Owner.'],
+            ($c['whatsapp'] ?? false) ? ['title' => 'Receipt by WhatsApp', 'body' => 'After a sale, a bar at the top has the WhatsApp button: it opens WhatsApp on the number of the customer with a short message and a link to the receipt PDF; press Send. Change the number first if needed. Sales and order panels have the same button. The link works for 30 days.'] : null,
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];
     }

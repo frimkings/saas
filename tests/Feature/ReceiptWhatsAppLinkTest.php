@@ -167,4 +167,39 @@ class ReceiptWhatsAppLinkTest extends TestCase
         $this->switchOn();
         $this->get(route('cashier.sales-records'))->assertOk()->assertSee('onclick="whatsAppCurrentReceipt()"', false);
     }
+
+    public function test_optical_receipts_go_through_their_own_route(): void
+    {
+        $this->actingAs($this->owner);
+        $optical = Sales::create(['user_id' => $this->owner->id, 'business_line' => 'optical', 'transaction_id' => 'OPOS-TEST-1',
+            'customer_name' => 'Ama Mensah', 'customer_phone' => '024 123 4567', 'total_amount' => 90, 'amount_paid' => 90, 'payment_status' => 'paid']);
+        PaymentTransaction::create(['sale_id' => $optical->id, 'amount' => 90, 'payment_method' => 'cash', 'collected_by' => $this->owner->id]);
+
+        $this->get(route('optical.receipt.whatsapp', $optical->id))->assertNotFound(); // off by default
+        $this->switchOn();
+
+        $location = $this->get(route('optical.receipt.whatsapp', $optical->id))->assertRedirect()->headers->get('Location');
+        $this->assertStringStartsWith('https://wa.me/233241234567?text=', $location);
+        $this->assertStringContainsString('OPOS-TEST-1', rawurldecode($location));
+        $this->assertSame('233241234567', SmsLog::sole()->recipient);
+
+        // Each route takes only its own kind of sale.
+        $this->get(route('cashier.receipt.whatsapp', $optical->id))->assertNotFound();
+        $this->get(route('optical.receipt.whatsapp', $this->sale->id))->assertNotFound();
+    }
+
+    public function test_the_owner_can_switch_it_from_optical_settings(): void
+    {
+        // (The page itself needs a signed-in clinic; the switch is the same one as on Communications → WhatsApp.)
+        $this->actingAs($this->owner);
+        $page = new \App\Livewire\Optical\OpticalSettingsComponent;
+        $page->toggleReceiptLinks();
+        $this->assertTrue($page->receiptLinks);
+        Setting::forgetCached();
+        $this->assertTrue((bool) Setting::getSettings()->whatsapp_receipt_links);
+
+        $this->actingAs($this->cashier);
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
+        (new \App\Livewire\Optical\OpticalSettingsComponent)->toggleReceiptLinks();
+    }
 }

@@ -18,13 +18,27 @@ use Illuminate\Http\Response;
  */
 class ReceiptWhatsAppController extends Controller
 {
-    /** Staff side: signed in, the clinic's own sale. Opens WhatsApp (new tab). */
+    /** Staff side: signed in, the clinic's own till sale. Opens WhatsApp (new tab). */
     public function send(int $saleId, Request $request, ReceiptShareLinks $links)
     {
         abort_unless(self::enabled(), 404);
-
         // Clinic till sales only (any branch of the clinic, as for printing).
         Sales::withoutGlobalScope('branch')->clinicSales()->findOrFail($saleId);
+
+        return $this->handOver($saleId, $request, $links);
+    }
+
+    /** The same for an optical sale (walk-in counter, spectacle orders). */
+    public function sendOptical(int $saleId, Request $request, ReceiptShareLinks $links)
+    {
+        abort_unless(self::enabled(), 404);
+        Sales::query()->whereKey($saleId)->where('business_line', 'optical')->firstOrFail();
+
+        return $this->handOver($saleId, $request, $links);
+    }
+
+    private function handOver(int $saleId, Request $request, ReceiptShareLinks $links)
+    {
         $receipts = app(ReceiptController::class);
         $sale = $receipts->receiptSale($saleId);
 

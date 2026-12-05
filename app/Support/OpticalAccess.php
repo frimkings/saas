@@ -60,6 +60,7 @@ final class OpticalAccess
         'optical.pos' => [self::SALES],
         'optical.sales' => [self::SALES],
         'optical.receipt' => [self::SALES],
+        'optical.receipt.whatsapp' => [self::SALES],
         'optical.prescriptions' => [self::SALES],
         'optical.partners' => [self::SALES],
         'optical.customers' => [self::SALES], // old link, redirects to partners
