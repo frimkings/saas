@@ -120,6 +120,22 @@ x-on:show-pending-carts.window="pendingCartsOpen = true"
             $printData = array_merge($receiptData, ['printed_at' => now()->format('M d, Y h:i A')]);
             $encodedPrintData = base64_encode(json_encode($printData));
         @endphp
+        @if(!empty($receiptData['sale_id']) && \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled())
+            @php
+                $waPhone = $receiptData['patient']['contact'] ?? '';
+                $waPhone = ($waPhone === 'N/A' || trim((string) $waPhone) === '') ? ($receiptData['customer_phone'] ?? '') : $waPhone;
+                $waBase = route('cashier.receipt.whatsapp', ['saleId' => $receiptData['sale_id'], 'change' => $receiptData['change'] ?? 0]);
+            @endphp
+            <div class="pos-receipt-wa" x-data="{ phone: @js((string) $waPhone), base: @js($waBase) }">
+                <label for="pos-wa-phone"><i class="fab fa-whatsapp"></i> Send to</label>
+                <input id="pos-wa-phone" type="tel" x-model="phone" placeholder="Patient's phone" autocomplete="off">
+                <a class="pos-btn pos-btn--wa" target="_blank" rel="noopener"
+                   :href="base + '&phone=' + encodeURIComponent(phone.trim())"
+                   title="Opens WhatsApp with a link to this receipt; press Send there">
+                    <i class="fab fa-whatsapp mr-1"></i>WhatsApp
+                </a>
+            </div>
+        @endif
         <div class="pos-receipt-footer" id="receipt-modal-footer" data-receipt="{{ $encodedPrintData }}">
             <button type="button" class="pos-btn pos-btn--success pos-btn--lg" onclick="return printReceiptFromDom(event)">
                 <i class="fas fa-print mr-2"></i>Print Receipt
@@ -255,7 +271,7 @@ window.printReceiptFromDom = function(event) {
         <div class="pos-topbar__actions">
             <div class="pos-chip"><i class="fas fa-user-circle"></i> {{ Auth::user()->name }}</div>
             <div class="pos-chip"><i class="fas fa-clock"></i> <span id="currentTime"></span></div>
-            <x-guide-tour page="clinic.pos" :context="['raise' => $this->canRaisePrices()]" />
+            <x-guide-tour page="clinic.pos" :context="['raise' => $this->canRaisePrices(), 'whatsapp' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled()]" />
             <button class="pos-topbtn" data-tour="pos-doctor-carts" wire:click="loadAllPendingCarts" {{ $purchaseMode === 'direct' ? 'disabled' : '' }}>
                 <i class="fas fa-layer-group"></i>
                 <span>Doctor Carts</span>
@@ -2246,6 +2262,11 @@ window.printReceiptFromDom = function(event) {
 .pos-btn--success:hover:not(:disabled) { background: #15803d; }
 .pos-btn--pdf { background: #dc2626; border: none; color: #fff; flex: 1; text-align: center; }
 .pos-btn--pdf:hover { background: #b91c1c; color: #fff; text-decoration: none; }
+.pos-btn--wa { background: #25D366; border: none; color: #fff; white-space: nowrap; text-align: center; }
+.pos-btn--wa:hover { background: #1ebe5a; color: #fff; text-decoration: none; }
+.pos-receipt-wa { display: flex; align-items: center; gap: 8px; padding: 10px 14px 0; background: #fff; }
+.pos-receipt-wa label { font-size: 12px; font-weight: 600; color: #15803d; white-space: nowrap; margin: 0; }
+.pos-receipt-wa input { flex: 1; min-width: 0; height: 36px; border: 1px solid #d1d5db; border-radius: 6px; padding: 0 10px; font-size: 14px; }
 .pos-btn--ghost { background: #fff; border: 1px solid #d1d5db; color: #374151; }
 .pos-btn--ghost:hover:not(:disabled) { background: #f9fafb; }
 .pos-btn--lg { min-height: 42px; }

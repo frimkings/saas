@@ -100,6 +100,8 @@ class Kernel extends ConsoleKernel
         $night($schedule->command('logs:prune'), '03:00', 10)->withoutOverlapping();
         // Platform → Usage: each clinic's stored rows (skips itself when usage metering is off).
         $night($schedule->command('usage:snapshot-storage'), '03:45', 20)->withoutOverlapping();
+        // Receipt PDFs sent by WhatsApp link, once expired; same minute as the snapshot, so no extra wake.
+        $night($schedule->command('receipts:prune-links'), '03:50', 20)->withoutOverlapping();
         $often('tenancy:run-scheduled visit-bills:finalize-expired', fn ($event) => $event->everyFiveMinutes())->withoutOverlapping();
 
         // Clean up abandoned carts (stale prescription items with no purchase)

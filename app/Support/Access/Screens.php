@@ -50,6 +50,7 @@ final class Screens
         'cashier.clearance-receipt' => ['pos.sell'],
         'cashier.receipt.show' => ['pos.sell'],
         'cashier.receipt.pdf' => ['pos.sell'],
+        'cashier.receipt.whatsapp' => ['pos.sell'],
         'cashier.visit-receipt.sale' => ['pos.sell'],
         'cashier.visit-receipt.show' => ['pos.sell'],
         'cashier.sales-records' => ['sales.view'],

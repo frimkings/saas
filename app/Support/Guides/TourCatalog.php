@@ -29,9 +29,9 @@ final class TourCatalog
         'clinic.dashboard' => 7,
         'clinic.registry' => 4,
         'clinic.clearance' => 4,
-        'clinic.pos' => 5,
+        'clinic.pos' => 6,
         'clinic.queue' => 8,
-        'clinic.sales' => 5,
+        'clinic.sales' => 6,
         'clinic.day-close' => 3,
         'clinic.cash-book' => 3,
         'clinic.settings' => 1,
@@ -390,6 +390,7 @@ final class TourCatalog
             ['target' => 'pos-cart', 'title' => 'The bill', 'body' => 'The doctor\'s lines are marked Rx and locked, with the dosing in grey. Lines you add are marked Added and can be removed.'],
             ['target' => 'pos-add-item', 'title' => 'Add items', 'body' => 'Add item opens the product search: tap an item to put it on the bill. Drugs and lenses for a patient come from the doctor; the desk adds services, frames and other items. Add frame finds the frame for prescribed glasses.'],
             ['target' => 'pos-payment', 'title' => 'Take payment', 'body' => 'Pick cash, MoMo or card, enter the amount and press Add; split it if needed. Total, paid and what is still needed stay at the bottom with Complete sale. A discount within your limit applies when you press Apply; a bigger one goes to a Manager or the Owner. Part payment shows when the items allow it, with the least to pay now.'],
+            ($c['whatsapp'] ?? false) ? ['title' => 'Receipt by WhatsApp', 'body' => 'When the sale is complete, the WhatsApp button on the receipt opens WhatsApp on the number of the patient with a short message and a link to the receipt PDF; press Send. Change the number in the box first if needed. The link works for 30 days.'] : null,
             ($c['raise'] ?? false) ? ['title' => 'Raise a price', 'body' => 'In categories the owner allows, a bill line shows Raise price. Enter the amount to add to each item, and a reason if you like, then Apply. The line then shows the list price plus what you added. It works for cash, walk-in and insured patients; the insurer shares the new price as usual. The owner sees every increase under Price Increases.'] : null,
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]))];
@@ -418,7 +419,7 @@ final class TourCatalog
             ($c['old'] ?? false) ? ['target' => 'sales-old-balances', 'title' => 'Old balances collected', 'body' => 'Money paid in these days on balances brought in from your previous software. Those bills are listed with an Old balance tag on their old date, and stay out of Total sales because they were sold before Nexus; the money counts on the day it was taken.'] : null,
             ['target' => 'sales-filters', 'title' => 'Find a sale', 'body' => 'Search by name or transaction number, pick the days, show only refunded or paid sales, or download them as CSV.'],
             ($c['scans'] ?? false) ? ['target' => 'sales-scan-filter', 'title' => 'Diagnostic scans', 'body' => 'Show only scan sales from the Scan Desk, or leave them out. The totals and the CSV follow it. Scan sales carry a Scan tag with their order number.'] : null,
-            ['target' => 'sales-list', 'title' => 'Look closer or put it right', 'body' => 'The eye shows the items, discount and receipt. The red arrow refunds a sale, or voids one entered by mistake today; on plans with approvals a manager decides first.'],
+            ['target' => 'sales-list', 'title' => 'Look closer or put it right', 'body' => 'The eye shows the items, discount and receipt'.(($c['whatsapp'] ?? false) ? ', and can send the receipt to the patient by WhatsApp' : '').'. The red arrow refunds a sale, or voids one entered by mistake today; on plans with approvals a manager decides first.'],
             ($c['previous'] ?? false) ? ['target' => 'sales-previous', 'title' => 'Before you moved here', 'body' => 'What patients paid in your previous software, for reference. Those payments are not sales here and stay out of these totals and your reports.'] : null,
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];

@@ -52,6 +52,7 @@
                         <option value="queued">Queued</option>
                         <option value="failed">Failed</option>
                         <option value="skipped">Skipped (opted out)</option>
+                        <option value="handed_over">Opened in WhatsApp</option>
                     </select>
                 </div>
                 <div class="w-full md:w-1/12 px-2">
@@ -147,6 +148,9 @@
                                             @break
                                         @case('queued')
                                             <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-sky-100 text-sky-800">Queued</span>
+                                            @break
+                                        @case('handed_over')
+                                            <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-green-100 text-green-800" title="Staff opened WhatsApp with this message; they press Send there">Opened in WhatsApp</span>
                                             @break
                                         @case('skipped')
                                             <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-slate-100 text-slate-700">Skipped</span>

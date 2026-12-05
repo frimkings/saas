@@ -78,6 +78,7 @@ class Setting extends Model
         'spectacle_renewal_enabled',
         'spectacle_renewal_reminder_days',
         'whatsapp_enabled',
+        'whatsapp_receipt_links',
         'whatsapp_phone_number_id',
         'whatsapp_access_token',
         'whatsapp_appt_template',
@@ -125,6 +126,7 @@ class Setting extends Model
         'spectacle_renewal_enabled'       => 'boolean',
         'spectacle_renewal_reminder_days' => 'integer',
         'whatsapp_enabled'                => 'boolean',
+        'whatsapp_receipt_links'          => 'boolean',
         'trial_started_at'                => 'date',
     ];
 

@@ -262,6 +262,10 @@ Route::get('/cashier/receipt/{saleId}/pdf', function (int $saleId, \Illuminate\H
     return app(ReceiptController::class)->downloadPdf($saleId, $request);
 })
     ->name('cashier.receipt.pdf');
+// Receipt by WhatsApp link (owner switch on Communications → WhatsApp); opens WhatsApp in a new tab.
+Route::get('/cashier/receipt/{saleId}/whatsapp', [\App\Http\Controllers\Cashier\ReceiptWhatsAppController::class, 'send'])
+    ->whereNumber('saleId')
+    ->name('cashier.receipt.whatsapp');
 Route::get('/cashier/refund-receipt/{refund}', [\App\Http\Controllers\RefundReceiptController::class, 'show'])
     ->name('refunds.receipt');
 Route::get('/cashier/refund-receipt/{refund}/pdf', [\App\Http\Controllers\RefundReceiptController::class, 'downloadPdf'])

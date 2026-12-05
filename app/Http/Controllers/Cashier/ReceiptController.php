@@ -35,22 +35,31 @@ class ReceiptController extends Controller
     public function downloadPdf($saleId, Request $request)
     {
         $sale = $this->receiptSale($saleId);
-        $change = $request->query('change', 0);
+
+        return $this->pdf($sale, $request->query('change', 0))->download(self::pdfFilename($sale));
+    }
+
+    /** The thermal receipt as a PDF (Save PDF, and the copy sent by WhatsApp link). */
+    public function pdf(Sales $sale, $change = 0): \Barryvdh\DomPDF\PDF
+    {
         $clinicSettings = Setting::getSettings();
 
+        return Pdf::loadView('cashier.thermal-receipt', compact('sale', 'change', 'clinicSettings'))
+            ->setPaper([0, 0, 226.77, 841.89]);
+    }
+
+    public static function pdfFilename(Sales $sale): string
+    {
         $patientName = $sale->customer_display_name;
         $nameSlug = $patientName
             ? Str::slug($patientName)
             : Str::slug($sale->transaction_id);
-        $date     = $sale->created_at->format('Y-m-d');
-        $filename = "Receipt_{$nameSlug}_{$date}.pdf";
 
-        return Pdf::loadView('cashier.thermal-receipt', compact('sale', 'change', 'clinicSettings'))
-            ->setPaper([0, 0, 226.77, 841.89])
-            ->download($filename);
+        return "Receipt_{$nameSlug}_{$sale->created_at->format('Y-m-d')}.pdf";
     }
 
-    private function receiptSale($saleId): Sales
+    /** The sale, if the signed-in user may see its receipt (404 otherwise). */
+    public function receiptSale($saleId): Sales
     {
         $user  = auth()->user();
         // Any branch of the clinic (a bill paid at another branch prints there); who may see it is checked below.

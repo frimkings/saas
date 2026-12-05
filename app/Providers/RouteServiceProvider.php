@@ -46,6 +46,9 @@ class RouteServiceProvider extends ServiceProvider
             Route::middleware('web')
                 ->namespace($this->namespace)
                 ->group(base_path('routes/web.php'));
+
+            // Patients' receipt links: no middleware group at all (see the file).
+            Route::group([], base_path('routes/receipt-links.php'));
         });
     }
 

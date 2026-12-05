@@ -23,6 +23,8 @@ class WhatsAppSettingsComponent extends Component
     public string $renewalTemplate       = '';
     public string $bulkChannel           = 'sms';
     public string $testPhone             = '';
+    /** Owner switch, separate from the Business API: receipts sent as a link through the staff member's own WhatsApp. */
+    public bool   $receiptLinks          = false;
 
     public function mount(): void
     {
@@ -30,6 +32,7 @@ class WhatsAppSettingsComponent extends Component
 
         $s = Setting::getSettings();
         $this->whatsappEnabled  = (bool) ($s->whatsapp_enabled ?? false);
+        $this->receiptLinks     = (bool) ($s->whatsapp_receipt_links ?? false);
         $this->phoneNumberId    = $s->whatsapp_phone_number_id ?? '';
         $this->apptTemplate     = $s->whatsapp_appt_template ?? 'appointment_reminder';
         $this->apptTemplateLang = $s->whatsapp_appt_template_lang ?? 'en';
@@ -96,6 +99,19 @@ class WhatsAppSettingsComponent extends Component
         $this->dispatch('notify', ...[
             'type'    => 'success',
             'message' => $this->whatsappEnabled ? 'WhatsApp notifications enabled.' : 'WhatsApp notifications disabled.',
+        ]);
+    }
+
+    public function toggleReceiptLinks(): void
+    {
+        $this->receiptLinks = ! $this->receiptLinks;
+        Setting::getSettings()->update(['whatsapp_receipt_links' => $this->receiptLinks]);
+
+        $this->dispatch('notify', ...[
+            'type'    => 'success',
+            'message' => $this->receiptLinks
+                ? 'Receipts by WhatsApp switched on. Staff now see a WhatsApp button on receipts.'
+                : 'Receipts by WhatsApp switched off.',
         ]);
     }
 

@@ -2744,6 +2744,7 @@ class POSComponent extends Component
                     'pxnumber' => $saleData->patient->pxnumber ?? 'N/A',
                 ] : null,
                 'customer_name'  => $saleData->customer_display_name,
+                'customer_phone' => $saleData->customer_phone,
                 'items' => $saleData->items->reject->is_empty_line->values()->map(function ($item) {
                     return [
                         'name'          => $item->product->name ?? 'N/A',
