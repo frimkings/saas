@@ -58,7 +58,8 @@ class AddMadeToOrderProductsCommandTest extends TestCase
         $this->assertSame('lens', Category::withoutGlobalScopes()->find($progressive->category_id)->type);
         $this->assertTrue($progressive->canSupply(5), 'made to order sells without stock');
         $this->assertEquals(900, $lenses['Bifocal Blueblock Photochromic']->selling_price, 'an existing product is left alone');
-        $this->assertCount(7, $lenses->pluck('batch_number')->unique());
+        $this->assertNull($progressive->batch_number, 'lenses keep no batch number');
+        $this->assertNull($progressive->expiry_date);
 
         $this->artisan('products:add-made-to-order', $args)->expectsOutputToContain('Added 0 of 7 products')->assertSuccessful();
         $this->assertCount(7, $this->lenses());
@@ -72,7 +73,7 @@ class AddMadeToOrderProductsCommandTest extends TestCase
         app(TenantContext::class)->clear();
 
         $this->artisan('products:add-made-to-order', ['clinic' => $this->clinic->id, 'file' => 'database/catalogue/delcielo-drugs-2026-12-01.csv',
-            '--category' => 'Drugs', '--prefix' => 'DRG', '--stocked' => true, '--commit' => true])
+            '--category' => 'Drugs', '--stocked' => true, '--commit' => true])
             ->expectsOutputToContain('Added 1 of 1 products')->assertSuccessful();
 
         $drug = $this->lenses()['Olhotem Tartrate'];

@@ -18,6 +18,7 @@ class CategoryComponent extends Component
     public $state = [
         'name' => '',
         'type' => 'product',
+        'tracks_batch_expiry' => false,
         'description' => '',
         'is_active' => true,
         'part_payment' => false,
@@ -104,6 +105,7 @@ class CategoryComponent extends Component
         $this->state = [
             'name' => $category->name,
             'type' => $category->type ?? 'product',
+            'tracks_batch_expiry' => $category->tracksBatchExpiry(),
             'description' => $category->description,
             'is_active' => (bool) $category->is_active,
             'part_payment' => (bool) $category->part_payment,
@@ -229,7 +231,7 @@ class CategoryComponent extends Component
 
     private function validateCategory($ignoreId = null): array
     {
-        return $this->validate([
+        $validated = $this->validate([
             'state.name' => [
                 'required',
                 'string',
@@ -240,6 +242,7 @@ class CategoryComponent extends Component
             ],
             'state.type' => ['required', Rule::in(array_keys($this->categoryTypes))],
             'state.description' => 'nullable|string|max:500',
+            'state.tracks_batch_expiry' => 'boolean',
             'state.is_active' => 'boolean',
             'state.part_payment' => 'boolean',
             'state.part_payment_min_percent' => 'nullable|integer|min:0|max:100',
@@ -251,6 +254,10 @@ class CategoryComponent extends Component
             'state.is_active' => 'active status',
             'state.part_payment_min_percent' => 'minimum to pay now',
         ])['state'];
+        // Drugs always carry a batch and dates; the box only matters for other types.
+        $validated['tracks_batch_expiry'] = Category::isDrugType($validated['type'], $validated['name']) || (bool) ($validated['tracks_batch_expiry'] ?? false);
+
+        return $validated;
     }
 
     private function resetCategoryForm(): void
@@ -261,6 +268,7 @@ class CategoryComponent extends Component
         $this->state = [
             'name' => '',
             'type' => 'product',
+            'tracks_batch_expiry' => false,
             'description' => '',
             'is_active' => true,
             'part_payment' => false,

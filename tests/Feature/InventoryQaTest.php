@@ -172,6 +172,7 @@ class InventoryQaTest extends TestCase
         Livewire::test(ProductsComponent::class)->set('importFile', $file)->call('importCsv');
         $fee = Product::where('name', 'Eye Test Fee')->sole();
         $this->assertTrue($fee->made_to_order);
-        $this->assertStringStartsWith('SVC-', $fee->batch_number);
+        $this->assertNull($fee->batch_number, 'a service keeps no batch number');
+        $this->assertNull($fee->expiry_date);
     }
 }

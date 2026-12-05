@@ -488,7 +488,6 @@ class CloudifyImport
                 ?? $this->insert('categories', ['clinic_id' => $this->clinicId, 'user_id' => $this->ownerId, 'name' => $names[$type], 'type' => $type, 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
         };
         $existing = DB::table('products')->where('clinic_id', $this->clinicId)->pluck('name')->mapWithKeys(fn ($n) => [mb_strtolower(trim($n)) => true])->all();
-        $batches = DB::table('products')->where('clinic_id', $this->clinicId)->whereNotNull('batch_number')->pluck('batch_number')->mapWithKeys(fn ($b) => [mb_strtolower($b) => true])->all();
         foreach ($rows as $row) {
             $name = $this->text($row['ITEM_NAME'] ?? null);
             if (! $name || isset($existing[mb_strtolower($name)])) { $this->skip('items', $name ? 'already in the product list' : 'no name'); continue; }
@@ -507,7 +506,7 @@ class CloudifyImport
                 'category_id' => $category($type), 'quantity' => 0, 'made_to_order' => $type === 'service', 'cost_price' => 0,
                 'selling_price' => is_numeric($row['PRICE'] ?? null) ? round((float) $row['PRICE'], 2) : 0,
                 'created_at' => $at, 'updated_at' => $at,
-            ] + self::productDefaults($row['ITEM_ID'] ?? null, $at, $batches));
+            ]); // no batch or dates: drugs show under "Missing batch/expiry" until the stock count fills them
         }
     }
 

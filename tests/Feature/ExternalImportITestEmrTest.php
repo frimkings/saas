@@ -257,7 +257,7 @@ class ExternalImportITestEmrTest extends TestCase
             ['Latmo', 0, 0.0, 0.0, 'drug'],
             ['Photochromic single V 1.56 PhotoChromic Anti Reflective (Sph 0.00 to -6.00, Cyl 0.00 to-2.00)', 0, 60.0, 250.0, 'lens'],
         ], $products->map(fn ($p) => [$p->name, (int) $p->quantity, (float) $p->cost_price, (float) $p->selling_price, $p->type])->all());
-        $this->assertTrue($products->every(fn ($p) => str_starts_with($p->batch_number, 'ITE-')));
+        $this->assertTrue($products->every(fn ($p) => $p->batch_number === null), 'no made-up batch numbers');
         $this->assertSame(['frames' => ['no name' => 1]], array_intersect_key($batch->result['skipped'], ['frames' => 1]));
         $this->assertSame(0, DB::table('sales')->count());
     }

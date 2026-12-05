@@ -159,7 +159,7 @@
                         <div class="mb-4">
                             <label for="category-name">Name <span class="text-red-700">*</span></label>
                             <input type="text"
-                                wire:model="state.name"
+                                wire:model.blur="state.name"
                                 class="ui-input @error('state.name') is-invalid @enderror"
                                 id="category-name"
                                 placeholder="e.g. Drugs, Frames, Lenses">
@@ -170,7 +170,7 @@
 
                         <div class="mb-4">
                             <label for="category-type">Category Type <span class="text-red-700">*</span></label>
-                            <select wire:model="state.type"
+                            <select wire:model.live="state.type"
                                 class="ui-input @error('state.type') is-invalid @enderror"
                                 id="category-type">
                                 @foreach($categoryTypes as $value => $label)
@@ -199,6 +199,23 @@
                             <input type="checkbox" wire:model="state.is_active" class="rounded border-slate-300 text-teal-700" id="category-active">
                             <label class="" for="category-active">Active in POS and inventory workflows</label>
                         </div>
+
+                        @php $catIsDrug = \App\Models\Category::isDrugType($state['type'] ?? '', $state['name'] ?? ''); @endphp
+                        <fieldset class="rounded-lg border border-slate-200 p-3" data-tour="category-batch-expiry">
+                            <legend class="px-1 text-sm font-semibold">Batch number and dates</legend>
+                            <div class="flex items-center gap-2">
+                                <input type="checkbox" wire:model="state.tracks_batch_expiry" class="rounded border-slate-300 text-teal-700" id="category-tracks-batch"
+                                       @if($catIsDrug) checked disabled @endif>
+                                <label for="category-tracks-batch">Products here need a batch number, manufacture date and expiry date</label>
+                            </div>
+                            <small class="mt-2 block text-slate-500">
+                                @if($catIsDrug)
+                                    Always on for drugs.
+                                @else
+                                    Off: the product form doesn't ask for them, and these products never show as expiring. Switch on for things that expire, such as lens solutions.
+                                @endif
+                            </small>
+                        </fieldset>
 
                         <fieldset class="rounded-lg border border-slate-200 p-3" data-tour="category-part-payment" @disabled(! $canSetPartPayment)>
                             <legend class="px-1 text-sm font-semibold">Part payment at the clinic till</legend>

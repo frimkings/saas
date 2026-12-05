@@ -887,9 +887,8 @@ class ITestEmrImport
     {
         $categories = [];
         $existing = DB::table('products')->where('clinic_id', $this->clinicId)->pluck('name')->mapWithKeys(fn ($n) => [mb_strtolower(trim($n)) => true])->all();
-        $batches = DB::table('products')->where('clinic_id', $this->clinicId)->whereNotNull('batch_number')->pluck('batch_number')->mapWithKeys(fn ($b) => [mb_strtolower($b) => true])->all();
         $money = fn ($v) => is_numeric($v = str_replace(',', '', trim((string) $v))) ? round((float) $v, 2) : 0;
-        $add = function (string $sheet, ?string $name, string $type, float $cost, float $price, string $code, ?string $created = null) use (&$existing, &$batches, &$categories) {
+        $add = function (string $sheet, ?string $name, string $type, float $cost, float $price, string $code, ?string $created = null) use (&$existing, &$categories) {
             $name = $this->text($name);
             if (! $name || isset($existing[mb_strtolower($name)])) { $this->skip($sheet, $name ? 'already in the product list' : 'no name'); return; }
             $existing[mb_strtolower($name)] = true;
@@ -899,7 +898,7 @@ class ITestEmrImport
                 'category_id' => $this->categoryFor($type, $this->ownerId, $categories), 'quantity' => 0,
                 'made_to_order' => $type === 'service', // a service is never counted, so the POS never blocks it
                 'cost_price' => $cost, 'selling_price' => $price, 'created_at' => $at, 'updated_at' => $at,
-            ] + self::productDefaults($code, $at, $batches, 'ITE'));
+            ]); // no batch or dates: drugs show under "Missing batch/expiry" until the stock count fills them
         };
 
         foreach ($sheets['frames'] ?? [] as $row) {

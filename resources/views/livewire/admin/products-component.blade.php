@@ -6,7 +6,7 @@
         <x-ui.button wire:click="toggleLensCatalog" aria-pressed="{{ $showLensCatalog ? 'true' : 'false' }}"><i class="fas fa-glasses" aria-hidden="true"></i>Lens catalog</x-ui.button>
         @if(\App\Services\LicenseService::has(\App\Support\Feature::PRODUCT_IMPORT))
         <x-ui.menu label="Import / export">
-            <button type="button" wire:click="exportCsv" wire:loading.attr="disabled" wire:target="exportCsv" class="ui-menu-item" role="menuitem"><i class="fas fa-download" aria-hidden="true"></i>Export CSV</button>
+            <button type="button" wire:click="exportCsv" wire:loading.attr="disabled" wire:target="exportCsv" class="ui-menu-item" role="menuitem"><i class="fas fa-download" aria-hidden="true"></i>{{ count($selectedProductIds) ? 'Export '.count($selectedProductIds).' selected' : 'Export CSV' }}</button>
             <button type="button" wire:click="$toggle('showImportPanel')" class="ui-menu-item" role="menuitem"><i class="fas fa-file-import" aria-hidden="true"></i>Import CSV</button>
             <button type="button" wire:click="downloadTemplate" class="ui-menu-item" role="menuitem"><i class="fas fa-file-download" aria-hidden="true"></i>Download template</button>
         </x-ui.menu>
@@ -136,9 +136,10 @@
                             <div class="flex flex-wrap -mx-2">
                                 <div class="w-full md:w-7/12 px-2">
                                     <p class="text-slate-500 mb-2">
-                                        Required columns: <code>name</code>, <code>category</code>, <code>batch_number</code>,
-                                        <code>quantity</code>, <code>cost_price</code>, <code>selling_price</code>,
-                                        <code>manufacture_date</code>, <code>expiry_date</code>.
+                                        Required columns: <code>name</code>, <code>category</code>,
+                                        <code>quantity</code>, <code>cost_price</code>, <code>selling_price</code>.
+                                        Drugs (and categories set to keep them) also need <code>batch_number</code>,
+                                        <code>manufacture_date</code> and <code>expiry_date</code>; other rows leave them empty.
                                     </p>
                                     <p class="text-slate-500 mb-0">
                                         Category may be the category name or ID. Dates should be <code>YYYY-MM-DD</code>.
@@ -241,7 +242,7 @@
                                     </div>
                                 </div>
 
-                                @unless($this->isService)
+                                @if($this->tracksBatchExpiry)
                                 <div class="w-full md:w-4/12 px-2">
                                     <div class="mb-4">
                                         <label for="products-state-batch-number">Batch Number <span class="text-red-700">*</span></label>
@@ -251,7 +252,7 @@
                                         @error('batch_number') <span class="ui-error">{{ $message }}</span> @enderror
                                     </div>
                                 </div>
-                                @endunless
+                                @endif
 
                                 <div class="w-full md:w-4/12 px-2">
                                     <div class="mb-4">
@@ -263,6 +264,9 @@
                                                 <option value="{{ $cat->id }}">{{ $cat->name }}</option>
                                             @endforeach
                                         </select>
+                                        @if(! empty($state['category_id']))
+                                            <small class="text-slate-500">{{ $this->tracksBatchExpiry ? 'Needs a batch number and manufacture and expiry dates.' : 'No batch number or dates for this category.' }}</small>
+                                        @endif
                                         @error('category_id') <span class="ui-error">{{ $message }}</span> @enderror
                                     </div>
                                 </div>
@@ -371,7 +375,7 @@
                                 </div>
                             </div>
 
-                            @unless($this->isService)
+                            @if($this->tracksBatchExpiry)
                             <div class="flex flex-wrap -mx-2">
                                 <div class="w-full md:w-6/12 px-2">
                                     <div class="mb-4">
@@ -391,7 +395,7 @@
                                     </div>
                                 </div>
                             </div>
-                            @endunless
+                            @endif
                         </div>
 
                         </div>
@@ -447,6 +451,17 @@
                                 <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-red-100 text-red-800 ml-2">{{ $stats['expired'] }}</span>
                             </a>
                         </li>
+                        @if($stats['missing_batch'] > 0 || $activeTab === 'missing-batch')
+                            <li class="">
+                                <a class="block px-3 py-2 {{ $activeTab === 'missing-batch' ? 'active' : '' }}"
+                                   wire:click.prevent="$set('activeTab', 'missing-batch')"
+                                   href="#" role="tab" title="Drugs (and categories set to keep them) with no batch number, manufacture date or expiry date">
+                                    <i class="fa fa-barcode mr-1"></i>
+                                    Missing batch/expiry
+                                    <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800 ml-2">{{ $stats['missing_batch'] }}</span>
+                                </a>
+                            </li>
+                        @endif
                         @if($stats['no_form'] > 0 || $activeTab === 'no-form')
                             <li class="">
                                 <a class="block px-3 py-2 {{ $activeTab === 'no-form' ? 'active' : '' }}"
@@ -467,6 +482,10 @@
                             <div>
                                 <i class="fa fa-check-square mr-1"></i>
                                 <strong>{{ count($selectedProductIds) }}</strong> product(s) selected
+                                @if($products->total() > 1 && count($selectedProductIds) < $products->total())
+                                    <span class="text-sky-700">· ticks on other pages are kept ·</span>
+                                    <button type="button" class="font-semibold text-sky-800 underline" wire:click="selectAllMatching">Select all {{ $products->total() }}</button>
+                                @endif
                             </div>
                             <div class="flex flex-wrap items-center gap-1">
                                 @if($activeTab === 'no-form')
@@ -478,9 +497,14 @@
                                         @endforeach
                                     </select>
                                 @endif
+                                @if(\App\Services\LicenseService::has(\App\Support\Feature::PRODUCT_IMPORT))
+                                    <button type="button" class="ui-button ui-button-sm ui-button-secondary" wire:click="exportCsv" wire:loading.attr="disabled" wire:target="exportCsv">
+                                        <i class="fas fa-download mr-1"></i>Export selected
+                                    </button>
+                                @endif
                                 <button class="ui-button ui-button-sm ui-button-danger"
                                         wire:click="deleteSelected"
-                                        wire:confirm="Delete selected products? This cannot be undone.">
+                                        wire:confirm="Delete the {{ count($selectedProductIds) }} selected product(s), including any ticked on other pages? This cannot be undone.">
                                     <i class="fa fa-trash mr-1"></i>Delete Selected
                                 </button>
                                 <button class="ui-button ui-button-sm ui-button-secondary" wire:click="clearSelection">
@@ -538,11 +562,14 @@
                             <tbody wire:loading.class="text-muted">
                                 @forelse ($products as $product)
                                     @php
-                                        $expiryDate = $product->expiry_date->startOfDay();
+                                        // Frames, lenses and services keep no expiry; drugs missing one are shown as Missing.
+                                        $expiryDate = $product->made_to_order ? null : $product->expiry_date?->copy()->startOfDay();
                                         $today = \Carbon\Carbon::today();
-                                        $isExpired = $expiryDate->lt($today);
-                                        $daysToExpiry = $isExpired ? 0 : $today->diffInDays($expiryDate);
-                                        $isExpiringSoon = !$isExpired && $daysToExpiry <= 120;
+                                        $isExpired = $expiryDate && $expiryDate->lt($today);
+                                        $daysToExpiry = $expiryDate ? ($isExpired ? 0 : $today->diffInDays($expiryDate)) : null;
+                                        $isExpiringSoon = $expiryDate && !$isExpired && $daysToExpiry <= 120;
+                                        $tracked = $product->tracksBatchExpiry();
+                                        $missingMark = '<span class="text-xs font-semibold text-amber-700">Missing</span>';
                                         $isLowStock = !$product->made_to_order && $product->quantity < 10;
                                     @endphp
                                     <tr wire:key="product-{{ $product->id }}" wire:click="editProduct({{ $product->id }})"
@@ -566,7 +593,8 @@
                                             <span class="inline-flex items-center whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-semibold bg-sky-100 text-sky-800">{{ $product->category->name ?? 'N/A' }}</span>
                                         </td>
                                         <td>
-                                            <code class="whitespace-nowrap">{{ $product->batch_number }}</code>
+                                            @if(filled($product->batch_number))<code class="whitespace-nowrap">{{ $product->batch_number }}</code>
+                                            @elseif($tracked){!! $missingMark !!}@else<span class="text-slate-400">—</span>@endif
                                         </td>
                                         <td class="ui-number">
                                             @if($product->made_to_order)
@@ -581,10 +609,11 @@
                                         <td class="ui-number">
                                             <strong>{{ currency() }} {{ number_format($product->selling_price, 2) }}</strong>
                                         </td>
-                                        <td class="hidden whitespace-nowrap text-xs lg:table-cell">{{ $product->made_to_order ? '—' : $product->manufacture_date->format('d M Y') }}</td>
+                                        <td class="hidden whitespace-nowrap text-xs lg:table-cell">
+                                            @if($product->manufacture_date){{ $product->manufacture_date->format('d M Y') }}@elseif($tracked){!! $missingMark !!}@else—@endif
+                                        </td>
                                         <td class="whitespace-nowrap text-xs">
-                                            {{-- Services and made-to-order items are not stocked, so they have no dates. --}}
-                                            {{ $product->made_to_order ? '—' : $product->expiry_date->format('d M Y') }}
+                                            @if($product->expiry_date){{ $product->expiry_date->format('d M Y') }}@elseif($tracked){!! $missingMark !!}@else—@endif
                                         </td>
                                         <td class="text-center">
                                             @if($isExpired)
