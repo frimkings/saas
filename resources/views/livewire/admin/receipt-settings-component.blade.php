@@ -21,6 +21,18 @@
                         </div>
 
                         <div class="mb-4">
+                            <div class="flex items-center gap-2">
+                                <input type="checkbox" wire:model="whatsapp_receipt_links" id="whatsappReceiptLinks" class="rounded border-slate-300 text-teal-700">
+                                <label for="whatsappReceiptLinks" class="font-semibold"><i class="fab fa-whatsapp text-green-600"></i> Send receipts by WhatsApp</label>
+                            </div>
+                            <small class="mt-1 block text-xs text-slate-500">
+                                Adds a WhatsApp button to receipts: the till, Sales Records, visit, refund, Scan Desk and optical receipts. It opens WhatsApp on the
+                                patient's number with a short message and a link to the receipt PDF; staff press Send. Free: it uses the clinic's own WhatsApp, not SMS
+                                credits or the Business API. The link opens without signing in and stops working after {{ \App\Services\Receipts\ReceiptShareLinks::DAYS }} days.
+                            </small>
+                        </div>
+
+                        <div class="mb-4">
                             <label class="text-sm font-semibold text-slate-500" for="closingTime">CLOSING TIME</label>
                             <input type="time" id="closingTime" wire:model="closing_time"
                                    class="ui-input bg-slate-50 border-0 @error('closing_time') is-invalid @enderror" style="max-width:160px;">

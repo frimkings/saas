@@ -19,20 +19,11 @@
         </div>
     </div>
 
-    {{-- Receipts by WhatsApp link: works without the Business API (staff press Send in their own WhatsApp). --}}
-    <div class="ui-panel mb-6" data-tour="whatsapp-receipt-links">
-        <div class="ui-section-heading flex items-center justify-between gap-3">
-            <h6 class="font-semibold mb-0"><i class="fas fa-receipt mr-1"></i> Send receipts by WhatsApp</h6>
-            <div class="flex items-center gap-2">
-                <input wire:click="toggleReceiptLinks" type="checkbox" id="waReceiptLinks"
-                    class="rounded border-slate-300 text-teal-700" {{ $receiptLinks ? 'checked' : '' }}>
-                <label class="font-semibold mb-0" for="waReceiptLinks">{{ $receiptLinks ? 'On' : 'Off' }}</label>
-            </div>
-        </div>
-        <div class="p-5 text-sm text-slate-600 space-y-1">
-            <p class="mb-0">Adds a <strong>WhatsApp</strong> button to receipts at the till and in Sales Records. It opens WhatsApp on the patient's number with a short message and a link to the receipt PDF; staff press <strong>Send</strong>.</p>
-            <p class="mb-0">Free: it uses the clinic's own WhatsApp (WhatsApp Web or the app), not the Business API set up below. The link opens without signing in and stops working after {{ \App\Services\Receipts\ReceiptShareLinks::DAYS }} days. Each send is listed in Message Logs.</p>
-        </div>
+    {{-- Receipts by WhatsApp are switched on by the owner in Settings → Receipts & Payments; this is only where it is. --}}
+    <div class="rounded-lg border px-3 py-2 text-sm border-green-200 bg-green-50 text-green-900 mb-6">
+        <i class="fab fa-whatsapp mr-1"></i>
+        <strong>Receipts by WhatsApp</strong> ({{ $receiptLinks ? 'on' : 'off' }}) need no Business API: staff send a link to the receipt from the clinic's own WhatsApp.
+        The owner switches it in @if(\Illuminate\Support\Facades\Route::has('admin.settings'))<a href="{{ route('admin.settings', ['tab' => 'receipts']) }}" class="font-semibold underline">Settings → Receipts &amp; Payments</a>@else Settings → Receipts &amp; Payments @endif.
     </div>
 
     {{-- Setup guide callout --}}

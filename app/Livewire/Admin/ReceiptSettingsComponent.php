@@ -8,12 +8,14 @@ use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
 
 /**
- * Settings → Receipts & Payments: one receipt per visit, the clinic's closing time (when
- * the visit SMS go out) and, beside it, the clinic's payment methods.
+ * Settings → Receipts & Payments: one receipt per visit, receipts by WhatsApp, the clinic's closing
+ * time (when the visit SMS go out) and, beside it, the clinic's payment methods.
  */
 class ReceiptSettingsComponent extends Component
 {
     public bool $visit_receipts_enabled = false;
+    /** Owner switch, off by default: WhatsApp button on receipts (ReceiptWhatsAppController). */
+    public bool $whatsapp_receipt_links = false;
     public string $closing_time = VisitReceiptSms::DEFAULT_CLOSING_TIME;
     /** Spectacle and drug prescription slips: A5, or two copies on one A4 sheet. */
     public string $prescription_paper = \App\Support\Clinical\Slip::A5;
@@ -29,6 +31,7 @@ class ReceiptSettingsComponent extends Component
         abort_unless(\App\Support\Access\Access::can('settings.manage'), 403);
         $this->validate([
             'visit_receipts_enabled' => 'boolean',
+            'whatsapp_receipt_links' => 'boolean',
             'closing_time'           => 'required|date_format:H:i',
             'prescription_paper'     => 'required|in:'.implode(',', array_keys(\App\Support\Clinical\Slip::PAPERS)),
         ], [], ['closing_time' => 'closing time', 'prescription_paper' => 'prescription paper']);
@@ -36,6 +39,7 @@ class ReceiptSettingsComponent extends Component
         $setting = Setting::getSettings();
         $setting->update([
             'visit_receipts_enabled' => $this->visit_receipts_enabled,
+            'whatsapp_receipt_links' => $this->whatsapp_receipt_links,
             'closing_time'           => VisitReceiptSms::normalizeClosingTime($this->closing_time),
             'prescription_paper'     => $this->prescription_paper,
         ]);
@@ -47,6 +51,7 @@ class ReceiptSettingsComponent extends Component
     private function loadFrom(Setting $setting): void
     {
         $this->visit_receipts_enabled = (bool) $setting->visit_receipts_enabled;
+        $this->whatsapp_receipt_links = (bool) $setting->whatsapp_receipt_links;
         $this->closing_time = VisitReceiptSms::normalizeClosingTime($setting->closing_time);
         $this->prescription_paper = \App\Support\Clinical\Slip::paper($setting);
     }

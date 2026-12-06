@@ -63,14 +63,25 @@ class ReceiptWhatsAppLinkTest extends TestCase
         $this->assertFalse((bool) Setting::getSettings()->whatsapp_receipt_links);
         $this->get(route('cashier.receipt.whatsapp', $this->sale->id))->assertNotFound();
 
+        // The owner switches it in Settings → Receipts & Payments.
         $this->actingAs($this->owner);
-        Livewire::test(WhatsAppSettingsComponent::class)
-            ->assertSet('receiptLinks', false)
+        Livewire::test(\App\Livewire\Admin\ReceiptSettingsComponent::class)
+            ->assertSet('whatsapp_receipt_links', false)
             ->assertSee('Send receipts by WhatsApp')
-            ->call('toggleReceiptLinks')
-            ->assertSet('receiptLinks', true);
+            ->set('whatsapp_receipt_links', true)
+            ->call('save')->assertHasNoErrors()
+            ->assertSet('whatsapp_receipt_links', true);
         Setting::forgetCached();
         $this->assertTrue((bool) Setting::getSettings()->whatsapp_receipt_links);
+
+        // Communications → WhatsApp only says where it is.
+        Livewire::test(WhatsAppSettingsComponent::class)
+            ->assertSee('Settings → Receipts &amp; Payments', false)
+            ->assertDontSee('toggleReceiptLinks');
+
+        // Staff cannot open the owner's receipt settings.
+        $this->actingAs($this->cashier);
+        Livewire::test(\App\Livewire\Admin\ReceiptSettingsComponent::class)->assertForbidden();
     }
 
     public function test_the_button_saves_the_pdf_and_opens_whatsapp_with_the_link(): void
