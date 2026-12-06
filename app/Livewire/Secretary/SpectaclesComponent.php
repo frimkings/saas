@@ -955,10 +955,10 @@ class SpectaclesComponent extends Component
 
         return response()->streamDownload(function () use ($data) {
             $file = fopen('php://output', 'w');
-            fputcsv($file, ['Order ID', 'Patient', 'Doctor', 'Frame', 'Lens Type', 'Status', 'Pickup Date', 'Lab', 'Created']);
+            \App\Support\Csv::put($file, ['Order ID', 'Patient', 'Doctor', 'Frame', 'Lens Type', 'Status', 'Pickup Date', 'Lab', 'Created']);
             foreach ($data as $row) {
                 $order = $row->lensOrder;
-                fputcsv($file, [
+                \App\Support\Csv::put($file, [
                     $order?->order_id ?? '',
                     optional(optional($row->consultation)->patient)->name ?? '',
                     optional(optional($row->consultation)->doctor)->name ?? '',

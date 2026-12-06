@@ -426,7 +426,7 @@ class InsuranceClaimsComponent extends Component
         return Response::streamDownload(function () use ($rows) {
             $fp = fopen('php://output', 'w');
             foreach ($rows as $row) {
-                fputcsv($fp, $row);
+                \App\Support\Csv::put($fp, $row);
             }
             fclose($fp);
         }, $filename, ['Content-Type' => 'text/csv']);

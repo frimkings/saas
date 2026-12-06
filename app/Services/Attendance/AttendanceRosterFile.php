@@ -25,13 +25,13 @@ class AttendanceRosterFile
         $current = $this->current($staff, $first, $last);
         $out = fopen('php://temp', 'w+');
         fwrite($out, "\xEF\xBB\xBF");
-        fputcsv($out, ['Employee ID', 'Name', ...array_map(fn ($day) => $day->format('Y-m-d D'), $days)]);
+        \App\Support\Csv::put($out, ['Employee ID', 'Name', ...array_map(fn ($day) => $day->format('Y-m-d D'), $days)]);
         foreach ($staff->sortBy('name') as $person) {
-            fputcsv($out, [ctype_digit((string) $person->employee_no) && str_starts_with((string) $person->employee_no, '0') ? '="'.$person->employee_no.'"' : $person->employee_no,
+            \App\Support\Csv::put($out, [ctype_digit((string) $person->employee_no) && str_starts_with((string) $person->employee_no, '0') ? '="'.$person->employee_no.'"' : $person->employee_no,
                 $person->name, ...array_map(fn ($day) => $this->code($current[$person->id][$day->format('Y-m-d')] ?? null, $codes), $days)]);
         }
-        fputcsv($out, []);
-        fputcsv($out, ['Codes:', implode(', ', array_map(fn ($shift) => $shift['code'].' = '.$shift['name'], $codes)).', OFF = day off, USUAL = their usual days, empty = no change']);
+        \App\Support\Csv::put($out, []);
+        \App\Support\Csv::put($out, ['Codes:', implode(', ', array_map(fn ($shift) => $shift['code'].' = '.$shift['name'], $codes)).', OFF = day off, USUAL = their usual days, empty = no change']);
         rewind($out);
 
         return (string) stream_get_contents($out);

@@ -338,11 +338,11 @@ class SalesRecordsComponent extends Component
             $file = fopen('php://output', 'w');
             fprintf($file, chr(0xEF).chr(0xBB).chr(0xBF));
             
-            fputcsv($file, ['Date', 'Transaction ID', 'Patient', 'Cashier', 'Gross', 'Discount', 'Discount approved by', 'Amount', 'Paid', 'Status']);
+            \App\Support\Csv::put($file, ['Date', 'Transaction ID', 'Patient', 'Cashier', 'Gross', 'Discount', 'Discount approved by', 'Amount', 'Paid', 'Status']);
 
             $query->chunkById(500, function($sales) use ($file) {
                 foreach ($sales as $sale) {
-                    fputcsv($file, [
+                    \App\Support\Csv::put($file, [
                         $sale->created_at->format('Y-m-d H:i'),
                         $sale->transaction_id,
                         $sale->customer_display_name,

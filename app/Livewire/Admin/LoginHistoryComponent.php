@@ -72,10 +72,10 @@ class LoginHistoryComponent extends Component
 
         $callback = function () use ($query) {
             $file = fopen('php://output', 'w');
-            fputcsv($file, ['User', 'Email', 'IP Address', 'Browser / Device', 'Login At']);
+            \App\Support\Csv::put($file, ['User', 'Email', 'IP Address', 'Browser / Device', 'Login At']);
             $query->chunkById(500, function ($logs) use ($file) {
                 foreach ($logs as $log) {
-                    fputcsv($file, [
+                    \App\Support\Csv::put($file, [
                         $log->user->name ?? 'Unknown',
                         $log->user->email ?? '',
                         $log->ip_address,

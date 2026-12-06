@@ -16,6 +16,8 @@ class Kernel extends HttpKernel
     protected $middleware = [
         // \App\Http\Middleware\TrustHosts::class,
         \App\Http\Middleware\TrustProxies::class,
+        // Every response, redirects, errors and files included (after TrustProxies so HTTPS is seen).
+        \App\Http\Middleware\SecurityHeaders::class,
         // Fix L1: fruitcake/laravel-cors is abandoned; Laravel has built-in CORS handling
         \Illuminate\Http\Middleware\HandleCors::class,
         \App\Http\Middleware\PreventRequestsDuringMaintenance::class,
@@ -52,7 +54,6 @@ class Kernel extends HttpKernel
             \App\Http\Middleware\CheckAccountStatusMiddleware::class,
             \App\Http\Middleware\RequirePasswordChange::class,
             \App\Http\Middleware\EnsureClinicSettingsConfigured::class,
-            \App\Http\Middleware\SecurityHeaders::class,
         ],
 
 

@@ -81,10 +81,10 @@ class AuditTrailViewerComponent extends Component
 
         $callback = function () use ($query, $sanitize) {
             $file = fopen('php://output', 'w');
-            fputcsv($file, ['Time', 'User', 'Patient', 'Event', 'Description', 'IP Address']);
+            \App\Support\Csv::put($file, ['Time', 'User', 'Patient', 'Event', 'Description', 'IP Address']);
             $query->chunkById(500, function ($chunk) use ($file, $sanitize) {
                 foreach ($chunk as $event) {
-                    fputcsv($file, array_map($sanitize, [
+                    \App\Support\Csv::put($file, array_map($sanitize, [
                         $event->created_at->format('Y-m-d H:i:s'),
                         $event->user->name ?? 'System',
                         $event->patient->name ?? '',

@@ -17,16 +17,16 @@ class OpticalProductCsvService
 
     public function writeCsv($handle, bool $template = false): void
     {
-        fputcsv($handle, self::HEADERS);
+        \App\Support\Csv::put($handle, self::HEADERS);
         if ($template) {
-            fputcsv($handle, ['SKU-FRM-001', 'Example frame', 'frame', 'Example brand', '100.00', '150.00', '10', '5', 'active', 'Frame size and material']);
+            \App\Support\Csv::put($handle, ['SKU-FRM-001', 'Example frame', 'frame', 'Example brand', '100.00', '150.00', '10', '5', 'active', 'Frame size and material']);
             return;
         }
 
         OpticalProduct::with('stocks')->orderBy('sku')->chunk(500, function ($products) use ($handle) {
             foreach ($products as $product) {
                 $stock = $product->stocks->first();
-                fputcsv($handle, [
+                \App\Support\Csv::put($handle, [
                     $this->safeCell($product->sku), $this->safeCell($product->name), $product->type,
                     $this->safeCell($product->brand ?? ''),
                     $product->cost_price, $product->selling_price,

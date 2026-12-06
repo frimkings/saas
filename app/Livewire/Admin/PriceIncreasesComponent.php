@@ -115,9 +115,9 @@ class PriceIncreasesComponent extends Component
 
         return Response::streamDownload(function () use ($lines) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Date', 'Receipt', 'Patient', 'Paid by', 'Product', 'Category', 'Quantity', 'List price', 'Added per item', 'Price charged', 'Extra on the line', 'Raised by', 'Reason', 'Refunded']);
+            \App\Support\Csv::put($out, ['Date', 'Receipt', 'Patient', 'Paid by', 'Product', 'Category', 'Quantity', 'List price', 'Added per item', 'Price charged', 'Extra on the line', 'Raised by', 'Reason', 'Refunded']);
             foreach ($lines as $item) {
-                fputcsv($out, [
+                \App\Support\Csv::put($out, [
                     $item->sale?->created_at?->format('Y-m-d H:i'),
                     $item->sale?->transaction_id,
                     $item->sale?->patient?->name ?? ($item->sale?->customer_name ?: 'Walk-in'),

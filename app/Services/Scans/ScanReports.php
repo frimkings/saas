@@ -109,36 +109,36 @@ class ScanReports
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
             $money = fn ($n) => number_format((float) $n, 2, '.', '');
-            fputcsv($out, ['Diagnostic scan referrals', $from->format('d M Y').' to '.$to->format('d M Y'), $clinicName]);
-            fputcsv($out, ['Orders counted on the day they were registered; cancelled orders left out. Amounts in '.\App\Models\Setting::currency().'.']);
-            fputcsv($out, []);
-            fputcsv($out, ['Referrals by partner clinic']);
-            fputcsv($out, ['Code', 'Partner clinic', 'Orders', 'Patients', 'Scans', 'Billed', 'Paid', 'Commission', 'Kept by the clinic']);
+            \App\Support\Csv::put($out, ['Diagnostic scan referrals', $from->format('d M Y').' to '.$to->format('d M Y'), $clinicName]);
+            \App\Support\Csv::put($out, ['Orders counted on the day they were registered; cancelled orders left out. Amounts in '.\App\Models\Setting::currency().'.']);
+            \App\Support\Csv::put($out, []);
+            \App\Support\Csv::put($out, ['Referrals by partner clinic']);
+            \App\Support\Csv::put($out, ['Code', 'Partner clinic', 'Orders', 'Patients', 'Scans', 'Billed', 'Paid', 'Commission', 'Kept by the clinic']);
             foreach ($report['partners'] as $p) {
-                fputcsv($out, [$p['code'], $p['name'], $p['orders'], $p['patients'], $p['scans'], $money($p['billed']), $money($p['paid']), $money($p['commission']), $money($p['paid'] - $p['commission'])]);
+                \App\Support\Csv::put($out, [$p['code'], $p['name'], $p['orders'], $p['patients'], $p['scans'], $money($p['billed']), $money($p['paid']), $money($p['commission']), $money($p['paid'] - $p['commission'])]);
             }
-            fputcsv($out, []);
+            \App\Support\Csv::put($out, []);
             // Names are typed by hand: a leading = + - @ must not run as a formula. Phones keep their leading 0.
             $safe = fn ($text) => preg_match('/^[=+\-@\t\r]/', (string) $text) ? "'".$text : (string) $text;
             $phone = fn ($text) => ($digits = preg_replace('/[^0-9+ ,\/()-]/', '', (string) $text)) === '' ? '' : '="'.$digits.'"';
-            fputcsv($out, ['Patients referred by partner clinics']);
-            fputcsv($out, ['Partner clinic', 'Date', 'Order', 'Patient', 'Patient number', 'Phone', 'Scans', 'Referring doctor', 'Stage', 'Billed', 'Paid']);
+            \App\Support\Csv::put($out, ['Patients referred by partner clinics']);
+            \App\Support\Csv::put($out, ['Partner clinic', 'Date', 'Order', 'Patient', 'Patient number', 'Phone', 'Scans', 'Referring doctor', 'Stage', 'Billed', 'Paid']);
             foreach ($report['referred'] as $r) {
-                fputcsv($out, [$safe($r['partner']), $r['date']->format('Y-m-d'), $r['order'], $safe($r['patient']), $r['number'], $phone($r['phone']), $safe($r['scans']), $safe($r['doctor']), $r['stage'], $money($r['billed']), $money($r['paid'])]);
+                \App\Support\Csv::put($out, [$safe($r['partner']), $r['date']->format('Y-m-d'), $r['order'], $safe($r['patient']), $r['number'], $phone($r['phone']), $safe($r['scans']), $safe($r['doctor']), $r['stage'], $money($r['billed']), $money($r['paid'])]);
             }
-            fputcsv($out, []);
-            fputcsv($out, ['By source']);
-            fputcsv($out, ['Source', 'Orders', 'Patients', 'Scans', 'Billed', 'Paid by patients', 'Commission', 'Billed to insurers', 'Received from insurers']);
+            \App\Support\Csv::put($out, []);
+            \App\Support\Csv::put($out, ['By source']);
+            \App\Support\Csv::put($out, ['Source', 'Orders', 'Patients', 'Scans', 'Billed', 'Paid by patients', 'Commission', 'Billed to insurers', 'Received from insurers']);
             foreach ($report['sources'] as $s) {
-                fputcsv($out, [$s['label'], $s['orders'], $s['patients'], $s['scans'], $money($s['billed']), $money($s['paid']), $money($s['commission']), $money($s['insurer']), $money($s['insurer_received'])]);
+                \App\Support\Csv::put($out, [$s['label'], $s['orders'], $s['patients'], $s['scans'], $money($s['billed']), $money($s['paid']), $money($s['commission']), $money($s['insurer']), $money($s['insurer_received'])]);
             }
             $t = $report['totals'];
-            fputcsv($out, ['All', $t['orders'], $t['patients'], $t['scans'], $money($t['billed']), $money($t['paid']), $money($t['commission']), $money($t['insurer']), $money($t['insurer_received'])]);
-            fputcsv($out, []);
-            fputcsv($out, ['By scan']);
-            fputcsv($out, ['Scan (billed orders)', 'Scans', 'Billed', 'From partners', 'From our doctors', 'Self-referred']);
+            \App\Support\Csv::put($out, ['All', $t['orders'], $t['patients'], $t['scans'], $money($t['billed']), $money($t['paid']), $money($t['commission']), $money($t['insurer']), $money($t['insurer_received'])]);
+            \App\Support\Csv::put($out, []);
+            \App\Support\Csv::put($out, ['By scan']);
+            \App\Support\Csv::put($out, ['Scan (billed orders)', 'Scans', 'Billed', 'From partners', 'From our doctors', 'Self-referred']);
             foreach ($report['scans'] as $s) {
-                fputcsv($out, [$s['name'], $s['count'], $money($s['amount']), $s['partner'], $s['internal'], $s['self']]);
+                \App\Support\Csv::put($out, [$s['name'], $s['count'], $money($s['amount']), $s['partner'], $s['internal'], $s['self']]);
             }
             fclose($out);
         }, $name, ['Content-Type' => 'text/csv; charset=UTF-8']);

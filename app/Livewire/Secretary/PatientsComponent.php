@@ -287,10 +287,10 @@ class PatientsComponent extends Component
         $fileName = $filename . '_' . date('Y-m-d') . '.csv';
         $callback = function () use ($query) {
             $file = fopen('php://output', 'w');
-            fputcsv($file, ['PX Number', 'Name', 'Email', 'Contact', 'DOB', 'Gender', 'Civil Status', 'Occupation', 'Address', 'Registered Date']);
+            \App\Support\Csv::put($file, ['PX Number', 'Name', 'Email', 'Contact', 'DOB', 'Gender', 'Civil Status', 'Occupation', 'Address', 'Registered Date']);
             $query->chunkById(500, function ($patients) use ($file) {
                 foreach ($patients as $px) {
-                    fputcsv($file, array_map([$this, 'sanitizeCsvValue'], [
+                    \App\Support\Csv::put($file, array_map([$this, 'sanitizeCsvValue'], [
                         $px->pxnumber,
                         $px->name,
                         $px->email,
@@ -416,8 +416,8 @@ class PatientsComponent extends Component
     {
         $callback = function () {
             $file = fopen('php://output', 'w');
-            fputcsv($file, ['name', 'email', 'contact', 'dob', 'gender', 'civil_status', 'occupation', 'address']);
-            fputcsv($file, ['Ama Patient', 'ama@example.com', '0244123456', '1995-06-20', 'Female', 'Single', 'Teacher', 'Kumasi']);
+            \App\Support\Csv::put($file, ['name', 'email', 'contact', 'dob', 'gender', 'civil_status', 'occupation', 'address']);
+            \App\Support\Csv::put($file, ['Ama Patient', 'ama@example.com', '0244123456', '1995-06-20', 'Female', 'Single', 'Teacher', 'Kumasi']);
             fclose($file);
         };
         return response()->streamDownload($callback, 'patients_import_template.csv');

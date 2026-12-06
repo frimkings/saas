@@ -74,9 +74,9 @@ class PatientAwaitingComponent extends Component
 
         $callback = function () use ($records) {
             $file = fopen('php://output', 'w');
-            fputcsv($file, ['Patient Name', 'Folder Number', 'Contact', 'Clearance Date', 'Service', 'Doctor Status']);
+            \App\Support\Csv::put($file, ['Patient Name', 'Folder Number', 'Contact', 'Clearance Date', 'Service', 'Doctor Status']);
             foreach ($records as $row) {
-                fputcsv($file, [
+                \App\Support\Csv::put($file, [
                     $row->patient->name     ?? '',
                     $row->patient->pxnumber ?? '',
                     $row->patient->contact  ?? '',

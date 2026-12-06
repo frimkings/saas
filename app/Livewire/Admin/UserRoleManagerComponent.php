@@ -460,11 +460,11 @@ class UserRoleManagerComponent extends Component
 
         return Response::streamDownload(function () use ($query, $sanitize) {
             $file = fopen('php://output', 'w');
-            fputcsv($file, ['ID', 'Staff ID', 'Name', 'Email', 'Phone', 'Gender', 'DOB', 'Department', 'Hire Date', 'Roles', 'Status', 'Last Login', 'Last IP', 'Member Since']);
+            \App\Support\Csv::put($file, ['ID', 'Staff ID', 'Name', 'Email', 'Phone', 'Gender', 'DOB', 'Department', 'Hire Date', 'Roles', 'Status', 'Last Login', 'Last IP', 'Member Since']);
 
             $query->chunkById(500, function ($chunk) use ($file, $sanitize) {
                 foreach ($chunk as $user) {
-                    fputcsv($file, array_map($sanitize, [
+                    \App\Support\Csv::put($file, array_map($sanitize, [
                         $user->id,
                         $user->clinic_staff_id ?? '—',
                         $user->name,
@@ -622,8 +622,8 @@ class UserRoleManagerComponent extends Component
 
         return response()->stream(function () {
             $f = fopen('php://output', 'w');
-            fputcsv($f, ['name', 'email', 'password', 'role', 'phone', 'staff_id', 'gender', 'date_of_birth', 'department', 'hire_date']);
-            fputcsv($f, ['Jane Doe', 'jane@clinic.com', 'ChangeMe123!', 'Cashier', '+233 50 123 4567', 'EMP-001', 'Female', '1990-05-15', 'Billing', '2024-01-01']);
+            \App\Support\Csv::put($f, ['name', 'email', 'password', 'role', 'phone', 'staff_id', 'gender', 'date_of_birth', 'department', 'hire_date']);
+            \App\Support\Csv::put($f, ['Jane Doe', 'jane@clinic.com', 'ChangeMe123!', 'Cashier', '+233 50 123 4567', 'EMP-001', 'Female', '1990-05-15', 'Billing', '2024-01-01']);
             fclose($f);
         }, 200, $headers);
     }

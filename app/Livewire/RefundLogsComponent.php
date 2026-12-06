@@ -76,11 +76,11 @@ class RefundLogsComponent extends Component
             $file = fopen('php://output', 'w');
             fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF));
 
-            fputcsv($file, ['#', 'Transaction ID', 'Initiated By', 'Approved By', 'Processed By', 'Status', 'Reason', 'Date']);
+            \App\Support\Csv::put($file, ['#', 'Transaction ID', 'Initiated By', 'Approved By', 'Processed By', 'Status', 'Reason', 'Date']);
 
             $query->with(['sale', 'initiator', 'approvedBy', 'processedBy'])->chunk(200, function ($logs) use ($file) {
                 foreach ($logs as $log) {
-                    fputcsv($file, [
+                    \App\Support\Csv::put($file, [
                         $log->id,
                         optional($log->sale)->transaction_id ?? 'N/A',
                         optional($log->initiator)->name ?? '—',

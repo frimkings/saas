@@ -606,7 +606,7 @@ class ProductsComponent extends Component
             $file = fopen('php://output', 'w');
             
             // Add headers
-            fputcsv($file, [
+            \App\Support\Csv::put($file, [
                 'ID', 'Name', 'Category', 'Batch Number', 'Quantity', 
                 'Cost Price', 'Selling Price', 'Manufacture Date', 
                 'Expiry Date', 'Days to Expiry', 'Status'
@@ -621,7 +621,7 @@ class ProductsComponent extends Component
                 $daysToExpiry = $expiryDate ? ($isExpired ? 0 : (int) $today->diffInDays($expiryDate)) : '';
                 $status = $this->getProductStatus($product);
                 
-                fputcsv($file, [
+                \App\Support\Csv::put($file, [
                     $product->id,
                     $product->name,
                     $product->category->name ?? 'N/A',
@@ -755,7 +755,7 @@ class ProductsComponent extends Component
 
         $callback = function () {
             $file = fopen('php://output', 'w');
-            fputcsv($file, [
+            \App\Support\Csv::put($file, [
                 'name',
                 'category',
                 'batch_number',
@@ -765,7 +765,7 @@ class ProductsComponent extends Component
                 'manufacture_date',
                 'expiry_date',
             ]);
-            fputcsv($file, [
+            \App\Support\Csv::put($file, [
                 'Sample Eye Drop',
                 'Drugs',
                 'BTH001',
