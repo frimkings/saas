@@ -202,8 +202,8 @@ class DiagnosisComponent extends Component
         $headers = ["Content-type" => "text/csv", "Content-Disposition" => "attachment; filename=$fileName"];
         $callback = function() use($diagnoses) {
             $file = fopen('php://output', 'w');
-            fputcsv($file, ['ID', 'Name', 'Created At']);
-            foreach ($diagnoses as $d) fputcsv($file, [$d->id, $d->name, $d->created_at]);
+            \App\Support\Csv::put($file, ['ID', 'Name', 'Created At']);
+            foreach ($diagnoses as $d) \App\Support\Csv::put($file, [$d->id, $d->name, $d->created_at]);
             fclose($file);
         };
         return Response::stream($callback, 200, $headers);
@@ -286,10 +286,10 @@ class DiagnosisComponent extends Component
 
         $callback = function () {
             $fh = fopen('php://output', 'w');
-            fputcsv($fh, ['name']);
-            fputcsv($fh, ['Acanthamoeba Keratitis']);
-            fputcsv($fh, ['Accommodative Esotropia']);
-            fputcsv($fh, ['Acute Angle Closure Glaucoma']);
+            \App\Support\Csv::put($fh, ['name']);
+            \App\Support\Csv::put($fh, ['Acanthamoeba Keratitis']);
+            \App\Support\Csv::put($fh, ['Accommodative Esotropia']);
+            \App\Support\Csv::put($fh, ['Acute Angle Closure Glaucoma']);
             fclose($fh);
         };
 

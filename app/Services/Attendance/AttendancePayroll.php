@@ -148,23 +148,23 @@ class AttendancePayroll
         return response()->streamDownload(function () use ($payroll, $settings, $place, $first, $last) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF"); // so Excel reads names with accents correctly
-            fputcsv($out, ['Payroll from attendance', AttendancePeriod::label($first, $last), $place]);
-            fputcsv($out, ['Amounts in '.Setting::currency().', before tax and pension. Overtime is paid at '.rtrim(rtrim(number_format((float) ($settings->overtime_multiplier ?? 1.5), 2), '0'), '.').' times the normal rate, once approved.']);
-            fputcsv($out, ['On a salary: absences are '.(($settings->deduct_absence ?? true) ? 'taken off' : 'not taken off').'; lateness is '.(($settings->deduct_lateness ?? false) ? 'taken off by the minute' : 'not taken off').'; unpaid leave is taken off. By the hour: paid for hours on site up to the end of the day, plus approved overtime.']);
+            \App\Support\Csv::put($out, ['Payroll from attendance', AttendancePeriod::label($first, $last), $place]);
+            \App\Support\Csv::put($out, ['Amounts in '.Setting::currency().', before tax and pension. Overtime is paid at '.rtrim(rtrim(number_format((float) ($settings->overtime_multiplier ?? 1.5), 2), '0'), '.').' times the normal rate, once approved.']);
+            \App\Support\Csv::put($out, ['On a salary: absences are '.(($settings->deduct_absence ?? true) ? 'taken off' : 'not taken off').'; lateness is '.(($settings->deduct_lateness ?? false) ? 'taken off by the minute' : 'not taken off').'; unpaid leave is taken off. By the hour: paid for hours on site up to the end of the day, plus approved overtime.']);
             if ($payroll['pending']) {
-                fputcsv($out, ['Not final: '.AttendanceAnalyzer::duration($payroll['pending']).' of overtime is still waiting for an answer and is not paid here.']);
+                \App\Support\Csv::put($out, ['Not final: '.AttendanceAnalyzer::duration($payroll['pending']).' of overtime is still waiting for an answer and is not paid here.']);
             }
             if ($payroll['unrecorded']) {
-                fputcsv($out, ['Not final: '.$payroll['unrecorded'].' working day(s) in these dates have nothing recorded yet.']);
+                \App\Support\Csv::put($out, ['Not final: '.$payroll['unrecorded'].' working day(s) in these dates have nothing recorded yet.']);
             }
-            fputcsv($out, []);
-            fputcsv($out, ['Employee ID', 'Name', 'Department', 'Paid', 'Rate', 'Days expected', 'Days present', 'Days absent', 'Paid leave (days)', 'Unpaid leave (days)', 'Holidays',
+            \App\Support\Csv::put($out, []);
+            \App\Support\Csv::put($out, ['Employee ID', 'Name', 'Department', 'Paid', 'Rate', 'Days expected', 'Days present', 'Days absent', 'Paid leave (days)', 'Unpaid leave (days)', 'Holidays',
                 'Hours on site', 'Minutes late', 'Overtime hours (approved)', 'Overtime hours (waiting)', 'Basic pay', 'Overtime pay', 'Absence deduction', 'Unpaid leave deduction',
                 'Lateness deduction', ...($payroll['commission'] ? ['Scan commission'] : []), 'Gross pay', 'Note']);
             foreach ($payroll['rows'] as $line) {
                 $staff = $line['staff'];
                 $money = fn ($amount) => $line['pay_type'] ? number_format($amount, 2, '.', '') : null;
-                fputcsv($out, [ctype_digit($staff->employee_no) && str_starts_with($staff->employee_no, '0') ? '="'.$staff->employee_no.'"' : $staff->employee_no,
+                \App\Support\Csv::put($out, [ctype_digit($staff->employee_no) && str_starts_with($staff->employee_no, '0') ? '="'.$staff->employee_no.'"' : $staff->employee_no,
                     $staff->name, $staff->unit?->name ?? $staff->department, ['monthly' => 'Monthly salary', 'hourly' => 'By the hour'][$line['pay_type']] ?? 'Not set', $money($line['rate'] ?? 0),
                     $line['expected'], $line['present'], $line['absent'], $line['paid_leave'], $line['unpaid_leave'], $line['holidays'], round($line['minutes_worked'] / 60, 2),
                     $line['late_minutes'], round($line['overtime_minutes'] / 60, 2), round($line['overtime_pending'] / 60, 2), $money($line['basic']), $money($line['overtime_pay']),

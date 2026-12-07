@@ -363,10 +363,10 @@ public $recallCategories = [
     $callback = function() use($appointments) {
         $file = fopen('php://output', 'w');
         // Added 'Category' to the header row
-        fputcsv($file, ['Date', 'Time', 'Patient Name', 'Contact', 'Reason', 'Recall Category', 'Reminder Channel', 'Reminder Status', 'Status', 'Notes']);
+        \App\Support\Csv::put($file, ['Date', 'Time', 'Patient Name', 'Contact', 'Reason', 'Recall Category', 'Reminder Channel', 'Reminder Status', 'Status', 'Notes']);
         
         foreach ($appointments as $app) {
-            fputcsv($file, [
+            \App\Support\Csv::put($file, [
                 $app->scheduled_at->format('Y-m-d'),
                 $app->scheduled_at->format('h:i A'),
                 $app->patient->name,

@@ -709,10 +709,10 @@ class ReportsComponent extends Component
 
         return response()->streamDownload(function () use ($query) {
             $f = fopen('php://output', 'w');
-            fputcsv($f, ['Transaction ID', 'Customer', 'Purchase Type', 'Date', 'Time', 'Total Amount', 'Insurer', 'Insurer Share', 'Patient Share', 'Amount Paid', 'Patient Balance', 'Payment Status', 'Profit']);
+            \App\Support\Csv::put($f, ['Transaction ID', 'Customer', 'Purchase Type', 'Date', 'Time', 'Total Amount', 'Insurer', 'Insurer Share', 'Patient Share', 'Amount Paid', 'Patient Balance', 'Payment Status', 'Profit']);
             $query->chunkById(500, function ($chunk) use ($f) {
                 foreach ($chunk as $sale) {
-                    fputcsv($f, [
+                    \App\Support\Csv::put($f, [
                         $sale->transaction_id,
                         $sale->customer_display_name,
                         $sale->patient_id ? 'Patient Purchase' : 'Direct Purchase',

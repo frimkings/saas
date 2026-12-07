@@ -379,10 +379,10 @@ class ExpensesComponent extends Component
         $callback = function () use ($expenses, $sanitize) {
             $file = fopen('php://output', 'w');
             fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF));
-            fputcsv($file, ['#', 'Date', 'Category', 'Paid to', 'Description', 'Amount', 'Paid with', 'Reference', 'Notes', 'Recorded By']);
+            \App\Support\Csv::put($file, ['#', 'Date', 'Category', 'Paid to', 'Description', 'Amount', 'Paid with', 'Reference', 'Notes', 'Recorded By']);
 
             foreach ($expenses as $expense) {
-                fputcsv($file, array_map($sanitize, [
+                \App\Support\Csv::put($file, array_map($sanitize, [
                     $expense->id,
                     $expense->expense_date->format('Y-m-d'),
                     optional($expense->category)->name ?? '—',

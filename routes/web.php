@@ -164,7 +164,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/context/clinic', [ClinicContextController::class, 'select'])->name('tenant.clinic.select');
     Route::post('/context/clinic', [ClinicContextController::class, 'switch'])->name('tenant.clinic.switch');
     Route::post('/context/branch', [TenantContextController::class, 'switchBranch'])->name('tenant.branch.switch');
-    Route::get('/patient-documents/{document}', [PatientDocumentController::class, 'show'])->name('patient-documents.show');
+    // Clinical records, or the Scan Desk for scan results only (PatientDocumentController). Security review 2026-12-06.
+    Route::get('/patient-documents/{document}', [PatientDocumentController::class, 'show'])->middleware('access')->name('patient-documents.show');
     Route::get('/profile', 'App\Livewire\UserProfileComponent')->name('user.profile');
 
     // The one endpoint open pages poll: badge counts and approval/clearance notices.
@@ -516,7 +517,7 @@ Route::middleware(['auth', 'access'])->group(function () {
             basename($decoded),
             ['Content-Type' => $contentType]
         );
-    })->name('admin.backup.download')->middleware('feature:manual_backup');
+    })->name('admin.backup.download')->middleware(['feature:manual_backup', 'tenant.backup-access']); // hosted: operator only, like the page (security review 2026-12-06)
 });
 
 Route::get('admin/approvals', AllApprovalsComponent::class)->middleware(['auth', 'access'])->name('admin.approvals');

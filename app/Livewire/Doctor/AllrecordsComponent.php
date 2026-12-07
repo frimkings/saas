@@ -83,12 +83,12 @@ class AllrecordsComponent extends Component
 
         return response()->streamDownload(function () use ($records) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['#', 'Patient', 'Folder No.', 'Gender', 'Age', 'Date', 'Chief Complaint',
+            \App\Support\Csv::put($out, ['#', 'Patient', 'Folder No.', 'Gender', 'Age', 'Date', 'Chief Complaint',
                            'Diagnoses', 'IOP OD', 'IOP OS', 'VA OD', 'VA OS', 'CDR OD', 'CDR OS', 'Notes']);
             foreach ($records as $i => $r) {
                 $patient = $r->patient;
                 $age     = $patient?->dob ? Carbon::parse($patient->dob)->age : '';
-                fputcsv($out, [
+                \App\Support\Csv::put($out, [
                     $i + 1,
                     $patient?->name ?? '',
                     $patient?->pxnumber ?? '',

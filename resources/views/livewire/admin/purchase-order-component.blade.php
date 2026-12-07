@@ -80,7 +80,7 @@
                         @forelse($orders as $po)
                             <tr>
                                 <td class="font-semibold">{{ $po->po_number }}</td>
-                                <td>{!! $po->supplier?->name ?? '<em class="text-slate-500">No supplier</em>' !!}</td>
+                                <td>@if($po->supplier){{ $po->supplier->name }}@else<em class="text-slate-500">No supplier</em>@endif</td>
                                 <td>{{ $po->order_date->format('d M Y') }}</td>
                                 <td>{{ $po->expected_date?->format('d M Y') ?? '—' }}</td>
                                 <td class="font-semibold">{{ currency() }} {{ number_format($po->total_amount, 2) }}</td>

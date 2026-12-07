@@ -176,9 +176,9 @@ class OpticalPrescriptionsComponent extends Component
 
         return response()->streamDownload(function () use ($rows, $eye) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Rx', 'Date', 'Customer', 'Phone', 'Source', 'Prescriber', 'Right (OD)', 'Left (OS)', 'PD']);
+            \App\Support\Csv::put($out, ['Rx', 'Date', 'Customer', 'Phone', 'Source', 'Prescriber', 'Right (OD)', 'Left (OS)', 'PD']);
             foreach ($rows as $rx) {
-                fputcsv($out, ['RX-'.$rx->id, ($rx->prescribed_at ?? $rx->created_at)?->format('Y-m-d'), $rx->patient?->name, $rx->patient?->contact,
+                \App\Support\Csv::put($out, ['RX-'.$rx->id, ($rx->prescribed_at ?? $rx->created_at)?->format('Y-m-d'), $rx->patient?->name, $rx->patient?->contact,
                     $rx->source, $rx->prescriber_name, $eye($rx->measurements, 'od'), $eye($rx->measurements, 'os'), data_get($rx->measurements, 'pd')]);
             }
             fclose($out);

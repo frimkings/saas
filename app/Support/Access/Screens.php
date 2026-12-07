@@ -33,6 +33,7 @@ final class Screens
         'doctor.patient-records' => ['clinical.records'],
         'doctor.patient-timeline' => ['clinical.records'],
         'doctor.medical-record.preview' => ['clinical.records'],
+        'patient-documents.show' => ['clinical.records', 'scans.desk'],
         'doctor.referrals' => ['clinical.referrals'],
         'doctor.referral.pdf' => ['clinical.referrals'],
         'doctor.consultation.pdf' => ['clinical.print'],
