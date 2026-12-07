@@ -9,7 +9,7 @@ Scope: the code on branch `fix/old-balance-receipts`, including uncommitted work
 | 1 | A hosted clinic owner can download the backup of the **whole server** (every clinic) | **Critical** | **Fixed** (SecurityReviewTest) |
 | 2 | Any staff member (e.g. a cashier) can open any patient's clinical documents by ID | **High** | **Fixed** (SecurityReviewTest) |
 | 3 | Stored XSS: a supplier name runs as a script on the Purchase Orders page | **High** | **Fixed** (SecurityReviewTest) |
-| 4 | Outdated Laravel / Symfony / CommonMark with published advisories (1 critical, 4 high) | **High** | **Blocked**: GitHub unreachable from this machine; ready to retry |
+| 4 | Outdated Laravel / Symfony / CommonMark with published advisories (1 critical, 4 high) | **High** | **Fixed** (Laravel 13.45.0, Symfony 7.4.25; `composer audit` clean) |
 | 5 | Old production DB password in git history, and the live DB is on a **public** address | **Critical** | **Owner action**: steps below |
 | 6 | CSV exports open to formula injection (most exports, not the Patients one) | Medium | **Fixed** (`App\Support\Csv`, CsvSafetyTest) |
 | 7 | Missing HTTPS-hardening headers (CSP, HSTS) and a PHP version leak | Medium | **Fixed** (SecurityHeadersTest, checked in browser) |
@@ -161,3 +161,11 @@ The dump of 4 December shows the live database on a **public** Laravel Cloud hos
 3. Check the app still loads and the scheduler/worker is running after the redeploy.
 4. Old copies: phpMyAdmin dumps such as `Downloads\saas (10).sql` contain every patient, password hashes and the clinics' SMS/WhatsApp/SMTP keys. Keep them encrypted, or delete them once they're not needed.
 5. If the GitHub repository is public, or will be shared, rewrite history to remove `steps.html` (`git filter-repo --path steps.html --invert-paths`). Rotating the password is the real fix; the rewrite only tidies up.
+
+### #4: Laravel / Symfony upgrade: done (7 December 2026)
+
+Installed once GitHub could be reached: Laravel 13.23.0 → 13.45.0, Symfony 7.4.15 → 7.4.25, CommonMark 2.10.11, Flysystem 3.36, plus their dependencies (including brick/math 1.0). `composer audit` now reports **no advisories**.
+
+The upgrade exposed a clash with the desktop package: NativePHP 2.2.1's `native:db:wipe` inherited Laravel's `db:wipe` name. Under Laravel 13.45 it then *replaced* `db:wipe`, so `migrate:fresh` emptied the desktop SQLite file instead of the test database, and 16 tests failed on leftover rows. NativePHP 2.3.1 declares its own name, which fixes it. `migrate` itself was never affected, so deploys were safe. NativePHP was updated with `--no-scripts`, so the committed desktop files in `nativephp/electron/` stay as they are.
+
+Full suite on the final packages: 1,545 tests, only the two failures that were already there before (night schedule, before-noon reminder test).
