@@ -26,8 +26,12 @@ class OpticalOrderRequest extends Model
     public const FRAME_CHOICES = [
         'patient_chooses' => 'Patient will choose a frame at the optical centre',
         'own_frame' => "Patient's own frame",
+        'clinic_frame' => 'Frame paid at the clinic (patient brings it)',
         'note' => 'Frame described in the notes',
     ];
+
+    /** The patient brings the frame, so the optical centre fits it rather than sells one. */
+    public const BRINGS_FRAME = ['own_frame', 'clinic_frame'];
 
     public const OPEN = ['sent', 'query'];
 

@@ -36,6 +36,23 @@ class ClinicSpectacleBilling
         return in_array($summary['status'] ?? null, ['partial', 'sold'], true) || (float) ($summary['paid'] ?? 0) > 0;
     }
 
+    /**
+     * The frame on the patient's POS bill for this refraction (not refunded), as "name" for the optical
+     * centre, or null when no frame was sold. Used to fill the frame choice when sending the job out.
+     */
+    public static function paidFrame($refraction, ?array $summary = null): ?string
+    {
+        $summary ??= self::summary($refraction);
+        if (! self::paidEnough($summary)) return null;
+        $frame = collect($summary['items'] ?? [])->first(function ($item) {
+            $refunded = (int) ($item->refunded_quantity ?? 0);
+            return Str::contains(strtolower((string) optional(optional($item->product)->category)->name), 'frame')
+                && ! ($refunded > 0 && $refunded >= (int) ($item->dispensed_quantity ?? 0));
+        });
+
+        return $frame ? (string) ($frame->product->name ?? 'Frame') : null;
+    }
+
     public static function summary($refraction): array
     {
         $consultation = $refraction->consultation;

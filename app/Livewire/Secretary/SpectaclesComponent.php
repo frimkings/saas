@@ -47,6 +47,11 @@ class SpectaclesComponent extends Component
     public string $bulkFrameChoice = 'patient_chooses';
     public string $bulkUrgency = 'normal';
     public string $bulkNotes = '';
+    /** Bulk Check lenses (8 Dec 2026): per refraction id, the patient and the centre's stock lenses for their Rx. */
+    #[\Livewire\Attributes\Locked]
+    public array $bulkLensRows = [];
+    /** Per refraction id, the lens to hold ('' = the centre chooses); filled by the auto-pick, changed per row. */
+    public array $bulkLensPicks = [];
     /** Rows a bulk action skipped, with why: [['name' => …, 'reason' => …]]. */
     public array $bulkSkipped = [];
     private bool $bulkRunning = false;
@@ -316,8 +321,44 @@ class SpectaclesComponent extends Component
         $this->bulkFrameChoice = 'patient_chooses';
         $this->bulkUrgency = 'normal';
         $this->bulkNotes = '';
+        $this->bulkLensRows = $this->bulkLensPicks = [];
         $this->resetErrorBag();
         $this->bulkSendOpen = true;
+    }
+
+    /** A new centre has its own stock: the last check no longer applies. */
+    public function updatedBulkPartnerId(): void
+    {
+        $this->bulkLensRows = $this->bulkLensPicks = [];
+    }
+
+    /**
+     * Check lenses for every ticked patient at the chosen centre, and pick one for each on its own:
+     * same design as the Rx's lens type, most eyes in stock, then cheapest (OpticalOrderPageService::autoPick).
+     */
+    public function bulkCheckLenses(): void
+    {
+        $this->resetErrorBag('bulkPartnerId');
+        $partner = $this->bulkPartnerId ? app(\App\Services\OpticalLinks\OpticalLinkService::class)->sendTargets()->firstWhere('id', (int) $this->bulkPartnerId) : null;
+        if (!$partner) {
+            $this->addError('bulkPartnerId', 'Choose the optical centre first.');
+            return;
+        }
+        $pages = app(\App\Services\OpticalLinks\OpticalOrderPageService::class);
+        $rows = $picks = [];
+        foreach ($this->pickedRefractions() as $refraction) {
+            if (!$refraction->dispensing_authorized_at || !\App\Support\Optical\ClinicSpectacleBilling::paidEnough($this->posOrderSummary($refraction))) continue;
+            $options = $pages->lensOptions($partner, \App\Services\OpticalLinks\OpticalOrderPageService::dataFromRx(\App\Services\OpticalLinks\OpticalLinkService::rxFromRefraction($refraction)));
+            $rows[$refraction->id] = [
+                'name' => $refraction->consultation?->patient?->name ?? 'Refraction '.$refraction->id,
+                'lens_type' => (string) $refraction->lensType,
+                'options' => $options,
+            ];
+            $picks[$refraction->id] = (string) \App\Services\OpticalLinks\OpticalOrderPageService::autoPick($options, $refraction->lensType);
+        }
+        $this->bulkLensRows = $rows;
+        $this->bulkLensPicks = $picks;
+        $this->dispatch('notify', ...['type' => 'success', 'message' => collect($picks)->filter()->count().' of '.count($rows).' patients have a stock lens picked. Change any row before sending.']);
     }
 
     /** "To order": send each ticked, paid refraction to one optical centre, with the same frame choice, urgency and notes. */
@@ -331,18 +372,35 @@ class SpectaclesComponent extends Component
         ], ['bulkPartnerId.required' => 'Choose the optical centre.']);
 
         $service = app(\App\Services\OpticalLinks\OpticalLinkService::class);
-        $sent = 0;
-        $skipped = [];
+        $sent = $held = 0;
+        $skipped = $unheld = [];
         foreach ($this->pickedRefractions() as $refraction) {
             $name = $refraction->consultation?->patient?->name ?? 'Refraction '.$refraction->id;
             if (!$refraction->dispensing_authorized_at) { $skipped[] = ['name' => $name, 'reason' => 'not authorised for dispensing']; continue; }
-            if (!\App\Support\Optical\ClinicSpectacleBilling::paidEnough($this->posOrderSummary($refraction))) { $skipped[] = ['name' => $name, 'reason' => 'no payment at POS yet']; continue; }
+            $summary = $this->posOrderSummary($refraction);
+            if (!\App\Support\Optical\ClinicSpectacleBilling::paidEnough($summary)) { $skipped[] = ['name' => $name, 'reason' => 'no payment at POS yet']; continue; }
+            // A frame paid at POS goes with the patient, whatever was chosen for the others.
+            $paidFrame = \App\Support\Optical\ClinicSpectacleBilling::paidFrame($refraction, $summary);
+            $options = [
+                'frame_choice' => $paidFrame !== null ? 'clinic_frame' : $this->bulkFrameChoice,
+                'frame_notes' => $paidFrame !== null ? 'Frame paid at the clinic: '.$paidFrame : '', 'lens_notes' => '',
+                'urgency' => $this->bulkUrgency, 'notes' => $this->bulkNotes,
+            ];
+            // Only a lens from this check of this centre is held.
+            $pick = (string) ($this->bulkLensPicks[$refraction->id] ?? '');
+            if ($pick !== '' && collect($this->bulkLensRows[$refraction->id]['options'] ?? [])->contains('key', $pick)) $options['lens_choice'] = $pick;
             try {
-                $service->send($refraction, (int) $this->bulkPartnerId, [
-                    'frame_choice' => $this->bulkFrameChoice, 'frame_notes' => '', 'lens_notes' => '',
-                    'urgency' => $this->bulkUrgency, 'notes' => $this->bulkNotes,
-                ], auth()->user());
+                try {
+                    $service->send($refraction, (int) $this->bulkPartnerId, $options, auth()->user());
+                } catch (\Illuminate\Validation\ValidationException $e) {
+                    // The lens went to an earlier patient in this batch (or elsewhere): send without the hold.
+                    if (!isset($options['lens_choice']) || !array_key_exists('lens_choice', $e->errors())) throw $e;
+                    unset($options['lens_choice']);
+                    $service->send($refraction, (int) $this->bulkPartnerId, $options, auth()->user());
+                    $unheld[] = $name;
+                }
                 $sent++;
+                if (isset($options['lens_choice'])) $held++;
             } catch (\Illuminate\Validation\ValidationException $e) {
                 $skipped[] = ['name' => $name, 'reason' => collect($e->errors())->flatten()->first()];
                 // A credit limit or a centre that stopped taking orders stops the rest too.
@@ -352,8 +410,9 @@ class SpectaclesComponent extends Component
             }
         }
         $this->clearSelection();
-        $this->bulkSkipped = $skipped;
-        $this->dispatch('notify', ...['type' => $sent ? 'success' : 'error', 'message' => "{$sent} sent to the optical centre".($skipped ? ', '.count($skipped).' skipped' : '').'.']);
+        $this->bulkLensRows = $this->bulkLensPicks = [];
+        $this->bulkSkipped = [...$skipped, ...array_map(fn ($n) => ['name' => $n, 'reason' => 'sent, but its picked lens was no longer in stock: the centre chooses'], $unheld)];
+        $this->dispatch('notify', ...['type' => $sent ? 'success' : 'error', 'message' => "{$sent} sent to the optical centre".($held ? ", {$held} with a lens held" : '').($skipped ? ', '.count($skipped).' skipped' : '').'.']);
     }
 
     /* =================== INLINE EDITING =================== */

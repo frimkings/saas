@@ -154,7 +154,7 @@
             {{-- One optical centre for every ticked prescription; each still needs its POS payment. --}}
             <dialog wire:ignore.self class="so-print-dialog" aria-label="Send ticked to an optical centre" x-data x-init="$el.showModal()"
                     x-on:cancel.prevent="$wire.set('bulkSendOpen', false)" x-on:click.self="$wire.set('bulkSendOpen', false)">
-                <form wire:submit="bulkSend" class="so-modal so-modal-sm">
+                <form wire:submit="bulkSend" class="so-modal {{ $bulkLensRows ? 'so-modal-lg' : 'so-modal-sm' }}">
                     <header class="so-modal-header">
                         <div><span>{{ count($picked) }} ticked</span><h2>Send to Optical Centre</h2></div>
                         <button type="button" wire:click="$set('bulkSendOpen', false)" class="so-close-btn" aria-label="Close"><i class="fas fa-times"></i></button>
@@ -163,9 +163,70 @@
                         <p class="text-xs text-slate-500 !mb-0">Each patient is sent on their own, with only their name, phone and prescription. Any not paid at POS, already ordered or already sent are skipped and listed.</p>
                         <x-ui.search-select label="Optical centre" name="bulkPartnerId" id="so-bulk-partner" placeholder="Type a centre's name…" :required="true"
                             :options="$bulkTargets->mapWithKeys(fn ($p) => [$p->id => $p->clinic?->name])->all()" />
-                        <x-ui.field label="Frame" name="bulkFrameChoice" wire:model="bulkFrameChoice" :options="\Illuminate\Support\Arr::except(\App\Models\OpticalOrderRequest::FRAME_CHOICES, ['note'])" />
+                        <x-ui.field label="Frame" name="bulkFrameChoice" wire:model="bulkFrameChoice" :options="\Illuminate\Support\Arr::except(\App\Models\OpticalOrderRequest::FRAME_CHOICES, ['note', 'clinic_frame'])" />
+                        <p class="text-xs text-slate-500 !mb-0 -mt-1">For patients whose frame is on their paid POS bill, that frame is sent instead ("Frame paid at the clinic").</p>
                         <x-ui.field label="Urgency" name="bulkUrgency" wire:model="bulkUrgency" :options="['normal' => 'Normal', 'urgent' => 'Urgent']" />
                         <x-ui.field label="Notes for every job" name="bulkNotes" type="textarea" rows="2" wire:model="bulkNotes" />
+
+                        {{-- Check lenses for all (8 Dec 2026): a stock lens picked per patient is held until the centre accepts. --}}
+                        <div class="rounded-lg border border-slate-200 p-3" data-tour="bulk-check-lenses">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <p class="!mb-0 text-sm font-semibold">Lenses at the optical centre</p>
+                                    <p class="!mb-0 text-xs text-slate-500">Optional. Each patient gets a stock lens of their lens type, most eyes in stock first, then cheapest. Change any row.</p>
+                                </div>
+                                <button type="button" wire:click="bulkCheckLenses" wire:loading.attr="disabled" wire:target="bulkCheckLenses,bulkPartnerId" class="so-btn so-btn-light">
+                                    <i class="fas fa-search" wire:loading.remove wire:target="bulkCheckLenses"></i><i class="fas fa-spinner fa-spin" wire:loading wire:target="bulkCheckLenses"></i>
+                                    {{ $bulkLensRows ? 'Check again' : 'Check lenses for all '.count($picked) }}
+                                </button>
+                            </div>
+                            @if($bulkLensRows)
+                                @php
+                                    $lensPicked = collect($bulkLensPicks)->filter()->count();
+                                    $lensNone = collect($bulkLensRows)->filter(fn ($row) => $row['options'] === [])->count();
+                                @endphp
+                                <div class="mt-2 flex flex-wrap gap-2 text-xs">
+                                    <span class="rounded-full bg-emerald-100 px-2 py-0.5 font-medium text-emerald-800">{{ $lensPicked }} lens{{ $lensPicked === 1 ? '' : 'es' }} to hold</span>
+                                    <span class="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">{{ count($bulkLensRows) - $lensPicked - $lensNone }} centre chooses</span>
+                                    <span class="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">{{ $lensNone }} no stock lens fits</span>
+                                </div>
+                                <div class="mt-2 max-h-72 overflow-y-auto">
+                                    <table class="w-full text-sm">
+                                        <thead><tr class="text-left text-xs text-slate-500"><th class="py-1 pr-2">Patient</th><th class="py-1 pr-2">Lens</th><th class="py-1">Stock</th></tr></thead>
+                                        <tbody>
+                                        @foreach($bulkLensRows as $rid => $row)
+                                            @php $chosen = collect($row['options'])->firstWhere('key', $bulkLensPicks[$rid] ?? ''); @endphp
+                                            <tr class="border-t border-slate-100 align-top" wire:key="bulk-lens-{{ $rid }}">
+                                                <td class="py-1.5 pr-2"><b>{{ $row['name'] }}</b>@if($row['lens_type'])<br><span class="text-xs text-slate-500">{{ $row['lens_type'] }}</span>@endif</td>
+                                                <td class="py-1.5 pr-2">
+                                                    @if($row['options'] === [])
+                                                        <span class="text-xs text-amber-700">No stock lens fits: the centre orders in</span>
+                                                    @else
+                                                        <select wire:model.live="bulkLensPicks.{{ $rid }}" class="ui-input !w-full text-sm" aria-label="Lens for {{ $row['name'] }}">
+                                                            <option value="">Centre chooses</option>
+                                                            @foreach($row['options'] as $option)
+                                                                <option value="{{ $option['key'] }}">{{ $option['label'] }}@if($option['price'] !== null) · {{ number_format($option['price'], 2) }}@endif</option>
+                                                            @endforeach
+                                                        </select>
+                                                    @endif
+                                                </td>
+                                                <td class="whitespace-nowrap py-1.5">
+                                                    @if($chosen)
+                                                        @foreach(['od' => 'R', 'os' => 'L'] as $eye => $side)
+                                                            <span class="rounded px-1.5 py-0.5 text-[11px] font-medium {{ $chosen[$eye] === 'In stock' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}">{{ $side }} {{ $chosen[$eye] === 'In stock' ? 'stock' : 'order in' }}</span>
+                                                        @endforeach
+                                                    @else
+                                                        <span class="text-xs text-slate-400">—</span>
+                                                    @endif
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p class="!mb-0 mt-2 text-xs text-slate-500">Prices are per pair, after your trade terms. If a lens runs out before Send, that patient goes without a hold and is listed.</p>
+                            @endif
+                        </div>
                     </div>
                     <footer class="so-modal-footer">
                         <button type="button" wire:click="$set('bulkSendOpen', false)" class="so-btn so-btn-light">Cancel</button>
@@ -176,7 +237,7 @@
         @endif
         @if($bulkSkipped)
             <section class="so-bulk-skipped" role="status">
-                <strong>Not done ({{ count($bulkSkipped) }}):</strong>
+                <strong>Check these ({{ count($bulkSkipped) }}):</strong>
                 <ul>@foreach($bulkSkipped as $skip)<li>{{ $skip['name'] }}: {{ $skip['reason'] }}</li>@endforeach</ul>
                 <button type="button" wire:click="$set('bulkSkipped', [])" class="so-link-btn">Dismiss</button>
             </section>
@@ -2006,6 +2067,7 @@
 
 .so-modal-sm { width: min(520px, 100%); }
 .so-print-dialog { padding: 0; border: 0; background: transparent; width: min(520px, calc(100% - 32px)); max-width: none; max-height: calc(100dvh - 32px); overflow: visible; }
+.so-print-dialog:has(> .so-modal-lg) { width: min(820px, calc(100% - 32px)); }
 .so-print-dialog::backdrop { background: rgb(15 23 42 / .55); }
 .so-print-dialog:focus, .so-print-dialog:focus-visible { outline: none; }
 .so-print-dialog > .so-modal { width: 100%; max-height: calc(100dvh - 32px); overflow-y: auto; }

@@ -226,6 +226,12 @@ class OpticalLinkService
             if ($this->openRequestFor($refraction->id)) {
                 throw ValidationException::withMessages(['partnerId' => 'This refraction has already been sent and is still open.']);
             }
+            $rx = self::rxFromRefraction($refraction);
+            // A lens checked at the centre before sending is checked again now and held until the centre accepts
+            // (8 Dec 2026), as on a partner's ordering page.
+            $choice = filled($options['lens_choice'] ?? null)
+                ? app(OpticalOrderPageService::class)->pick($partner, OpticalOrderPageService::dataFromRx($rx), (string) $options['lens_choice'])
+                : null;
 
             $request = OpticalOrderRequest::create([
                 'sender_clinic_id' => $clinicId,
@@ -237,8 +243,9 @@ class OpticalLinkService
                 'sender_reference' => $patient->pxnumber,
                 'patient_name' => $patient->name,
                 'patient_phone' => $patient->contact,
-                'rx' => self::rxFromRefraction($refraction),
+                'rx' => $rx,
                 'lens_type' => $refraction->lensType,
+                'lens_choice' => $choice,
                 'lens_notes' => $this->clean($options['lens_notes'] ?? null),
                 'frame_choice' => $frameChoice,
                 'frame_notes' => $this->clean($options['frame_notes'] ?? null),

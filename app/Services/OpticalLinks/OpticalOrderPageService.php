@@ -163,7 +163,7 @@ class OpticalOrderPageService
                 $rx[$eye][$field] = $value === null || $value === '' ? null : (float) $value;
             }
         }
-        $choice = filled($data['lens_choice'] ?? null) ? $this->choice($partner, $data, (string) $data['lens_choice']) : null;
+        $choice = filled($data['lens_choice'] ?? null) ? $this->pick($partner, $data, (string) $data['lens_choice']) : null;
 
         return OpticalOrderRequest::create([
             'lens_choice' => $choice,
@@ -212,8 +212,41 @@ class OpticalOrderPageService
         return false;
     }
 
-    /** The lens picked on the page, checked again at sending: what travels with the order and holds its stock lenses. */
-    private function choice(OpticalPartnerClinic $partner, array $data, string $key): array
+    /** A refraction's prescription (OpticalLinkService::rxFromRefraction) as the od_sph … os_add a lens check takes. */
+    public static function dataFromRx(array $rx): array
+    {
+        $data = [];
+        foreach (['od', 'os'] as $eye) {
+            foreach (['sph', 'cyl', 'axis', 'add'] as $field) $data[$eye.'_'.$field] = data_get($rx, "$eye.$field");
+        }
+
+        return $data;
+    }
+
+    /**
+     * The lens a bulk send picks on its own (8 Dec 2026): one of the same design as the refraction's lens type
+     * (single vision, bifocal, progressive), with a blue filter when it asks for one; then the one with more
+     * eyes in stock, then the cheapest. Null when none fits: the optical centre chooses.
+     *
+     * @param list<array{key: string, label: string, od: string, os: string, price: ?float}> $options from lensOptions()
+     */
+    public static function autoPick(array $options, ?string $lensType): ?string
+    {
+        $type = strtolower((string) $lensType);
+        $design = str_contains($type, 'prog') ? 'progressive' : (str_contains($type, 'bif') || preg_match('/\bbf\b/', $type) ? 'bifocal' : 'single vision');
+        $blue = str_contains($type, 'blue');
+        $best = collect($options)
+            ->filter(fn ($o) => str_contains(strtolower($o['label']), $design) && (! $blue || str_contains(strtolower($o['label']), 'blue')))
+            ->sortBy([
+                fn ($a, $b) => (($b['od'] === 'In stock') + ($b['os'] === 'In stock')) <=> (($a['od'] === 'In stock') + ($a['os'] === 'In stock')),
+                fn ($a, $b) => ($a['price'] ?? 0) <=> ($b['price'] ?? 0),
+            ])->first();
+
+        return $best['key'] ?? null;
+    }
+
+    /** A picked lens, checked again at sending: what travels with the order and holds its stock lenses. */
+    public function pick(OpticalPartnerClinic $partner, array $data, string $key): array
     {
         $option = collect($this->options($partner, $data))->firstWhere('key', app(\App\Services\OpticalLensAvailabilityService::class)->normalizeKey($key));
         if (! $option) {

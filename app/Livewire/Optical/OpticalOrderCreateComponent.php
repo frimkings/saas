@@ -322,7 +322,7 @@ class OpticalOrderCreateComponent extends Component
         $this->reference = (string) $request->sender_reference;
         $this->fillMeasurements((array) $request->rx);
         if ($request->lens_type) $this->lens_type = $request->lens_type;
-        if ($request->frame_choice === 'own_frame') $this->frame_source = 'customer';
+        if (in_array($request->frame_choice, \App\Models\OpticalOrderRequest::BRINGS_FRAME, true)) $this->frame_source = 'customer';
         // The lens the clinic picked on its ordering page is the wanted lens: Check availability selects it.
         $pick = (array) ($request->lens_choice ?? []);
         if ($pick) {

@@ -164,7 +164,7 @@
                         <div class="grid g3" style="margin-top:12px">
                             <label class="f"><span>Frame</span><select name="frame_choice" id="frame-choice">@foreach(\App\Models\OpticalOrderRequest::FRAME_CHOICES as $value => $label)<option value="{{ $value }}" @selected(old('frame_choice', 'patient_chooses') === $value)>{{ $label }}</option>@endforeach</select></label>
                             <label class="f"><span>Urgency</span><select name="urgency"><option value="normal">Normal</option><option value="urgent" @selected(old('urgency') === 'urgent')>Urgent</option></select></label>
-                            <label class="f wide" id="frame-notes" @if(old('frame_choice') !== 'own_frame') hidden @endif><span>Patient's frame</span><input name="frame_notes" value="{{ old('frame_notes') }}" placeholder="Brand, model, colour or condition" maxlength="1000"></label>
+                            <label class="f wide" id="frame-notes" @if(! in_array(old('frame_choice'), \App\Models\OpticalOrderRequest::BRINGS_FRAME, true)) hidden @endif><span>Patient's frame</span><input name="frame_notes" value="{{ old('frame_notes') }}" placeholder="Brand, model, colour or condition" maxlength="1000"></label>
                         </div>
 
                         <details class="more" @if($openNotes) open @endif>
@@ -203,7 +203,7 @@
         });
 
         var frame = document.getElementById('frame-choice');
-        if (frame) frame.addEventListener('change', function () { document.getElementById('frame-notes').hidden = frame.value !== 'own_frame'; });
+        if (frame) frame.addEventListener('change', function () { document.getElementById('frame-notes').hidden = @js(\App\Models\OpticalOrderRequest::BRINGS_FRAME).indexOf(frame.value) === -1; });
 
         // Check lenses: which lenses fit this prescription, in stock or to order in, and the price.
         var button = document.getElementById('check-lenses');

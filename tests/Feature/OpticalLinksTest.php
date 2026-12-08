@@ -121,6 +121,98 @@ class OpticalLinksTest extends TestCase
             'dispensing_required' => true, 'dispensing_authorized_at' => $authorised ? now() : null]);
     }
 
+    /** Put a frame on the refraction's POS bill too. */
+    private function frameOnBill(Refractions $refraction, string $name = 'Black Metal BM-1'): void
+    {
+        $category = \App\Models\Category::firstOrCreate(['name' => 'Frames'], ['user_id' => auth()->id()]);
+        $frame = \App\Models\Product::create(['name' => $name, 'user_id' => auth()->id(), 'category_id' => $category->id,
+            'quantity' => 5, 'cost_price' => 50, 'selling_price' => 250]);
+        \App\Models\SaleItem::create(['sale_id' => \App\Models\Sales::where('consultation_id', $refraction->consultation_id)->value('id'),
+            'product_id' => $frame->id, 'prescribed_quantity' => 1, 'dispensed_quantity' => 0, 'selling_price' => 250, 'subtotal' => 0]);
+    }
+
+    /** 8 Dec 2026: a frame paid at POS goes with the patient, chosen for them in the Send dialog and in bulk. */
+    public function test_a_frame_paid_at_pos_is_chosen_when_sending(): void
+    {
+        $partner = $this->linked();
+        $lensOnly = $this->refraction();
+        $withFrame = $this->refraction();
+        $this->frameOnBill($withFrame);
+
+        // No frame paid: the usual choices, and "paid at the clinic" is not one of them.
+        Livewire::test(SendToOpticalComponent::class)->call('start', $lensOnly->id)
+            ->assertSet('frameChoice', 'patient_chooses')->assertSet('frameNotes', '')->assertDontSee('Frame paid at the clinic')
+            ->set('partnerId', $partner->id)->set('frameChoice', 'clinic_frame')->call('send')->assertHasErrors(['frameChoice']);
+        // Frame paid: chosen and locked; a changed value is put back on Send.
+        Livewire::test(SendToOpticalComponent::class)->call('start', $withFrame->id)
+            ->assertSet('frameChoice', 'clinic_frame')->assertSet('frameNotes', 'Frame paid at the clinic: Black Metal BM-1')
+            ->assertSee('paid POS bill')->assertSeeHtml('disabled')
+            ->set('frameChoice', 'patient_chooses')
+            ->call('send')->assertHasNoErrors();
+        $request = OpticalOrderRequest::where('refraction_id', $withFrame->id)->firstOrFail();
+        $this->assertSame('clinic_frame', $request->frame_choice);
+        $this->assertSame('Frame paid at the clinic: Black Metal BM-1', $request->frame_notes);
+
+        // In bulk, the frame paid at POS wins over the choice made for everyone.
+        $bulkFrame = $this->refraction();
+        $this->frameOnBill($bulkFrame, 'Gold Rim GR-2');
+        Livewire::test(\App\Livewire\Secretary\SpectaclesComponent::class)->call('setRecordType', 'refractions')
+            ->call('togglePick', $lensOnly->id)->call('togglePick', $bulkFrame->id)
+            ->call('openBulkSend')->set('bulkPartnerId', $partner->id)->set('bulkFrameChoice', 'own_frame')
+            ->call('bulkSend')->assertHasNoErrors();
+        $this->assertSame('own_frame', OpticalOrderRequest::where('refraction_id', $lensOnly->id)->value('frame_choice'));
+        $this->assertSame(['clinic_frame', 'Frame paid at the clinic: Gold Rim GR-2'],
+            array_values(OpticalOrderRequest::where('refraction_id', $bulkFrame->id)->first(['frame_choice', 'frame_notes'])->toArray()));
+        $this->assertSame(['own_frame', 'clinic_frame'], OpticalOrderRequest::BRINGS_FRAME);
+    }
+
+    /** 8 Dec 2026: Check lenses before sending, one at a time and in bulk; a picked stock lens is held. */
+    public function test_a_linked_clinic_checks_lenses_before_sending_and_holds_the_pick(): void
+    {
+        $partner = $this->linked();
+        $partner->forceFill(['trade_lens_pct' => 10])->save();
+        $this->as('optical');
+        $this->pageLensStock();
+        $singleVision = function () {
+            $refraction = $this->refraction();
+            $refraction->forceFill(['subjective_os_add' => null, 'lensType' => 'Single Vision'])->save();
+
+            return $refraction;
+        };
+        [$first, $second, $third] = [$singleVision(), $singleVision(), $singleVision()];
+
+        // One at a time: the centre's stock for this Rx, prices after the 10% trade terms; the pick is held on Send.
+        $dialog = Livewire::test(SendToOpticalComponent::class)->call('start', $first->id)
+            ->assertSet('partnerId', $partner->id)->set('partnerId', null)->call('checkLenses')->assertHasErrors('partnerId')
+            ->set('partnerId', $partner->id)->call('checkLenses')->assertSet('lensChecked', true)->assertSee('Check again');
+        $options = collect($dialog->get('lensOptions'))->keyBy(fn ($o) => str_starts_with($o['label'], 'Clear') ? 'clear' : 'blue');
+        $this->assertSame(['In stock', 'In stock', 99.0], [$options['clear']['od'], $options['clear']['os'], (float) $options['clear']['price']]);
+        $this->assertSame(['In stock', 'Order in'], [$options['blue']['od'], $options['blue']['os']]);
+        $dialog->set('lensKey', $options['clear']['key'])->assertSee('Held on Send')->call('send')->assertHasNoErrors();
+        $held = OpticalOrderRequest::where('refraction_id', $first->id)->sole();
+        $this->assertSame(['stock', 'stock', 99.0], [$held->lens_choice['eyes']['od']['source'], $held->lens_choice['eyes']['os']['source'], (float) $held->lens_choice['price']]);
+
+        // A new centre or a new check clears a pick that is no longer offered.
+        Livewire::test(SendToOpticalComponent::class)->call('start', $second->id)->set('partnerId', $partner->id)->call('checkLenses')
+            ->assertSet('lensOptions', fn ($o) => collect($o)->pluck('key')->all() === [$options['blue']['key']])
+            ->set('lensKey', $options['blue']['key'])->set('partnerId', null)->assertSet('lensKey', '')->assertSet('lensChecked', false);
+
+        // In bulk: each patient gets the best lens of their type on its own; one held, the next goes without and is listed.
+        $bulk = Livewire::test(\App\Livewire\Secretary\SpectaclesComponent::class)->call('setRecordType', 'refractions')
+            ->call('togglePick', $second->id)->call('togglePick', $third->id)
+            ->call('openBulkSend')->set('bulkPartnerId', null)->call('bulkCheckLenses')->assertHasErrors('bulkPartnerId')
+            ->set('bulkPartnerId', $partner->id)->call('bulkCheckLenses')
+            ->assertSet('bulkLensPicks', [$second->id => $options['blue']['key'], $third->id => $options['blue']['key']])
+            ->assertSee('Check again')->assertSee('2 lenses to hold')
+            ->call('bulkSend')->assertHasNoErrors();
+        $this->assertSame('stock', OpticalOrderRequest::where('refraction_id', $second->id)->sole()->lens_choice['eyes']['od']['source']);
+        $this->assertNull(OpticalOrderRequest::where('refraction_id', $third->id)->sole()->lens_choice);
+        $this->assertStringContainsString('no longer in stock', collect($bulk->get('bulkSkipped'))->firstWhere('name', 'Ama Mensah')['reason']);
+
+        // The auto-pick keeps to the design: no progressive in stock means the centre chooses.
+        $this->assertNull(\App\Services\OpticalLinks\OpticalOrderPageService::autoPick($dialog->get('lensOptions'), 'Progressive'));
+    }
+
     private function send(Refractions $refraction, int $partnerId): OpticalOrderRequest
     {
         $this->as('clinic');
