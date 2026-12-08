@@ -120,6 +120,13 @@ class DayCloseService
 
             AuditTrail::record('day.closed', 'Closed the day ' . $date->format('d M Y') . ' (difference ' . number_format($variance, 2) . ', banked ' . number_format($banked, 2) . ')', $close, [], ['methods' => $methods]);
 
+            // The owner's daily summary may be waiting for every branch to close.
+            $clinic = \App\Models\Clinic::find($close->clinic_id);
+            $daily = $clinic ? \App\Support\OwnerReportSchedule::for($clinic, 'daily') : null;
+            if ($daily && $daily['on'] && $daily['timing'] === 'closed') {
+                \App\Jobs\SendSummaryAfterDayClose::dispatch($clinic->id)->afterCommit();
+            }
+
             return $close;
         });
     }

@@ -37,9 +37,10 @@
                                         <select wire:model.live="schedule.{{ $period }}.hour" class="ui-input !w-28 text-sm" aria-label="{{ $name }} summary time">
                                             @foreach($hours as $hour => $label)<option value="{{ $hour }}">{{ $label }}</option>@endforeach
                                         </select>
-                                        <select wire:model.live="schedule.{{ $period }}.timing" class="ui-input !w-44 text-sm" aria-label="{{ $name }} summary covers">
+                                        <select wire:model.live="schedule.{{ $period }}.timing" class="ui-input !w-56 text-sm" aria-label="{{ $name }} summary covers">
                                             <option value="next">{{ ['daily' => 'Next day', 'weekly' => 'Next day (Monday)', 'monthly' => 'Next day (the 1st)'][$period] }}</option>
                                             <option value="same">{{ ['daily' => 'Same day', 'weekly' => 'Same day (Sunday)', 'monthly' => 'Same day (last day)'][$period] }}</option>
+                                            @if($period === 'daily' && ($cashBook || ($schedule['daily']['timing'] ?? '') === 'closed'))<option value="closed">When the day is closed</option>@endif
                                         </select>
                                     @else
                                         <span class="text-slate-500 text-sm">Off: not emailed</span>

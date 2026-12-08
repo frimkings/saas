@@ -72,6 +72,8 @@ class OwnerEmailsComponent extends Component
             'ownerEmail' => OwnerMailer::ownerEmail($clinic),
             'timezone' => $clinic->default_timezone ?: config('app.timezone'),
             'hours' => OwnerReportSchedule::hourOptions(),
+            // The daily summary can wait for the day close at the till only with the cash book.
+            'cashBook' => $summaries->includes($clinic, \App\Support\Feature::CASH_BOOK),
             // Hosted: quiet days (Sunday) wake the server once, at the last day hour.
             'quietNote' => config('tenancy.enabled') && \App\Support\HostedSchedule::quietDays() !== []
                 ? 'On Sundays the server wakes once, so emails due that day arrive at ' . \Illuminate\Support\Carbon::today()->setTime(\App\Support\HostedSchedule::hours()[1], 0)->format('g A') . ' (7 PM ones at 7 PM).'

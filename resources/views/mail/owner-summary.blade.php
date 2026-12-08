@@ -26,6 +26,18 @@
     </td>
   </tr>
 
+  @if(! empty($s['dayClosed']['waited']))
+  <tr>
+    <td style="padding:16px 28px 0">
+      @if(empty($s['dayClosed']['notClosed']))
+        <p style="margin:0;padding:10px 14px;background:#ecfdf3;border:1px solid #abefc6;border-radius:6px;font-size:14px">Every branch has closed the day at the till.</p>
+      @else
+        <p style="margin:0;padding:10px 14px;background:#fffaeb;border:1px solid #fedf89;border-radius:6px;font-size:14px">Not closed at the till yet: <strong>{{ implode(', ', $s['dayClosed']['notClosed']) }}</strong>. Their figures are up to the time of this email; sales made later are not included.</p>
+      @endif
+    </td>
+  </tr>
+  @endif
+
   @if(! empty($s['attendanceOnly']))
     @if(empty($s['attendance']))
     <tr>

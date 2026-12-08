@@ -55,6 +55,15 @@ class OwnerSummaryService
         $results = [];
         foreach (OwnerReportSchedule::all($clinic) as $period => $setting) {
             if (! $setting['on']) continue;
+            // Waiting for the day close needs the cash book; without it the summary goes at the hour, for that day.
+            if ($setting['timing'] === 'closed' && ! $this->includes($clinic, Feature::CASH_BOOK)) $setting['timing'] = 'same';
+            if ($setting['timing'] === 'closed' && $local->hour >= OwnerReportSchedule::FIRST_HOUR) {
+                $today = Carbon::parse($local->toDateString(), $local->getTimezone());
+                if (OwnerReportSchedule::branchesNotClosed($clinic, $today) === [] && $this->includes($clinic, self::PERIODS[$period])) {
+                    $results[$period] = $this->send($clinic, $period, $today, $today->copy(), null, ['dayClosed' => ['waited' => true, 'notClosed' => []]]);
+                    continue;
+                }
+            }
             $sendAt = OwnerReportSchedule::lastSendTime($period, $setting, $local);
             $recent = $sendAt->isSameDay($local) || $sendAt->diffInMinutes($local, true) <= $catchUpHours * 60;
             // Changing the hour or timing does not send an old summary that was due before the change.
@@ -62,19 +71,23 @@ class OwnerSummaryService
             if (! $this->includes($clinic, self::PERIODS[$period])) continue;
 
             [$from, $to] = OwnerReportSchedule::covers($period, $setting['timing'], $sendAt);
-            $results[$period] = $this->send($clinic, $period, $from, $to);
+            // The latest time came before every branch closed: say which had not.
+            $extra = $setting['timing'] === 'closed'
+                ? ['dayClosed' => ['waited' => true, 'notClosed' => OwnerReportSchedule::branchesNotClosed($clinic, $from)]]
+                : [];
+            $results[$period] = $this->send($clinic, $period, $from, $to, null, $extra);
         }
 
         return $results;
     }
 
     /** Build and send one summary. Also used to send a sample on demand. */
-    public function send(Clinic $clinic, string $period, Carbon $from, Carbon $to, ?string $key = null): string
+    public function send(Clinic $clinic, string $period, Carbon $from, Carbon $to, ?string $key = null, array $extra = []): string
     {
         $subject = self::title($period, \App\Support\OpticalMode::attendanceOnly($clinic)) . ' - ' . $clinic->name . ' - ' . self::periodLabel($period, $from, $to);
 
         return $this->mailer->send($clinic, 'summary_' . $period, $key ?? "summary:{$period}:{$from->toDateString()}", $subject,
-            fn () => new OwnerSummaryMail($this->build($clinic, $period, $from, $to)));
+            fn () => new OwnerSummaryMail($extra + $this->build($clinic, $period, $from, $to)));
     }
 
     /**

@@ -12,7 +12,10 @@ use Illuminate\Support\Carbon;
  *  - "next": the day after the period ends: daily for yesterday, Monday for last week, the 1st
  *    for last month (the old timing, and the default at 10 AM);
  *  - "same": on the period's last day: daily for today, Sunday for this week, the last day of
- *    the month for this month (figures up to the time it is sent).
+ *    the month for this month (figures up to the time it is sent);
+ *  - "closed" (daily only, with the cash book): for today, as soon as every active branch has
+ *    closed its day at the till, and at the chosen hour at the latest (naming the branches that
+ *    had not closed). Never before 8 AM.
  * The plan still decides which summaries the clinic gets at all.
  */
 class OwnerReportSchedule
@@ -22,7 +25,7 @@ class OwnerReportSchedule
     public const DEFAULT_HOUR = 10;
 
     public const PERIODS = ['daily', 'weekly', 'monthly'];
-    public const TIMINGS = ['next', 'same'];
+    public const TIMINGS = ['next', 'same', 'closed'];
 
     /** @return array{on: bool, hour: int, timing: string} */
     public static function for(Clinic $clinic, string $period): array
@@ -36,7 +39,7 @@ class OwnerReportSchedule
         $saved = (array) ($clinic->owner_report_schedule ?? []);
         $out = [];
         foreach (self::PERIODS as $period) {
-            $out[$period] = self::clean((array) ($saved[$period] ?? []));
+            $out[$period] = self::clean((array) ($saved[$period] ?? []), $period);
         }
 
         return $out;
@@ -47,7 +50,7 @@ class OwnerReportSchedule
     {
         $out = [];
         foreach (self::PERIODS as $period) {
-            $out[$period] = self::clean((array) ($input[$period] ?? []));
+            $out[$period] = self::clean((array) ($input[$period] ?? []), $period);
         }
         $out['changed_at'] = ($now ?? Carbon::now())->utc()->toIso8601String();
 
@@ -80,11 +83,28 @@ class OwnerReportSchedule
         return $day->copy()->subYears(1); // not reached
     }
 
+    /**
+     * Active branches that have not closed $date at the till (names), counting as eachBranch
+     * does: every active branch hosted, the one branch offline.
+     *
+     * @return string[]
+     */
+    public static function branchesNotClosed(Clinic $clinic, Carbon $date): array
+    {
+        $branches = $clinic->branches()->where('is_active', true)->orderByDesc('is_default')->orderBy('name')->get(['id', 'name']);
+        if (! config('tenancy.enabled')) $branches = $branches->take(1);
+        $closed = \App\Models\DayClose::withoutGlobalScopes()->where('clinic_id', $clinic->id)
+            ->whereDate('business_date', $date->toDateString())->where('status', \App\Models\DayClose::CLOSED)
+            ->pluck('branch_id')->map(fn ($id) => (int) $id)->all();
+
+        return $branches->reject(fn ($branch) => in_array((int) $branch->id, $closed, true))->pluck('name')->values()->all();
+    }
+
     /** The days a summary sent on $sendDay covers: [first day, last day], clinic-time dates. */
     public static function covers(string $period, string $timing, Carbon $sendDay): array
     {
         $day = Carbon::parse($sendDay->toDateString(), $sendDay->getTimezone());
-        if ($timing !== 'same') {
+        if ($timing === 'next') {
             return \App\Services\OwnerSummaryService::period($period, $day);
         }
 
@@ -99,7 +119,10 @@ class OwnerReportSchedule
     public static function describe(string $period, array $setting): string
     {
         $at = Carbon::today()->setTime($setting['hour'], 0)->format('g A');
-        $same = $setting['timing'] === 'same';
+        $same = $setting['timing'] !== 'next';
+        if ($setting['timing'] === 'closed') {
+            return "As soon as every branch has closed the day at the till, and at {$at} at the latest, for that day";
+        }
 
         return match ($period) {
             'weekly' => ($same ? 'Sunday' : 'Monday') . " at {$at}, for " . ($same ? 'that week (Mon–Sun)' : 'the week before'),
@@ -121,7 +144,7 @@ class OwnerReportSchedule
 
     private static function isSendDay(string $period, string $timing, Carbon $day): bool
     {
-        $same = $timing === 'same';
+        $same = $timing !== 'next';
 
         return match ($period) {
             'weekly' => $same ? $day->dayOfWeek === Carbon::SUNDAY : $day->isMonday(),
@@ -131,14 +154,17 @@ class OwnerReportSchedule
     }
 
     /** @return array{on: bool, hour: int, timing: string} */
-    private static function clean(array $setting): array
+    private static function clean(array $setting, string $period): array
     {
         $hour = (int) ($setting['hour'] ?? self::DEFAULT_HOUR);
+        $timing = in_array($setting['timing'] ?? null, self::TIMINGS, true) ? $setting['timing'] : 'next';
+        // Only the daily summary waits for the day close; a week or month is not closed at the till.
+        if ($timing === 'closed' && $period !== 'daily') $timing = 'next';
 
         return [
             'on' => (bool) ($setting['on'] ?? true),
             'hour' => max(self::FIRST_HOUR, min(self::LAST_HOUR, $hour)),
-            'timing' => in_array($setting['timing'] ?? null, self::TIMINGS, true) ? $setting['timing'] : 'next',
+            'timing' => $timing,
         ];
     }
 }
