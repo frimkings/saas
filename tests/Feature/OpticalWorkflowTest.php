@@ -531,6 +531,39 @@ class OpticalWorkflowTest extends TestCase
         Livewire::test(OpticalOrderCreateComponent::class)->call('chooseRefraction', $refraction->id)->assertHasNoErrors()->assertSet('refraction_id', $refraction->id);
     }
 
+    public function test_front_desk_order_shows_its_refraction_in_the_panel_and_docket(): void
+    {
+        config(['tenancy.enabled' => true]);
+        $user = User::factory()->create();
+        $user->assignRole($role = Role::firstOrCreate(['name' => 'Super Admin', 'guard_name' => 'web']));
+        [$clinic, $branch] = $this->tenant($user, 'desk-rx');
+        DB::table('branch_user_role')->insert(['user_id' => $user->id, 'branch_id' => $branch->id, 'role_id' => $role->id]);
+        $clinic->subscriptions()->latest()->firstOrFail()->update(['feature_snapshot' => ['clinical', 'optical', 'spectacle_orders']]);
+        $this->actingAs($user);
+        $patient = Patient::createWithGeneratedPxNumber(['user_id' => $user->id, 'name' => 'Desk Rx', 'contact' => '0240000003', 'gender' => 'Other']);
+        $clearance = CashierPatientClearance::create(['user_id' => $user->id, 'patient_id' => $patient->id, 'clearance_date' => now()->toDateString(), 'payment_status' => 'Paid']);
+        $consultation = Consultations::create(['user_id' => $user->id, 'patient_id' => $patient->id, 'clearance_id' => $clearance->id, 'chiefComplaint' => 'Blur']);
+        $refraction = Refractions::create(['user_id' => $user->id, 'consultation_id' => $consultation->id, 'pd' => '68',
+            'refractionOD' => '+1.25 / -3.50 DC × 090°', 'refractionOS' => '-0.75 DS', 'refractionOD_distance_va' => '6/18', 'refractionOS_distance_va' => '6/9',
+            'subjective_od_sphere' => 1.25, 'subjective_od_cylinder' => -3.5, 'subjective_od_axis' => 90, 'subjective_od_add' => 3,
+            'subjective_os_sphere' => -0.75, 'subjective_os_add' => 3,
+            'dispensing_required' => true, 'dispensing_authorized_at' => now(), 'dispensing_authorized_by' => $user->id]);
+
+        // Front-desk orders keep no prescription copy: the lab reads the refraction instead.
+        $order = LensOrder::create(['user_id' => $user->id, 'refraction_id' => $refraction->id, 'order_id' => 'ORD-DESKRX', 'status' => 'Sent to Lab',
+            'frame_model_number' => "Patient's own frame", 'own_frame' => true, 'frame_price' => 0, 'lens_price' => 980, 'pickUpDate' => now()->addWeek()->toDateString()]);
+        $this->assertNull($order->prescription_snapshot);
+        $this->assertEquals(-3.5, data_get($order->rx(), 'od.cyl'));
+
+        Livewire::test(\App\Livewire\Optical\OpticalOrdersComponent::class)->call('openOrder', $order->id)
+            ->assertSee('Prescription')->assertSee('-3.50')->assertSee('-0.75')->assertSee('PD (both eyes): 68');
+        $this->get(route('optical.orders.docket', $order->id))->assertOk()->assertSee('-3.50')->assertSee('-0.75');
+
+        // A copy taken when the order was made still wins.
+        $order->forceFill(['prescription_snapshot' => ['od' => ['sph' => '-4.00'], 'os' => ['sph' => '-4.25']]])->save();
+        $this->assertSame('-4.00', data_get($order->fresh()->rx(), 'od.sph'));
+    }
+
     public function test_optical_only_pages_render_and_clinical_route_is_blocked(): void
     {
         config(['tenancy.enabled' => true]);

@@ -506,7 +506,7 @@ class OpticalOrderCreateComponent extends Component
         $this->order_source = $order->order_source ?: 'in_clinic';
         $this->partner_id = $order->partner_clinic_id;
         $this->optical_prescription_id = $order->optical_prescription_id;
-        $this->fillMeasurements($order->prescription_snapshot ?? []);
+        $this->fillMeasurements($order->rx());
         $this->frame_product_id = $order->frame_product_id;
         $this->lens_product_id = $order->lens_product_id;
         $this->frame_optical_product_id = $order->frame_optical_product_id;

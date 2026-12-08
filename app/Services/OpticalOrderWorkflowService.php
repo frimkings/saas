@@ -211,7 +211,7 @@ class OpticalOrderWorkflowService
         $stockKey = (string) data_get($details, 'lens_details.stock_key', '');
         if ($order->lens_supply_source === 'stock' && $stockKey !== '') {
             $order->lens_price = app(OpticalLensAvailabilityService::class)->resolveStockOption(
-                $order->prescription_snapshot ?? [], $stockKey, (array) data_get($details, 'lens_details.stock_split', []), $order->id,
+                $order->rx(), $stockKey, (array) data_get($details, 'lens_details.stock_split', []), $order->id,
                 // A special-order lens keeps the price staff typed; only stock and catalogue prices move.
                 (array) data_get($details, 'lens_details.special_prices', []),
             )['price'];

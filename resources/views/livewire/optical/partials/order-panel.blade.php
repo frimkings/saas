@@ -24,7 +24,7 @@
             $stepAllowed = $stepIsBench ? $benchOk : $deskOk;
             // Orders store their lab docket as JSON in notes; older or hand-written notes stay plain text.
             $docket = \App\Support\Optical\OrderPresenter::docket($o);
-            $rx = $o->prescription_snapshot;
+            $rx = $o->rx();
             $hasRx = filled(data_get($rx, 'od.sph')) || filled(data_get($rx, 'os.sph'));
         @endphp
         <div class="oo-overlay" data-sheet-overlay x-data x-on:click="dismissLocal($el.nextElementSibling, $wire, { viewOrderId: null })" aria-hidden="true"></div>
@@ -138,6 +138,7 @@
                                 @endforeach
                             </tbody>
                         </table>
+                        @if(filled(data_get($rx, 'pd')) && blank(data_get($rx, 'od.pd')) && blank(data_get($rx, 'os.pd')))<p class="ui-muted" style="margin:6px 0 0;font-size:12px">PD (both eyes): {{ data_get($rx, 'pd') }}</p>@endif
                     </section>
                 @endif
 
@@ -225,24 +226,21 @@
                     </div>
                 </section>
 
-                @if(! in_array($o->status, ['Cancelled', 'Collected'], true) && $deskOk)
-                    <section class="oo-section" style="border-top:1px solid var(--clinic-line);padding-top:14px">
-                        <h3 style="color:#b91c1c">Cancel</h3>
-                        @if((float) $o->paid_amount > 0 && $o->status !== 'Quotation')
-                            @if($isManager)
-                                <p class="ui-muted" style="margin:0 0 8px">{{ currency() }} {{ number_format((float) $o->paid_amount, 2) }} has been paid, so the order is refunded before it is cancelled.</p>
-                                <button type="button" wire:click="openRefundModal({{ $o->id }})" class="oo-btn danger">Refund &amp; cancel</button>
-                            @else
-                                <p class="ui-muted m-0">This order has payments. Ask a manager to refund and cancel it.</p>
-                            @endif
-                        @else
-                            <button type="button" wire:click="confirmDeleteOrder({{ $o->id }})" class="oo-btn danger">Cancel {{ $o->status === 'Quotation' ? 'quotation' : 'order' }}</button>
-                        @endif
-                    </section>
-                @endif
             </div>
 
             <footer class="oo-drawer-foot">
+                {{-- Cancel sits in the footer so it is always in view, not under History and Documents. --}}
+                @if(! in_array($o->status, ['Cancelled', 'Collected'], true) && $deskOk)
+                    @if((float) $o->paid_amount > 0 && $o->status !== 'Quotation')
+                        @if($isManager)
+                            <button type="button" wire:click="openRefundModal({{ $o->id }})" class="oo-btn danger" style="margin-right:auto" title="{{ currency() }} {{ number_format((float) $o->paid_amount, 2) }} has been paid, so the order is refunded before it is cancelled">Refund &amp; cancel</button>
+                        @else
+                            <button type="button" class="oo-btn danger" style="margin-right:auto" disabled title="This order has payments. Ask a manager to refund and cancel it.">Cancel order</button>
+                        @endif
+                    @else
+                        <button type="button" wire:click="confirmDeleteOrder({{ $o->id }})" class="oo-btn danger" style="margin-right:auto">Cancel {{ $o->status === 'Quotation' ? 'quotation' : 'order' }}</button>
+                    @endif
+                @endif
                 @if(in_array($o->status, ['Ready for Collection', 'Ready', 'Collected'], true) && $o->work_type === 'prescription' && $deskOk)
                     <button type="button" wire:click="remake({{ $o->id }})" class="oo-btn" title="Re-do the lenses for this order">Remake</button>
                 @endif

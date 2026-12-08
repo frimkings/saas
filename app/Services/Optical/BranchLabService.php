@@ -74,11 +74,7 @@ class BranchLabService
     /** The order's prescription as lens measurements (sph/cyl/add per eye), for the stock check. */
     public function measurements(LensOrder $order): array
     {
-        if ($order->prescription_snapshot) return (array) $order->prescription_snapshot;
-        $refraction = $order->refraction;
-        if (! $refraction) return [];
-
-        return \App\Services\OpticalLinks\OpticalLinkService::rxFromRefraction($refraction);
+        return $order->rx();
     }
 
     /**

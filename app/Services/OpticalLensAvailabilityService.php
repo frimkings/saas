@@ -223,7 +223,7 @@ class OpticalLensAvailabilityService
         $design = (string) data_get($details, 'lens_details.type', '');
         $index = (string) data_get($details, 'lens_details.index', '');
         $coating = (string) data_get($details, 'lens_details.stock_coating', '');
-        $check = $this->check($order->prescription_snapshot ?? [], $index, $coating, $design, (string) data_get($details, 'lens_details.color', 'White'));
+        $check = $this->check($order->rx(), $index, $coating, $design, (string) data_get($details, 'lens_details.color', 'White'));
         if ($check['status'] !== 'available') {
             throw ValidationException::withMessages(['lens_stock' => 'Lens blank stock changed or cannot be verified. Check availability again or choose outside sourcing.']);
         }
@@ -367,7 +367,7 @@ class OpticalLensAvailabilityService
     {
         if ($order->lens_supply_source !== 'outside' || $order->work_type !== 'prescription') return;
         OpticalOrderLensLine::where('lens_order_id', $order->id)->delete();
-        $rx = $order->prescription_snapshot ?? [];
+        $rx = $order->rx();
         $power = \App\Support\LensDesign::isEyeSpecific(data_get(json_decode($order->notes ?? '', true), 'lens_details.type')) ? 'add' : 'cyl';
         // The pair's price, split between the eyes so the two lines add up to it.
         $half = round((float) $order->lens_price / 2, 2);
@@ -385,12 +385,12 @@ class OpticalLensAvailabilityService
 
     private function holdLensLines(LensOrder $order, string $key, array $expectedSplit, array $specialPrices = []): void
     {
-        $option = $this->resolveStockOption($order->prescription_snapshot ?? [], $key, $expectedSplit, $order->id, $specialPrices);
+        $option = $this->resolveStockOption($order->rx(), $key, $expectedSplit, $order->id, $specialPrices);
         // Serialise competing orders for the same lenses, then re-check the
         // free quantity under the lock.
         $productIds = collect($option['eyes'])->where('source', 'stock')->pluck('product_id')->unique()->all();
         \App\Models\OpticalProductStock::whereIn('optical_product_id', $productIds)->lockForUpdate()->get();
-        $option = $this->resolveStockOption($order->prescription_snapshot ?? [], $key, $option['split'], $order->id, $specialPrices);
+        $option = $this->resolveStockOption($order->rx(), $key, $option['split'], $order->id, $specialPrices);
         $this->writeLensLines($order, $option, true);
         $order->lens_blank_allocations = null;
         $order->stock_reserved_at = now();

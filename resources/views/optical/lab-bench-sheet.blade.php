@@ -67,7 +67,7 @@
     @forelse($orders as $order)
         @php
             $details = $order->docketDetails();
-            $rx = $order->prescription_snapshot ?? [];
+            $rx = $order->rx();
             $hasRx = $order->optical_prescription_id || $order->refraction_id || filled(data_get($rx, 'od.sph')) || filled(data_get($rx, 'os.sph'));
             $due = $order->pickUpDate ? \Carbon\Carbon::parse($order->pickUpDate) : null;
             $late = $due && $due->lt(today()) && in_array($order->status, \App\Livewire\Optical\OpticalLabWorkbenchComponent::STAGES['active'][1], true);

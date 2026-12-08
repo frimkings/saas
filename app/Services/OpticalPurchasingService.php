@@ -183,7 +183,7 @@ class OpticalPurchasingService
     public function jobDescription(LensOrder $job, ?string $eye): string
     {
         $details = json_decode((string) $job->notes, true) ?: [];
-        $rx = $job->prescription_snapshot ?? [];
+        $rx = $job->rx();
         $describe = function (string $e) use ($rx) {
             $power = fn (string $field) => is_numeric($value = data_get($rx, "$e.$field")) ? sprintf('%+.2f', (float) $value) : null;
             $cyl = $power('cyl');

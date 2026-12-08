@@ -1,7 +1,7 @@
 {{-- One A5 docket sheet for $order (used by the single and the multi-order docket pages). --}}
 @php
     $details = $order->docketDetails();
-    $rx = $order->prescription_snapshot ?? [];
+    $rx = $order->rx();
 @endphp
 <main>
     <header>
@@ -28,7 +28,7 @@
     </div>
     @if($order->partner_clinic_name)<p><strong>Partner clinic:</strong> {{ $order->partner_clinic_name }} · Bill to {{ $order->bill_to === 'partner' ? 'clinic' : 'customer' }}</p>@endif
     @if(data_get($details, 'reference'))<p><strong>Reference:</strong> {{ data_get($details, 'reference') }}</p>@endif
-    @if($order->optical_prescription_id || $order->refraction_id || filled(data_get($order->prescription_snapshot, 'od.sph')))
+    @if($order->optical_prescription_id || $order->refraction_id || filled(data_get($order->rx(), 'od.sph')))
     <h2>Prescription</h2>
     <table style="margin-top: 12px">
         <thead><tr><th>Eye</th><th>SPH</th><th>CYL</th><th>Axis</th><th>Add</th><th>HGT</th><th>PD</th></tr></thead>

@@ -278,6 +278,18 @@ class LensOrder extends Model
     }
 
     /** Job details (frame source, lens details, lab instructions) kept as JSON in notes; plain notes on older orders. */
+    /**
+     * The prescription the lab works to: the copy taken when the order was made, or, for orders made
+     * at the front desk from a refraction (which keep no copy), the refraction's subjective result.
+     */
+    public function rx(): array
+    {
+        if (filled($this->prescription_snapshot)) return (array) $this->prescription_snapshot;
+        $refraction = $this->refraction_id ? $this->refraction : null;
+
+        return $refraction ? \App\Services\OpticalLinks\OpticalLinkService::rxFromRefraction($refraction) : [];
+    }
+
     public function docketDetails(): array
     {
         $details = json_decode($this->notes ?? '', true);

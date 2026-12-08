@@ -257,7 +257,7 @@ class OpticalLabWorkbenchComponent extends Component
     {
         $lines = [];
         foreach (array_slice($orders, 0, 25) as $i => $order) {
-            $rx = $order->prescription_snapshot ?? [];
+            $rx = $order->rx();
             $eye = function (string $side) use ($rx) {
                 $parts = array_filter([data_get($rx, "$side.sph"), data_get($rx, "$side.cyl"), filled(data_get($rx, "$side.axis")) ? 'x'.data_get($rx, "$side.axis") : null,
                     filled(data_get($rx, "$side.add")) ? 'add '.data_get($rx, "$side.add") : null], fn ($part) => filled($part));
