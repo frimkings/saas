@@ -2353,16 +2353,19 @@ class POSComponent extends Component
             $availableOpenVisitSale = $this->findOpenVisitSale(true);
             $openVisitSale = $this->addToOpenVisitBill ? $availableOpenVisitSale : null;
 
+            // The visit bill can't take these insured items (its claim was already
+            // submitted, or it is billed to another insurer): put them on a bill of
+            // their own with its own claim, and leave the visit bill as it is.
+            $separateInsuredBill = false;
             if ($openVisitSale && $insurer) {
-                if ($openVisitSale->insurer_id && (int) $openVisitSale->insurer_id !== (int) $insurer->id) {
-                    throw new \Exception('This visit bill is billed to a different insurer. Sell these items as a separate bill.');
-                }
-                if ($this->insuranceBilling()->claimIsLocked($openVisitSale)) {
-                    throw new \Exception("The insurance claim for this visit bill was already submitted. Switch off 'Bill insurer' or sell these items as a separate bill.");
+                $otherInsurer = $openVisitSale->insurer_id && (int) $openVisitSale->insurer_id !== (int) $insurer->id;
+                if ($otherInsurer || $this->insuranceBilling()->claimIsLocked($openVisitSale)) {
+                    $openVisitSale = null;
+                    $separateInsuredBill = true;
                 }
             }
 
-            if ($availableOpenVisitSale && !$this->addToOpenVisitBill) {
+            if ($availableOpenVisitSale && !$this->addToOpenVisitBill && !$separateInsuredBill) {
                 $oldBill = $availableOpenVisitSale->only(['bill_status', 'bill_version', 'finalized_at']);
                 $availableOpenVisitSale->update([
                     'bill_status'  => 'finalized',
@@ -2773,11 +2776,13 @@ class POSComponent extends Component
 
             $this->dispatch('notify', ...[
                 'type'    => 'success',
-                'message' => $visitMode
+                'message' => $separateInsuredBill
+                    ? 'These items went on a separate bill with a new claim to ' . ($insurer?->name ?? 'the insurer') . ' (the visit bill\'s claim was already sent or is with another insurer).'
+                    : ($visitMode
                     ? "Payment recorded on visit {$visit->visit_number}. Print the visit receipt when the patient leaves."
                     : ($openVisitSale
                         ? 'Items added to the visit bill successfully!'
-                        : 'Transaction completed successfully!'),
+                        : 'Transaction completed successfully!')),
             ]);
 
             $this->cart             = [];
