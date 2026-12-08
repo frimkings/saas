@@ -26,7 +26,11 @@ class SecurityHeaders
         $response->headers->set('X-XSS-Protection', '0');
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
         $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-        $response->headers->set('Content-Security-Policy', $this->policy());
+        // A policy cannot name an IPv6 address (browsers drop it), so with Vite on [::1] it would block every
+        // script and style. Local development only: leave the policy off rather than break the pages.
+        if (! str_contains((string) $this->viteDevServer(), '[')) {
+            $response->headers->set('Content-Security-Policy', $this->policy());
+        }
         $response->headers->remove('X-Powered-By');
         header_remove('X-Powered-By');
 
