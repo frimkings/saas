@@ -77,7 +77,7 @@ class DirectPurchaseDiscountAndAdminDeskTest extends TestCase
         $this->actingAs($admin);
         $this->get(route('secretary.patient-clearance')); // a front-desk page: the clinical workspace
 
-        $routes = collect(ClinicNavigation::admin())->flatMap(fn ($item) => isset($item['items']) ? $item['items'] : [$item])->pluck('route');
+        $routes = collect(ClinicNavigation::menu())->flatMap(fn ($item) => isset($item['items']) ? $item['items'] : [$item])->pluck('route');
         foreach (['secretary.patient-clearance', 'secretary.spectacles', 'cashier.seller-desk'] as $route) {
             $this->assertContains($route, $routes);
         }

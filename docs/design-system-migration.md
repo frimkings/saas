@@ -70,9 +70,9 @@ has to fight Bootstrap's `!important` utilities (`p-3`, `border`, `rounded`, `sh
 ## Stage 3: admin screens
 
 - `layouts/admin/admin-layout.blade.php` now just renders the clinic layout, so all ~45 admin
-  pages moved together. Super Admins and Managers get `ClinicNavigation::admin()` (the old
-  AdminLTE sidebar as data, same workspace, role, permission and feature checks) on every page,
-  including reception and doctor pages; anyone else on an admin page gets their own menu.
+  pages moved together. Since 2026-12-04 there is one shared sidebar (`ClinicNavigation::menu()`):
+  every page listed once, each person sees the links they can open. Super Admins and Managers see
+  one workspace (Administration / Clinical) at a time; everyone else sees all of theirs together.
 - Every admin view went through `tools/bs2tw.py`, which now also turns Bootstrap modals into
   overlays (a jQuery-opened `modal fade` starts hidden). `layouts/partials/ui-toggles` replaces
   the Bootstrap JavaScript those screens used: `uiModal(id, open)` instead of

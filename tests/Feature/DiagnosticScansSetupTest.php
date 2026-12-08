@@ -96,12 +96,12 @@ class DiagnosticScansSetupTest extends TestCase
     public function test_the_page_and_menu_follow_the_feature(): void
     {
         $this->get(route('frontdesk.scans'))->assertOk()->assertSee('Diagnostic Scans');
-        $this->assertStringContainsString('frontdesk.scans', json_encode(\App\Support\ClinicNavigation::reception()));
+        $this->assertStringContainsString('frontdesk.scans', json_encode(\App\Support\ClinicNavigation::everything()));
 
         $this->subscription->update(['feature_snapshot' => ['clinical', '*']]);
         app(\App\Services\ClinicAddonService::class)->forget($this->clinic->id);
         $this->get(route('frontdesk.scans'))->assertForbidden();
-        $this->assertStringNotContainsString('frontdesk.scans', json_encode(\App\Support\ClinicNavigation::reception()));
+        $this->assertStringNotContainsString('frontdesk.scans', json_encode(\App\Support\ClinicNavigation::everything()));
     }
 
     public function test_tabs_switch_and_unknown_tabs_fall_back_to_the_scan_desk(): void

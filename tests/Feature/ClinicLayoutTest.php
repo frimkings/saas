@@ -69,7 +69,7 @@ class ClinicLayoutTest extends TestCase
     public function test_the_sidebar_shows_the_reception_menu_with_the_open_group(): void
     {
         $this->actingAs($this->secretary)->get(route('secretary.appointments'))->assertOk()
-            ->assertSeeInOrder(['Dashboard', 'Needs Attention', 'Patients', 'Registry Hub', 'Appointments', 'Clearance &amp; Spectacles', 'Point of Sale'], false)
+            ->assertSeeInOrder(['Dashboard', 'Needs Attention', 'Patients', 'Registry Hub', 'Appointments', 'Front Desk', 'Patient Clearance', 'Sales &amp; Billing', 'Point of Sale'], false)
             ->assertSee('<div x-data="{ open: true }" data-tour="nav-patients">', false); // the active group starts open
     }
 

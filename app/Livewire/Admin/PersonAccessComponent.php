@@ -160,19 +160,20 @@ class PersonAccessComponent extends Component
         return array_keys(array_filter($features, fn ($open) => ! $open));
     }
 
-    /** What the person sees in the menu with their saved access: [group => [labels]]. */
+    /**
+     * What the person sees in the menu with their saved access: [group => [labels]]. It is the same shared
+     * sidebar they get (every area at once, for managers who switch between Administration and Clinical).
+     */
     private function preview(User $subject): array
     {
         $me = Auth::user();
         $out = [];
         try {
             Auth::setUser($subject);
-            foreach (['reception', 'doctor', 'admin'] as $menu) {
-                foreach (ClinicNavigation::menu($menu) as $item) {
-                    $group = isset($item['items']) ? $item['label'] : 'Main';
-                    foreach ($item['items'] ?? [$item] as $link) {
-                        if (! empty($link['label']) && ! in_array($link['label'], $out[$group] ?? [], true)) $out[$group][] = $link['label'];
-                    }
+            foreach (ClinicNavigation::everything() as $item) {
+                $group = isset($item['items']) ? $item['label'] : 'Main';
+                foreach ($item['items'] ?? [$item] as $link) {
+                    if (! empty($link['label'])) $out[$group][] = $link['label'];
                 }
             }
         } finally {

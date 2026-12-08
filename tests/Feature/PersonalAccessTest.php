@@ -124,6 +124,29 @@ class PersonalAccessTest extends TestCase
             ->set('choices.pos__sell', 'off')->call('save')->assertForbidden();
     }
 
+    /** The one shared sidebar: a page switched on shows up in its usual group, and the preview is that sidebar. */
+    public function test_a_switched_on_page_appears_in_their_menu_where_managers_find_it(): void
+    {
+        $secretary = $this->person('Secretary');
+        $links = function (User $user): array {
+            $this->actingAs($user);
+            $out = [];
+            foreach (\App\Support\ClinicNavigation::menu() as $item) {
+                foreach ($item['items'] ?? [$item] as $link) $out[] = (isset($item['items']) ? $item['label'].' > ' : '').$link['label'];
+            }
+            return $out;
+        };
+        $this->assertNotContains('Clinical Inventory > Stock Receiving', $links($secretary));
+
+        PersonalAccess::set($secretary, 'inventory.movements', true, null);
+        $this->assertContains('Clinical Inventory > Stock Receiving', $links($secretary->fresh()));
+        $this->assertContains('Patients > Registry Hub', $links($secretary->fresh()), 'the rest of her menu stays');
+
+        $this->actingAs($this->person('Super Admin'));
+        $preview = Livewire::test(PersonAccessComponent::class, ['user' => $secretary->fresh()])->viewData('preview');
+        $this->assertContains('Stock Receiving', $preview['Clinical Inventory'] ?? []);
+    }
+
     public function test_desk_staff_cannot_open_the_page(): void
     {
         $this->actingAs($this->person('Cashier'));

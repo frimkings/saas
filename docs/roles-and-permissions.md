@@ -257,6 +257,14 @@ Questions this table raises (decide before phase 2, not phase 1):
   and its page can no longer disagree. `FinanceStatements` uses the same permissions.
 - The menu (`ClinicNavigation::visible`) hides any link to a page the person can't open, using the
   same screen map — fixes Staff seeing four cashier links it couldn't open.
+- 2026-12-04: one shared sidebar instead of reception / doctor / admin menus. Every page sits in one
+  group; a page switched on for someone (Users → Access) appears in its usual group for them (a
+  Secretary given Stock receiving gets Clinical Inventory › Stock Receiving). Owners and Managers
+  still see Administration or Clinical at a time; others see all their links together. The Access
+  page's "What they can see" is that same menu (`ClinicNavigation::everything()`). Renames: the
+  desk's "Clearance & Spectacles" is now Front Desk; managers' Patients / Appointments sit under
+  Patients and the till links under Sales & Billing; Managers now see System › Branches (they could
+  already open it). Pages outside the screen map can name a permission with `'can'`.
 - Fixes: optical-link accept page now needs `optical_centres.manage` (it lands on that page); the
   old optical "customers" link is refused cleanly for bench roles; the dead
   `/livewire/ajax-patients` route is removed.
