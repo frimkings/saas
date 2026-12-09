@@ -114,7 +114,7 @@
                      class="clinic-ui z-[1050] w-48 rounded-lg border border-slate-200 bg-white p-1 text-left text-sm shadow-lg">
                     <a role="menuitem" href="{{ route('optical.profit.export', ['format' => 'pdf', 'from' => $fromDate->toDateString(), 'to' => $toDate->toDateString()]) }}" class="block rounded px-3 py-2 hover:bg-slate-50">PDF</a>
                     <a role="menuitem" href="{{ route('optical.profit.export', ['format' => 'csv', 'from' => $fromDate->toDateString(), 'to' => $toDate->toDateString()]) }}" class="block rounded px-3 py-2 hover:bg-slate-50">Excel (CSV)</a>
-                    <button type="button" role="menuitem" x-on:click="open = false; $nextTick(() => window.print())" class="block w-full rounded px-3 py-2 text-left hover:bg-slate-50">Print this page</button>
+                    <a role="menuitem" href="{{ route('optical.profit.export', ['format' => 'print', 'from' => $fromDate->toDateString(), 'to' => $toDate->toDateString()]) }}" target="_blank" rel="noopener" class="block rounded px-3 py-2 hover:bg-slate-50">Print (80mm)</a>
                 </div>
             </template>
         </div>

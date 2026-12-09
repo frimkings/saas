@@ -162,7 +162,7 @@
                     <button type="button" class="oo-btn" wire:click="bulkMove('Ready for Collection')" @disabled(! $bulkCounts['Ready for Collection'])
                             wire:confirm="Quality check passed for {{ $bulkCounts['Ready for Collection'] }} {{ \Illuminate\Support\Str::plural('job', $bulkCounts['Ready for Collection']) }}?{{ $readySmsOn ? ' Each customer is texted that their glasses are ready.' : '' }}">QC pass · ready ({{ $bulkCounts['Ready for Collection'] }})</button>
                 @endif
-                <a href="{{ route('optical.orders.dockets', ['ids' => implode(',', $ticked->pluck('id')->all()), 'print' => 1]) }}" target="_blank" class="oo-btn" title="One A5 docket per page. Choose 2 pages per sheet in the print dialog to fit two on an A4.">Print dockets ({{ $ticked->count() }})</a>
+                <a href="{{ route('optical.orders.dockets', ['ids' => implode(',', $ticked->pluck('id')->all()), 'print' => 1]) }}" target="_blank" class="oo-btn" title="80mm thermal dockets, one after another.">Print dockets ({{ $ticked->count() }})</a>
                 <button type="button" class="oo-btn ml-auto" wire:click="clearSelection">Clear</button>
             </div>
         @endif

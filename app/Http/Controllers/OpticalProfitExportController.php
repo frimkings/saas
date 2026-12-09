@@ -35,6 +35,11 @@ class OpticalProfitExportController extends Controller
         ];
         $filename = 'optical-profit-and-loss-'.$from->toDateString().'-to-'.$to->toDateString();
 
-        return $format === 'pdf' ? $exporter->pdf($document, $filename) : $exporter->csv($document, $filename);
+        return match ($format) {
+            'pdf' => $exporter->pdf($document, $filename),
+            'csv' => $exporter->csv($document, $filename),
+            // Printed at the optical desk on 80mm thermal paper.
+            default => view('optical.thermal.report', $document + ['clinicSettings' => \App\Models\Setting::getSettings()]),
+        };
     }
 }

@@ -46,7 +46,8 @@ class OpticalReportExportController extends Controller
         return match ($format) {
             'pdf' => $exporter->pdf($document, $filename),
             'csv' => $exporter->csv($document, $filename),
-            default => $exporter->preview($document),
+            // Printed at the optical desk on 80mm thermal paper.
+            default => view('optical.thermal.report', $document + ['clinicSettings' => \App\Models\Setting::getSettings()]),
         };
     }
 }

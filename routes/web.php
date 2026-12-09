@@ -323,7 +323,7 @@ Route::get('/optical/orders/{order}/docket', function (int $order) {
     $orders = collect([\App\Models\LensOrder::with(\App\Models\LensOrder::DOCKET_RELATIONS)->findOrFail($order)]);
     return view('optical.order-docket', compact('orders'));
 })->name('optical.orders.docket');
-// Several dockets in one print, one A5 page each (ticked on the lab workbench): ?ids=1,2,3
+// Several 80mm thermal dockets in one print (ticked on the lab workbench): ?ids=1,2,3
 Route::get('/optical/dockets', function (\Illuminate\Http\Request $request) {
     $ids = collect(explode(',', (string) $request->query('ids')))->map(fn ($id) => (int) $id)->filter()->unique()->take(\App\Livewire\Optical\OpticalLabWorkbenchComponent::BULK_LIMIT);
     $found = \App\Models\LensOrder::with(\App\Models\LensOrder::DOCKET_RELATIONS)->whereIn('id', $ids)->get()->keyBy('id');
@@ -348,7 +348,7 @@ Route::middleware('access')->group(function () {
         return \Illuminate\Support\Facades\Storage::disk('public')->download($expense->receipt_path, basename($expense->receipt_path), ['Content-Disposition' => 'inline']);
     })->name('optical.expenses.receipt');
     Route::get('/optical/profit', \App\Livewire\Optical\OpticalProfitComponent::class)->name('optical.profit');
-    Route::get('/optical/profit/export/{format}', \App\Http\Controllers\OpticalProfitExportController::class)->whereIn('format', ['csv', 'pdf'])->name('optical.profit.export');
+    Route::get('/optical/profit/export/{format}', \App\Http\Controllers\OpticalProfitExportController::class)->whereIn('format', ['csv', 'pdf', 'print'])->name('optical.profit.export');
     Route::get('/optical/purchasing/{order}/print', function (int $order) {
         $order = \App\Models\OpticalPurchaseOrder::with(['supplier', 'lines'])->findOrFail($order);
         return view('optical.purchase-order', compact('order'));

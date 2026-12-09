@@ -557,7 +557,7 @@ class OpticalWorkflowTest extends TestCase
 
         Livewire::test(\App\Livewire\Optical\OpticalOrdersComponent::class)->call('openOrder', $order->id)
             ->assertSee('Prescription')->assertSee('-3.50')->assertSee('-0.75')->assertSee('PD (both eyes): 68');
-        $this->get(route('optical.orders.docket', $order->id))->assertOk()->assertSee('-3.50')->assertSee('-0.75');
+        $this->get(route('optical.orders.docket', $order->id))->assertOk()->assertSee('size: 80mm 297mm', false)->assertSee('-3.50')->assertSee('-0.75');
 
         // A copy taken when the order was made still wins.
         $order->forceFill(['prescription_snapshot' => ['od' => ['sph' => '-4.00'], 'os' => ['sph' => '-4.25']]])->save();
@@ -1660,9 +1660,9 @@ class OpticalWorkflowTest extends TestCase
         $this->assertSame('Ready for Collection', $c->fresh()->status);
         $this->assertSame('Sent to Lab', $a->fresh()->status);
 
-        // Their dockets print together, one A5 page each, in the order ticked.
-        $html = $this->get(route('optical.orders.dockets', ['ids' => $b->id.','.$a->id]))->assertOk()->assertSee('Print 2 dockets')->getContent();
-        $this->assertSame(2, substr_count($html, '<main>'));
+        // Their dockets print together, one thermal slip each, in the order ticked.
+        $html = $this->get(route('optical.orders.dockets', ['ids' => $b->id.','.$a->id]))->assertOk()->assertSee('size: 80mm 297mm', false)->assertSee('Print 2 dockets')->getContent();
+        $this->assertSame(2, substr_count($html, '<div class="slip">'));
         $this->assertLessThan(strpos($html, $a->order_id), strpos($html, $b->order_id));
     }
 
@@ -1866,6 +1866,9 @@ class OpticalWorkflowTest extends TestCase
         $this->assertStringContainsString('Period locked', $csv);
         $this->get(route('optical.profit.export', ['format' => 'pdf', 'from' => $from->toDateString(), 'to' => $to->toDateString()]))
             ->assertOk()->assertHeader('content-type', 'application/pdf');
+        // Printed on 80mm thermal paper, period lock and all.
+        $this->get(route('optical.profit.export', ['format' => 'print', 'from' => $from->toDateString(), 'to' => $to->toDateString()]))
+            ->assertOk()->assertSee('size: 80mm 297mm', false)->assertSee('Optical Profit &amp; Loss', false)->assertSee('Period locked');
 
         Livewire::test(\App\Livewire\Optical\OpticalProfitComponent::class)
             ->set('from', $from->toDateString())->set('to', $to->toDateString())->call('unlockPeriod')->assertSee('Lock period');
@@ -1947,7 +1950,7 @@ class OpticalWorkflowTest extends TestCase
         $this->assertStringContainsString('GCB-991', $statement['lines'][2]['description']);
 
         $this->get(route('optical.partners.statement.print', ['partner' => $partner->id, 'from' => now()->subDays(30)->toDateString(), 'to' => now()->toDateString()]))
-            ->assertOk()->assertSee('Statement of account')->assertSee('Account Eye Clinic')->assertSee('GH₵ 10.00');
+            ->assertOk()->assertSee('size: 80mm 297mm', false)->assertSee('Statement of account')->assertSee('Account Eye Clinic')->assertSee('GH₵ 10.00');
         Livewire::test(\App\Livewire\Optical\PartnerClinicsComponent::class)->assertSee('10.00')->assertSee(route('optical.partners.statement', $partner->id), false);
     }
 
@@ -2004,7 +2007,7 @@ class OpticalWorkflowTest extends TestCase
             $this->assertArrayHasKey('returnLines', $exception->errors());
         }
         $this->assertSame(4, $stock());
-        $this->get(route('optical.purchasing.print', $order->id))->assertOk()->assertSee($order->po_number)->assertSee('Lens Wholesale Ltd');
+        $this->get(route('optical.purchasing.print', $order->id))->assertOk()->assertSee('size: 80mm 297mm', false)->assertSee($order->po_number)->assertSee('Lens Wholesale Ltd');
         $this->get(route('optical.purchasing'))->assertOk()->assertSee('Purchasing');
     }
 
@@ -2668,7 +2671,9 @@ class OpticalWorkflowTest extends TestCase
         $data['measurements']['od'] += ['pd' => '31.5', 'hgt' => '19'];
         $order = app(OpticalOrderService::class)->create($data);
         $this->assertSame(['+1.00', '31.5', '19'], [data_get($order->prescription_snapshot, 'od.sph'), data_get($order->prescription_snapshot, 'od.pd'), data_get($order->prescription_snapshot, 'od.hgt')]);
-        $this->assertStringContainsString('<td>31.5</td>', view('optical.order-docket', ['orders' => collect([$order])])->render());
+        $docket = view('optical.order-docket', ['orders' => collect([$order])])->render();
+        $this->assertStringContainsString('PD R 31.5', $docket);
+        $this->assertStringContainsString('HGT R 19', $docket);
     }
 
     public function test_combined_rx_lens_check_and_order_reservation_use_current_branch_stock(): void
@@ -3391,7 +3396,7 @@ class OpticalWorkflowTest extends TestCase
             ->assertSee('Owed to you')->assertSee('31–60 days')->assertSee($old->order_id)->assertSee('Mobile Money')->assertSee('Report Customer');
 
         $range = ['from' => today()->toDateString(), 'to' => today()->toDateString()];
-        $this->get(route('optical.reports.export', ['report' => 'end-of-day', 'format' => 'print'] + $range))->assertOk()->assertSee('Net takings')->assertSee('Mobile Money');
+        $this->get(route('optical.reports.export', ['report' => 'end-of-day', 'format' => 'print'] + $range))->assertOk()->assertSee('size: 80mm 297mm', false)->assertSee('Net takings')->assertSee('Mobile Money');
         $this->get(route('optical.reports.export', ['report' => 'owed', 'format' => 'print']))->assertOk()->assertSee('31–60 days')->assertSee($old->order_id);
         $csv = $this->get(route('optical.reports.export', ['report' => 'sales', 'format' => 'csv'] + $range))->assertOk()->streamedContent();
         $this->assertStringContainsString('Net sales', $csv);
@@ -3494,9 +3499,9 @@ class OpticalWorkflowTest extends TestCase
 
         // More jobs than one workbench page, all printed with the details the bench needs and no prices.
         $sheet = $this->get(route('optical.lab-workbench.print'))->assertOk()
-            ->assertSee('Lab Bench Sheet · All open work')->assertSee('13 jobs')
+            ->assertSee('size: 80mm 297mm', false)->assertSee('Lab Bench Sheet · All open work')->assertSee('13 jobs')
             ->assertSee($orders->first()->order_id)->assertSee($orders[12]->order_id)->assertDontSee($ready->order_id)
-            ->assertSee('Right (OD)')->assertSee('+1.00')->assertSee('Frame A')->assertSee('QC passed');
+            ->assertSee('SPH')->assertSee('+1.00')->assertSee('Frame A')->assertSee('QC passed');
         $this->assertStringNotContainsString('200.00', $sheet->getContent());
 
         $this->get(route('optical.lab-workbench.print', ['stage' => 'ready']))->assertOk()

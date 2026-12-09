@@ -52,7 +52,7 @@
                 @php $waiting = $ticked->where('status', 'Pending')->count(); @endphp
                 <div class="oo-bulkbar" role="region" aria-label="Ticked orders">
                     <b>{{ $ticked->count() }} ticked</b>
-                    <a href="{{ route('optical.orders.dockets', ['ids' => implode(',', $ticked->pluck('id')->all()), 'print' => 1]) }}" target="_blank" class="oo-btn" title="One A5 docket per page. Choose 2 pages per sheet in the print dialog to fit two on an A4.">Print dockets ({{ $ticked->count() }})</a>
+                    <a href="{{ route('optical.orders.dockets', ['ids' => implode(',', $ticked->pluck('id')->all()), 'print' => 1]) }}" target="_blank" class="oo-btn" title="80mm thermal dockets, one after another.">Print dockets ({{ $ticked->count() }})</a>
                     @if($canBench)<button type="button" class="oo-btn primary" wire:click="openBulkSendToLab" @disabled(! $waiting)>Send to lab ({{ $waiting }})</button>@endif
                     <button type="button" class="oo-btn ml-auto" wire:click="clearSelection">Clear</button>
                 </div>
