@@ -18,6 +18,9 @@ class ReceiptSettingsComponent extends Component
     public bool $whatsapp_receipt_links = false;
     /** Owner switch, on by default: receipt SMS for bills an insurer pays part of (co-pay too). */
     public bool $insured_receipt_sms = true;
+    /** Thank-you SMS after a till sale (ThankYouSms): also for part-paid bills, also for insurance patients. */
+    public bool $thank_you_sms_part_paid = true;
+    public bool $thank_you_sms_insured = true;
     public string $closing_time = VisitReceiptSms::DEFAULT_CLOSING_TIME;
     /** Spectacle and drug prescription slips: A5, or two copies on one A4 sheet. */
     public string $prescription_paper = \App\Support\Clinical\Slip::A5;
@@ -35,6 +38,8 @@ class ReceiptSettingsComponent extends Component
             'visit_receipts_enabled' => 'boolean',
             'whatsapp_receipt_links' => 'boolean',
             'insured_receipt_sms'    => 'boolean',
+            'thank_you_sms_part_paid' => 'boolean',
+            'thank_you_sms_insured'  => 'boolean',
             'closing_time'           => 'required|date_format:H:i',
             'prescription_paper'     => 'required|in:'.implode(',', array_keys(\App\Support\Clinical\Slip::PAPERS)),
         ], [], ['closing_time' => 'closing time', 'prescription_paper' => 'prescription paper']);
@@ -45,6 +50,8 @@ class ReceiptSettingsComponent extends Component
             'visit_receipts_enabled' => $this->visit_receipts_enabled,
             'whatsapp_receipt_links' => $this->whatsapp_receipt_links,
             'insured_receipt_sms'    => $this->insured_receipt_sms,
+            'thank_you_sms_part_paid' => $this->thank_you_sms_part_paid,
+            'thank_you_sms_insured'  => $this->thank_you_sms_insured,
             'closing_time'           => VisitReceiptSms::normalizeClosingTime($this->closing_time),
             'prescription_paper'     => $this->prescription_paper,
         ]);
@@ -67,6 +74,8 @@ class ReceiptSettingsComponent extends Component
         $this->visit_receipts_enabled = (bool) $setting->visit_receipts_enabled;
         $this->whatsapp_receipt_links = (bool) $setting->whatsapp_receipt_links;
         $this->insured_receipt_sms = (bool) ($setting->insured_receipt_sms ?? true);
+        $this->thank_you_sms_part_paid = (bool) ($setting->thank_you_sms_part_paid ?? true);
+        $this->thank_you_sms_insured = (bool) ($setting->thank_you_sms_insured ?? true);
         $this->closing_time = VisitReceiptSms::normalizeClosingTime($setting->closing_time);
         $this->prescription_paper = \App\Support\Clinical\Slip::paper($setting);
     }

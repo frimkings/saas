@@ -40,6 +40,7 @@ final class MessageCatalog
         'payment_receipt'             => ['payments', 'fas fa-receipt', 'dark', 'After a payment at the POS (when one receipt per visit is off).', 'automatic', false],
         'visit_receipt'               => ['payments', 'fas fa-file-invoice', 'success', 'At closing time, for a visit paid in full that day (one receipt per visit on).', 'automatic', false],
         'visit_part_payment'          => ['payments', 'fas fa-file-invoice-dollar', 'warning', 'At closing time, for a visit paid towards that day that still has a balance (one receipt per visit on).', 'automatic', false],
+        'thank_you_visit'             => ['payments', 'fas fa-heart', 'success', 'Right after a sale at the till, once per patient a day. Part-paid bills and insurance patients: your choice in Settings → Receipts.', 'automatic', false],
         'balance_reminder'            => ['payments', 'fas fa-money-bill-wave', 'warning', 'To patients and customers with an unpaid balance, on your schedule.', 'automatic', false],
 
         'clinical_recall'             => ['care', 'fas fa-calendar-plus', 'purple', 'Before the "next eye exam due" date the doctor sets.', 'automatic', true],

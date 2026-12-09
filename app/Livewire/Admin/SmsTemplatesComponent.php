@@ -217,7 +217,7 @@ class SmsTemplatesComponent extends Component
             '[NAME]' => 'Ama Mensah', '[DATE]' => now()->addDays(2)->format('M d, Y'), '[TIME]' => '10:30 AM',
             '[REASON]' => 'Eye examination', '[ORDER_ID]' => 'OPT-7KQ2', '[AMOUNT]' => currency() . ' 250.00',
             '[TXN_ID]' => 'TXN-10482', '[PARTNER]' => 'Partner Clinic', '[WEARER]' => 'Kofi Boateng', '[REFERENCE]' => 'REF-21',
-            '[COUNT]' => '2', '[JOBS]' => 'OPT-7KQ2, OPT-9LM1', '[OCCASION]' => 'Christmas',
+            '[COUNT]' => '2', '[NEXT_VISIT]' => now()->addYear()->format('D j M Y'), '[JOBS]' => 'OPT-7KQ2, OPT-9LM1', '[OCCASION]' => 'Christmas',
         ] + array_map(fn ($link) => $link !== '' ? $link : 'https://your-link', \App\Support\Messaging\ClinicLinks::replacements());
     }
 

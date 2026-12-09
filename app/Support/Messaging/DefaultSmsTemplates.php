@@ -114,6 +114,11 @@ class DefaultSmsTemplates
             'message'      => 'Hello [NAME], thank you for visiting [CLINIC]. You have paid GHS [AMOUNT] in full. Receipt: [VISIT_NO].',
             'placeholders' => ['[NAME]', '[AMOUNT]', '[VISIT_NO]', '[CLINIC]'],
         ],
+        'thank_you_visit' => [
+            'label'        => 'Thank You for Visiting',
+            'message'      => 'Hello [NAME], thank you for visiting [CLINIC] today. It was a pleasure serving you. We hope to see you again soon.',
+            'placeholders' => ['[NAME]', '[NEXT_VISIT]', '[CLINIC]'],
+        ],
         'visit_part_payment' => [
             'label'        => 'Visit Part Payment',
             'message'      => 'Hello [NAME], [CLINIC] received GHS [PAID] from you today. Paid so far: GHS [AMOUNT]. Balance due: GHS [BALANCE]. Ref: [VISIT_NO].',

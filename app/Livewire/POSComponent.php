@@ -2909,6 +2909,12 @@ class POSComponent extends Component
             if (!$visitMode) {
                 $this->sendCommittedSaleReceipt($sale);
             }
+            // The clinic's "Thank you for visiting" sign-off, if switched on (once per patient a day).
+            try {
+                app(\App\Services\Messaging\ThankYouSms::class)->afterSale($sale);
+            } catch (\Throwable $e) {
+                Log::warning('Thank-you SMS failed after checkout.', ['sale_id' => $sale->id, 'error' => $e->getMessage()]);
+            }
 
             // Low-stock alerts — fire after commit so stock values are final in DB
             $lowStockThreshold = 5;
