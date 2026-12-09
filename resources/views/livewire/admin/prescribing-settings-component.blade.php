@@ -11,7 +11,7 @@
                         <label for="doctorsSeePrices" class="font-semibold">Doctors see prices</label>
                     </div>
                     <small class="mt-1 block text-xs text-slate-500">
-                        Prices show on the doctor's Prescription tab (product search, the Price and Total columns) and in the lens list on the Refraction tab.
+                        Prices show on the doctor's Management tab (product search, the Price and Total columns) and in the lens list on the Refraction tab.
                         Untick to hide them: doctors still choose the drugs and lenses, and the front desk sees the prices at the till as usual.
                         Owners and Managers always see prices.
                     </small>

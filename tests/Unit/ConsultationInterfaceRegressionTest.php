@@ -32,7 +32,7 @@ class ConsultationInterfaceRegressionTest extends TestCase
 
         $this->assertStringContainsString("\$this->activeTab === 'history'", $component);
         $this->assertStringContainsString("\$this->activeTab === 'bills'", $component);
-        $this->assertStringContainsString("\$this->activeTab === 'consultation'", $component);
+        $this->assertStringContainsString("\$this->activeTab === 'prescription'", $component); // Management: the upcoming appointment
         $this->assertStringContainsString("\$this->activeTab === 'refraction'", $component);
         $this->assertStringContainsString("paginate(15, ['*'], 'documentsPage')", $component);
         $this->assertStringNotContainsString('loadAvailableProducts', $component);

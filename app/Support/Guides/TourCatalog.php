@@ -43,8 +43,8 @@ final class TourCatalog
         'clinic.optical-sent' => 6,
         'clinic.spectacles' => 6,
         'clinic.optical-owed' => 1,
-        'clinic.patient-history' => 4,
-        'clinic.consultation' => 2,
+        'clinic.patient-history' => 5,
+        'clinic.consultation' => 3,
         'platform.dashboard' => 2,
         'platform.clinics' => 1,
         'platform.plans' => 1,
@@ -111,11 +111,12 @@ final class TourCatalog
     private static function clinicPatientHistory(array $c = []): array
     {
         $docs = (bool) ($c['documents'] ?? false);
-        $flow = $docs ? 'Consultation, Prescription, Refraction, then Clinical Documents for scans' : 'Consultation, Prescription, then Refraction';
+        $flow = $docs ? 'Consultation, Refraction, Management, then Clinical Documents for scans' : 'Consultation, Refraction, then Management';
         return ['key' => 'clinic.patient-history', 'title' => 'Patient file', 'steps' => [
             ['title' => 'The patient\'s file', 'body' => 'Everything about this patient in one place: past visits, prescriptions, refractions and scans, and today\'s visit. Here is a quick look round.'],
             ['target' => 'px-header', 'title' => 'Who you are seeing', 'body' => 'Name, patient number, age, total visits and, on plans with insurance, whether the patient is insured or pays cash. Ready means today\'s visit is paid and waiting for you.'],
-            ['target' => 'emr-tabs', 'title' => 'Work left to right', 'body' => 'A visit goes '.$flow.'. Each Save takes you on to the next tab, so you don\'t come back here in between. With nothing to prescribe, press Next: Refraction on the Prescription tab. Going back works too: Consultation reopens the visit you just saved.'],
+            ['target' => 'emr-tabs', 'title' => 'Work left to right', 'body' => 'A visit goes '.$flow.'. Each Save takes you on to the next tab, so you don\'t come back here in between. No refraction today? Press No refraction today on the Refraction tab. Going back works too: Consultation reopens the visit you just saved.'],
+            ['target' => 'emr-tab-management', 'title' => 'Management: the plan', 'body' => 'Glasses and drugs for the cashier, the next appointment and routine eye exam, scans and referral letters, and the management note: what the patient was told, printed on the visit card. It stays open after the consultation locks, so a follow-up can still be booked days later.'],
             ($c['hidePrices'] ?? false) ? ['title' => 'No prices here', 'body' => 'Your clinic has chosen not to show prices to doctors. Choose the drugs and lenses as usual; the front desk sees the prices and takes the payment.'] : null,
             ($c['deskLens'] ?? false) ? ['title' => 'Glasses: name the lens type', 'body' => 'On the Refraction tab, tick Spectacle dispensing required, enter the P.D. and choose the lens type, for example just Bifocal under "Lens type only". The front desk then chooses the exact lens and its price with the patient at the till.'] : null,
             ['target' => 'hx-summary', 'title' => 'At a glance', 'body' => 'General health, eye disease risks worth watching, the latest refraction and allergies, from the patient\'s past visits.'],
@@ -126,12 +127,12 @@ final class TourCatalog
         ]];
     }
 
-    /** The Consultation tab: history, examination, diagnosis and plan, then save on to the prescription (28 Nov 2026); Switch visit header and Copy last visit (1 Dec 2026). */
+    /** The Consultation tab: history, examination, diagnosis, then save on to Refraction and Management (9 Dec 2026); Switch visit header and Copy last visit (1 Dec 2026). */
     private static function clinicConsultation(array $c = []): array
     {
-        $next = ($c['documents'] ?? false) ? 'the Prescription tab, then Refraction, then Clinical Documents' : 'the Prescription tab, then Refraction';
+        $next = ($c['documents'] ?? false) ? 'Refraction, then Management, then Clinical Documents' : 'Refraction, then Management';
         return ['key' => 'clinic.consultation', 'title' => 'Consultation', 'steps' => [
-            ['target' => 'cx-steps', 'title' => 'Four parts', 'body' => 'History, Examination, Diagnosis & Plan, then Review. Jump to a part here; a red mark shows a part with something missing.'],
+            ['target' => 'cx-steps', 'title' => 'Four parts', 'body' => 'History, Examination, Diagnosis, then Review. The plan (prescription, follow-up, referral) is on the Management tab. Jump to a part here; a red mark shows a part with something missing.'],
             ['target' => 'cx-history', 'title' => 'Why they came', 'body' => 'The chief complaint is needed. Tick the symptoms the patient mentions and add how bad and which eye.'],
             ['target' => 'consultation-va-grid', 'title' => 'Visual acuity', 'body' => 'Unaided, pinhole and with their glasses, for each eye.'],
             ['target' => 'cx-copy-last', 'title' => 'Seen before?', 'body' => "Copy last visit fills the empty examination fields with the findings from the patient's last visit, for you to check eye by eye. V/A and eye pressure are not copied: measure them again. Under Diagnoses, Add these brings back the last visit's diagnoses."],

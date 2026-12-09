@@ -199,11 +199,11 @@ class NewVisitNeedsTodaysRequestTest extends TestCase
         $this->signIn($this->staff('Doctor'));
         $today = $this->request(today()->toDateString());
         $page = $this->fillAndSave(Livewire::test(PatientRecordsComponent::class, ['clearance' => $today]))->assertHasNoErrors()
-            ->assertSet('activeTab', 'prescription')->assertSet('isEditMode', false);
+            ->assertSet('activeTab', 'refraction')->assertSet('isEditMode', false);
         $visit = Consultations::sole();
 
-        // Prescription -> Refraction (some refraction typed, not saved) -> Clinical Documents -> back to Consultation.
-        $page->call('switchTab', 'refraction')->set('state.subjective_od_sphere', '-1.25')
+        // Refraction (some refraction typed, not saved) -> Clinical Documents -> back to Consultation.
+        $page->set('state.subjective_od_sphere', '-1.25')
             ->call('switchTab', 'bills')->call('switchTab', 'consultation')
             ->assertSet('isEditMode', true)->assertSet('consultationID', $visit->id)
             ->assertSet('state.chiefComplaint', 'Red eye')->assertSet('state.subjective_od_sphere', '-1.25')
@@ -278,5 +278,37 @@ class NewVisitNeedsTodaysRequestTest extends TestCase
         $page = Livewire::test(PatientRecordsComponent::class, ['clearance' => $this->request(today()->toDateString())])
             ->call('editConsultation', $middle->id);
         $this->assertSame($oldest->id, $page->instance()->previousVisit->id);
+    }
+
+    public function test_the_visit_flows_consultation_refraction_management_with_the_plan_and_a_note(): void
+    {
+        $this->ownerOn('clinic-pro');
+        $doctor = $this->signIn($this->staff('Doctor'));
+        $today = $this->request(today()->toDateString());
+        $page = $this->fillAndSave(Livewire::test(PatientRecordsComponent::class, ['clearance' => $today]))->assertHasNoErrors()
+            ->assertSet('activeTab', 'refraction');
+        $visit = Consultations::sole();
+
+        // The plan lives on Management now, not on the Consultation tab.
+        $page->call('switchTab', 'consultation')->assertDontSee('Next Routine Eye Exam')->assertDontSee('Diagnosis & Plan');
+        $page->call('switchTab', 'prescription')->assertSee('Management')->assertSee('Next Routine Eye Exam')
+            ->assertSeeHtml('data-tour="mg-note"')->assertSeeHtml('data-tour="mg-finish"');
+
+        $page->set('managementNote', '  Advised lubricants, review in 3 months  ')->call('saveManagementNote')->assertHasNoErrors();
+        $this->assertSame('Advised lubricants, review in 3 months', $visit->fresh()->management_note);
+        $this->assertDatabaseHas('audit_trails', ['event' => 'consultation.management_note', 'patient_id' => $visit->patient_id]);
+
+        // Reopened, the note is there; it prints on the visit card.
+        Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('switchTab', 'prescription')
+            ->assertSet('managementNote', 'Advised lubricants, review in 3 months');
+        $card = view('pdf.clinical.visit-card', ['consultation' => $visit->fresh()->load(['refraction', 'diagnoses', 'cartItems.product', 'addenda.user', 'user'])])->render();
+        $this->assertStringContainsString('Advised lubricants, review in 3 months', $card);
+
+        // After 24 hours it is locked, like the consultation.
+        $this->travel(25)->hours();
+        Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('switchTab', 'prescription')
+            ->assertSee('Recorded more than 24 hours ago')
+            ->set('managementNote', 'Changed later')->call('saveManagementNote');
+        $this->assertSame('Advised lubricants, review in 3 months', $visit->fresh()->management_note);
     }
 }

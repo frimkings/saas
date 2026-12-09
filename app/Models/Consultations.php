@@ -48,6 +48,7 @@ class Consultations extends Model
         'IOPOD',
         'IOPOS',
         'notes',
+        'management_note',
         'drugs',
         'prescribed_products', // New column for Prescription First Pattern
     ];

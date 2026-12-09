@@ -112,16 +112,17 @@
                     <span class="emr-tab-dot"></span>
                 @endif
             </button>
-            <button class="emr-tab {{ $activeTab === 'prescription' ? 'emr-tab--active' : '' }}"
-                wire:click.prevent="switchTab('prescription')">
-                <i class="fas fa-prescription"></i> Prescription
-                @if(count($productsList) + count($outsideDrugs) > 0)
-                    <span class="emr-tab-badge emr-tab-badge--red">{{ count($productsList) + count($outsideDrugs) }}</span>
-                @endif
-            </button>
             <button class="emr-tab {{ $activeTab === 'refraction' ? 'emr-tab--active' : '' }}"
                 wire:click.prevent="switchTab('refraction')">
                 <i class="fas fa-glasses"></i> Refraction
+            </button>
+            {{-- Management (the "prescription" tab): glasses and drugs, follow-up and recall, scans and referral, the note to the patient. --}}
+            <button class="emr-tab {{ $activeTab === 'prescription' ? 'emr-tab--active' : '' }}" data-tour="emr-tab-management"
+                wire:click.prevent="switchTab('prescription')">
+                <i class="fas fa-clipboard-list"></i> Management
+                @if(count($productsList) + count($outsideDrugs) > 0)
+                    <span class="emr-tab-badge emr-tab-badge--red">{{ count($productsList) + count($outsideDrugs) }}</span>
+                @endif
             </button>
             @if($canDocuments || $patientDocumentCount > 0)
             <button class="emr-tab {{ $activeTab === 'bills' ? 'emr-tab--active' : '' }}"
@@ -496,7 +497,7 @@
                         <nav class="consultation-step-nav" data-tour="cx-steps" aria-label="Consultation sections">
                             <a href="#consultation-section-history" class="{{ $historyHasErrors ? 'has-error' : '' }}"><span>1</span> History @if($historyHasErrors)<i class="fas fa-exclamation-circle"></i>@endif</a>
                             <a href="#consultation-section-examination" class="{{ $examinationHasErrors ? 'has-error' : '' }}"><span>2</span> Examination @if($examinationHasErrors)<i class="fas fa-exclamation-circle"></i>@endif</a>
-                            <a href="#consultation-section-management" class="{{ $managementHasErrors ? 'has-error' : '' }}"><span>3</span> Diagnosis & Plan @if($managementHasErrors)<i class="fas fa-exclamation-circle"></i>@endif</a>
+                            <a href="#consultation-section-management" class="{{ $managementHasErrors ? 'has-error' : '' }}"><span>3</span> Diagnosis @if($managementHasErrors)<i class="fas fa-exclamation-circle"></i>@endif</a>
                             <a href="#consultation-section-review" class="{{ $consultationErrorCount ? 'has-error' : '' }}"><span>4</span> Review @if($consultationErrorCount)<b>{{ $consultationErrorCount }}</b>@endif</a>
                             <strong x-show="dirty" x-cloak><i class="fas fa-circle"></i> Unsaved changes</strong>
                             {{-- Its own tour: it waits until the Consultation tab is open before starting itself. --}}
@@ -747,7 +748,7 @@
                         <div class="w-full lg:w-6/12 px-2">
 <div id="consultation-section-management" class="ui-panel mb-4">
     <div class="ui-section-heading">
-        <h6 class="mb-0 font-semibold">Diagnosis & Management</h6>
+        <h6 class="mb-0 font-semibold">Diagnosis</h6>
     </div>
     <div class="p-5">
         <div class="flex flex-wrap -mx-2">
@@ -886,95 +887,11 @@
                         <small class="text-green-700">Stored separately with the author and timestamp; the original note cannot be overwritten.</small>
                     @else
                         <textarea wire:model="state.notes" aria-label="Consultation notes" class="ui-input clinical-notes-textarea" rows="8"
-                            placeholder="Enter additional clinical observations, management plans, or notes..."></textarea>
+                            placeholder="Clinical observations and reasoning. What the patient is told goes in the Management note on the Management tab."></textarea>
                     @endif
                 </div>
             </div>
 
-            {{-- Next Visit Date & Appointment Booking --}}
-            <div class="w-full px-2">
-             
-
-                {{-- Diagnostic Scans add-on: order scans; they wait at the Scan Desk to be paid --}}
-                @if(\App\Livewire\Scans\ConsultationScansComponent::allowed())
-                    <livewire:scans.consultation-scans-component :patient-id="$patient->id" :consultation-id="$consultationID ? (int) $consultationID : null" :key="'consult-scans-'.$patient->id" />
-                @endif
-
-                @if($canAppointments)
-                {{-- ⭐ APPOINTMENT BOOKING SECTION - Right Column ⭐ --}}
-                <div class="ui-panel mb-4">
-                    <div class="ui-section-heading">
-                        <h6 class="mb-0 font-semibold">
-                            <i class="fas fa-calendar-check text-teal-700"></i> Upcoming Appointment
-                        </h6>
-                    </div>
-                    <div class="p-5">
-                        @if($upcomingAppointment)
-                            <div class="flex justify-between items-start">
-                                <div>
-                                    <div class="font-semibold text-slate-900">{{ $upcomingAppointment->title }}</div>
-                                    <div class="text-sm text-slate-500">
-                                        {{ $upcomingAppointment->scheduled_at->format('M d, Y') }} at {{ $upcomingAppointment->scheduled_at->format('h:i A') }}
-                                    </div>
-                                    @if($upcomingAppointment->notes)
-                                        <div class="text-sm text-slate-500 mt-2">{{ $upcomingAppointment->notes }}</div>
-                                    @endif
-                                </div>
-                                <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-sky-100 text-sky-800">{{ $upcomingAppointment->status }}</span>
-                            </div>
-                        @else
-                            <div class="text-slate-500 text-sm">No upcoming appointment booked for this patient.</div>
-                        @endif
-                    </div>
-                </div>
-                @endif
-
-                {{-- Next routine eye exam: the recall SMS goes out ahead of it (when the clinic switches it on) --}}
-                <div class="ui-panel mb-4">
-                    <div class="ui-section-heading">
-                        <h6 class="mb-0 font-semibold"><i class="fas fa-calendar-alt text-teal-700"></i> Next Routine Eye Exam</h6>
-                        @if($patient->next_exam_due_on)
-                            <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-sky-100 text-sky-800">Due {{ $patient->next_exam_due_on->format('d M Y') }}</span>
-                        @endif
-                    </div>
-                    <div class="p-5">
-                        <div class="flex flex-wrap items-center">
-                            <input type="date" wire:model="nextExamDueOn" aria-label="Next examination due on" min="{{ today()->addDay()->toDateString() }}"
-                                   class="ui-input ui-input-sm mr-2 mb-2 @error('nextExamDueOn') is-invalid @enderror" style="max-width:170px" aria-label="Next eye exam due">
-                            <button type="button" wire:click="saveNextExamDue" class="ui-button ui-button-sm ui-button-primary mr-2 mb-2"><i class="fas fa-save"></i> Save</button>
-                            <span class="text-sm text-slate-500 mr-2 mb-2">or in</span>
-                            @foreach([6 => '6 months', 12 => '1 year', 24 => '2 years'] as $months => $label)
-                                <button type="button" wire:click="setNextExamIn({{ $months }})" class="ui-button ui-button-sm ui-button-secondary mr-1 mb-2">{{ $label }}</button>
-                            @endforeach
-                            @if($patient->next_exam_due_on)
-                                <button type="button" wire:click="clearNextExamDue" class="ui-button ui-button-sm ui-button-link text-red-700 mb-2">Clear</button>
-                            @endif
-                        </div>
-                        @error('nextExamDueOn') <div class="text-red-700 text-sm">{{ $message }}</div> @enderror
-                        <div class="text-sm text-slate-500">
-                            @if($patient->next_exam_due_on && $patient->clinical_recall_sent_for?->equalTo($patient->next_exam_due_on))
-                                <i class="fas fa-check text-green-700"></i> Recall text sent for this date.
-                            @else
-                                The patient is texted before this date if the clinic has "Eye Exam Due" switched on in SMS templates, unless they are already booked.
-                            @endif
-                        </div>
-                    </div>
-                </div>
-
-                @if($canAppointments)
-                <div class="border-t border-slate-200 pt-4" x-data="{showAppointment:@js($showAppointmentSection)}">
-                    <div class="mb-2">
-                        <button type="button" @click="showAppointment=!showAppointment" :class="showAppointment?'ui-button-secondary':'ui-button-secondary'" class="ui-button ui-button-sm w-full font-semibold shadow-sm ui-button-secondary">
-                            <i class="fas" :class="showAppointment?'fa-minus-circle':'fa-calendar-plus'"></i><span x-text="showAppointment?'Hide Appointment Form':'Schedule Follow-up Appointment'"></span>
-                        </button>
-                    </div>
-
-                        <template x-if="showAppointment"><div class="border border-slate-200 rounded-md p-4 bg-slate-50" style="animation:slideDown .3s ease-out;">
-                                @include('components.appointment-quick-followup')
-                        </div></template>
-                </div>
-                @endif
-            </div>
 
         </div>
     </div>
@@ -985,7 +902,7 @@
                             <div class="p-5"><div class="consultation-review-grid">
                                 <a href="#consultation-section-history" :class="historyReady?'is-complete':'is-missing'"><i class="fas" :class="historyReady?'fa-check-circle':'fa-exclamation-circle'"></i><span><strong>History</strong><small x-text="historyReady?'Chief complaint recorded':'Chief complaint required'"></small></span></a>
                                 <a href="#consultation-section-examination" :class="examinationReady?'is-complete':'is-optional'"><i class="fas" :class="examinationReady?'fa-check-circle':'fa-info-circle'"></i><span><strong>Examination</strong><small x-text="examinationReady?'Findings recorded':'No findings recorded'"></small></span></a>
-                                <a href="#consultation-section-management" :class="diagnosisReady?'is-complete':'is-missing'"><i class="fas" :class="diagnosisReady?'fa-check-circle':'fa-exclamation-circle'"></i><span><strong>Diagnosis & Plan</strong><small x-text="diagnosisReady?diagnoses.length+' selected':'Diagnosis required'"></small></span></a>
+                                <a href="#consultation-section-management" :class="diagnosisReady?'is-complete':'is-missing'"><i class="fas" :class="diagnosisReady?'fa-check-circle':'fa-exclamation-circle'"></i><span><strong>Diagnosis</strong><small x-text="diagnosisReady?diagnoses.length+' selected':'Diagnosis required'"></small></span></a>
                             </div></div>
                             <div class="consultation-review-alerts" x-show="{{ !empty($urgentReferralReasons) ? 'true' : 'false' }}">
                                 @if(!empty($urgentReferralReasons))<a href="#consultation-section-history" class="is-urgent"><i class="fas fa-ambulance"></i> Urgent: {{ implode(', ', $urgentReferralReasons) }}</a>@endif
@@ -1032,14 +949,14 @@
             @endif
 
 
-   {{-- TAB 3: PRESCRIPTION WITH EYE LATERALITY --}}
+   {{-- TAB 4: MANAGEMENT (tab key "prescription"): glasses and drugs, then follow-up, scans, referral and the note to the patient --}}
 @if($activeTab === 'prescription')
     <div class="tab-content-wrapper">
         {{-- Compact Header --}}
         <div class="flex justify-between items-center mb-2">
             <div>
                 <h6 class="mb-0 text-teal-700 font-semibold">
-                    <i class="fas fa-prescription"></i> Prescription Management
+                    <i class="fas fa-clipboard-list"></i> Management
                 </h6>
                 @if($consultationID)
                     <small class="text-green-700" style="font-size: 11px;">
@@ -1565,18 +1482,155 @@
                             </span>
                         </button>
                     </div>
-                @elseif($consultationID)
-                    {{-- Nothing to prescribe: on with the visit without saving an empty prescription. --}}
-                    <div class="mt-2 flex items-center gap-2 bg-white p-2 border border-slate-200 rounded-md shadow-xs">
-                        <span class="text-xs text-slate-500">Nothing to prescribe for this visit?</span>
-                        <button type="button" wire:click="switchTab('refraction')" data-tour="rx-next" class="ui-button ui-button-sm ui-button-secondary ml-auto">
-                            Next: Refraction <i class="fas fa-arrow-right ml-1"></i>
-                        </button>
-                    </div>
                 @endif
             </div>
         </div>
         @include('livewire.doctor.partials.previous-medications')
+
+        {{-- The rest of the plan (9 Dec 2026): moved here from the Consultation tab, so it stays open after the consultation locks. --}}
+        <div class="mg-plan-grid">
+            <div class="mg-plan-col">
+                {{-- Management note: what the patient was told, printed on the visit card --}}
+                <div class="ui-panel mb-4" data-tour="mg-note">
+                    <div class="ui-section-heading">
+                        <h6 class="mb-0 font-semibold"><i class="fas fa-comment-medical text-teal-700"></i> Management note</h6>
+                        @if($consultationID && $this->managementNoteLocked)
+                            <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-slate-100 text-slate-700"><i class="fas fa-lock mr-1"></i> Locked</span>
+                        @endif
+                    </div>
+                    <div class="p-5">
+                        @if(! $consultationID)
+                            <div class="text-sm text-slate-500">Save the consultation first: the note belongs to the visit.</div>
+                        @elseif($this->managementNoteLocked)
+                            <div class="mg-note-text">{{ $managementNote !== '' ? $managementNote : 'No management note was written for this visit.' }}</div>
+                            <small class="text-slate-500">Recorded more than 24 hours ago. Add later changes as a clinical addendum on the Consultation tab.</small>
+                        @else
+                            <textarea wire:model="managementNote" aria-label="Management note" rows="4" maxlength="2000"
+                                class="ui-input @error('managementNote') is-invalid @enderror"
+                                placeholder="What the patient was told, e.g. Advised lubricants four times a day, review in 3 months."></textarea>
+                            @error('managementNote') <div class="ui-error">{{ $message }}</div> @enderror
+                            <div class="flex items-center justify-between mt-2 gap-2">
+                                <small class="text-slate-500">Printed on the visit card.</small>
+                                <button type="button" wire:click="saveManagementNote" wire:loading.attr="disabled" wire:target="saveManagementNote" class="ui-button ui-button-sm ui-button-primary">
+                                    <i class="fas fa-save"></i> Save note
+                                </button>
+                            </div>
+                        @endif
+                    </div>
+                </div>
+
+                {{-- Investigations and referral --}}
+                <div data-tour="mg-referral">
+                {{-- Diagnostic Scans add-on: order scans; they wait at the Scan Desk to be paid --}}
+                @if(\App\Livewire\Scans\ConsultationScansComponent::allowed())
+                    <livewire:scans.consultation-scans-component :patient-id="$patient->id" :consultation-id="$consultationID ? (int) $consultationID : null" :key="'consult-scans-'.$patient->id" />
+                @endif
+
+
+                    @if($canReferrals && $consultationID)
+                        <div class="ui-panel mb-4">
+                            <div class="ui-section-heading">
+                                <h6 class="mb-0 font-semibold"><i class="fas fa-share-square text-teal-700"></i> Referral</h6>
+                            </div>
+                            <div class="p-5 flex flex-wrap items-center justify-between gap-2">
+                                <span class="text-sm text-slate-500">A referral letter filled in from this visit: add where to and why.</span>
+                                <a href="{{ route('doctor.referrals', ['consultation' => $consultationID]) }}" class="ui-button ui-button-sm ui-button-secondary">
+                                    <i class="fas fa-paper-plane"></i> Write referral letter
+                                </a>
+                            </div>
+                        </div>
+                    @endif
+                </div>
+            </div>
+
+            {{-- Follow-up and recall --}}
+            <div class="mg-plan-col" data-tour="mg-followup">
+                @if($canAppointments)
+                {{-- The patient's next booked appointment --}}
+                <div class="ui-panel mb-4">
+                    <div class="ui-section-heading">
+                        <h6 class="mb-0 font-semibold">
+                            <i class="fas fa-calendar-check text-teal-700"></i> Upcoming Appointment
+                        </h6>
+                    </div>
+                    <div class="p-5">
+                        @if($upcomingAppointment)
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <div class="font-semibold text-slate-900">{{ $upcomingAppointment->title }}</div>
+                                    <div class="text-sm text-slate-500">
+                                        {{ $upcomingAppointment->scheduled_at->format('M d, Y') }} at {{ $upcomingAppointment->scheduled_at->format('h:i A') }}
+                                    </div>
+                                    @if($upcomingAppointment->notes)
+                                        <div class="text-sm text-slate-500 mt-2">{{ $upcomingAppointment->notes }}</div>
+                                    @endif
+                                </div>
+                                <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-sky-100 text-sky-800">{{ $upcomingAppointment->status }}</span>
+                            </div>
+                        @else
+                            <div class="text-slate-500 text-sm">No upcoming appointment booked for this patient.</div>
+                        @endif
+                    </div>
+                </div>
+                @endif
+
+                {{-- Next routine eye exam: the recall SMS goes out ahead of it (when the clinic switches it on) --}}
+                <div class="ui-panel mb-4">
+                    <div class="ui-section-heading">
+                        <h6 class="mb-0 font-semibold"><i class="fas fa-calendar-alt text-teal-700"></i> Next Routine Eye Exam</h6>
+                        @if($patient->next_exam_due_on)
+                            <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-sky-100 text-sky-800">Due {{ $patient->next_exam_due_on->format('d M Y') }}</span>
+                        @endif
+                    </div>
+                    <div class="p-5">
+                        <div class="flex flex-wrap items-center">
+                            <input type="date" wire:model="nextExamDueOn" aria-label="Next examination due on" min="{{ today()->addDay()->toDateString() }}"
+                                   class="ui-input ui-input-sm mr-2 mb-2 @error('nextExamDueOn') is-invalid @enderror" style="max-width:170px" aria-label="Next eye exam due">
+                            <button type="button" wire:click="saveNextExamDue" class="ui-button ui-button-sm ui-button-primary mr-2 mb-2"><i class="fas fa-save"></i> Save</button>
+                            <span class="text-sm text-slate-500 mr-2 mb-2">or in</span>
+                            @foreach([6 => '6 months', 12 => '1 year', 24 => '2 years'] as $months => $label)
+                                <button type="button" wire:click="setNextExamIn({{ $months }})" class="ui-button ui-button-sm ui-button-secondary mr-1 mb-2">{{ $label }}</button>
+                            @endforeach
+                            @if($patient->next_exam_due_on)
+                                <button type="button" wire:click="clearNextExamDue" class="ui-button ui-button-sm ui-button-link text-red-700 mb-2">Clear</button>
+                            @endif
+                        </div>
+                        @error('nextExamDueOn') <div class="text-red-700 text-sm">{{ $message }}</div> @enderror
+                        <div class="text-sm text-slate-500">
+                            @if($patient->next_exam_due_on && $patient->clinical_recall_sent_for?->equalTo($patient->next_exam_due_on))
+                                <i class="fas fa-check text-green-700"></i> Recall text sent for this date.
+                            @else
+                                The patient is texted before this date if the clinic has "Eye Exam Due" switched on in SMS templates, unless they are already booked.
+                            @endif
+                        </div>
+                    </div>
+                </div>
+
+                @if($canAppointments)
+                <div class="border-t border-slate-200 pt-4" x-data="{showAppointment:@js($showAppointmentSection)}">
+                    <div class="mb-2">
+                        <button type="button" @click="showAppointment=!showAppointment" :class="showAppointment?'ui-button-secondary':'ui-button-secondary'" class="ui-button ui-button-sm w-full font-semibold shadow-sm ui-button-secondary">
+                            <i class="fas" :class="showAppointment?'fa-minus-circle':'fa-calendar-plus'"></i><span x-text="showAppointment?'Hide Appointment Form':'Schedule Follow-up Appointment'"></span>
+                        </button>
+                    </div>
+
+                        <template x-if="showAppointment"><div class="border border-slate-200 rounded-md p-4 bg-slate-50" style="animation:slideDown .3s ease-out;">
+                                @include('components.appointment-quick-followup')
+                        </div></template>
+                </div>
+                @endif
+            </div>
+        </div>
+
+        {{-- End of the visit --}}
+        @if($consultationID)
+            <div class="mg-finish" data-tour="mg-finish">
+                <span class="text-sm text-slate-600"><i class="fas fa-check-circle text-green-700"></i> Prescription, follow-up and note done?</span>
+                <button type="button" wire:click="finishVisit" class="ui-button ui-button-sm ui-button-primary">
+                    {{ ($canDocuments ?? false) ? 'Finish: Clinical Documents' : 'Finish visit' }} <i class="fas fa-arrow-right ml-1"></i>
+                </button>
+            </div>
+        @endif
     </div>
 @endif
 
@@ -1649,6 +1703,12 @@
                             <button type="button" wire:click="cancelAndGoBack" class="ui-button ui-button-secondary px-6">
                                 <i class="fas fa-times"></i> Cancel
                             </button>
+                            @if($consultationID)
+                                {{-- On to the plan; for a drug-only visit with no refraction to record. --}}
+                                <button type="button" wire:click="switchTab('prescription')" data-tour="rf-skip" class="ui-button ui-button-secondary px-6">
+                                    {{ ($refractionMode ?? null) === 'new' ? 'No refraction today' : 'Next' }}: Management <i class="fas fa-arrow-right ml-1"></i>
+                                </button>
+                            @endif
                             @if($consultationID && ($refractionMode ?? null) === 'locked')
                                 <span class="ml-2 inline-flex items-center text-sm text-amber-800"><i class="fas fa-lock mr-1" aria-hidden="true"></i> Refraction locked</span>
                             @elseif($consultationID)

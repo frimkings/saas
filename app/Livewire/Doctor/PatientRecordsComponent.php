@@ -79,6 +79,8 @@ class PatientRecordsComponent extends Component
     public $consultationID;
     public $isEditMode = false;
     public $clinicalAddendum = '';
+    /** Management tab: what the patient was told ("Advised lubricants, review in 3 months"), on the visit card. */
+    public $managementNote = '';
 
     // Product management
     public $selectedProductId;
@@ -423,6 +425,7 @@ public $isEditingAppointment = false;
             $this->loadRefractionData($consultationId);
         } elseif (in_array($tab, ['prescription', 'bills'], true)) {
             $this->activeTab = $tab;
+            if ($tab === 'prescription') $this->loadManagementNote();
         }
     }
 
@@ -586,6 +589,9 @@ public $isEditingAppointment = false;
         if ($tab === 'refraction' && $this->consultationID) {
             $this->loadRefractionData($this->consultationID);
         }
+        if ($tab === 'prescription') {
+            $this->loadManagementNote();
+        }
         
         $this->activeTab = $tab;
         $this->resetPage();
@@ -624,6 +630,7 @@ public $isEditingAppointment = false;
         $this->consultationID = null;
         $this->refractionLoadedFor = null;
         $this->clinicalAddendum = '';
+        $this->managementNote = '';
         $this->resetValidation();
         $this->productsList = [];
         $this->outsideDrugs = [];
@@ -2133,8 +2140,7 @@ public function deleteAppointment($appointmentId)
             $this->dispatch('notify', ...['type' => 'success', 'message' => $msg]);
 
             $this->resetProductForm();
-            // With drugs to buy outside the doctor stays here to print the slip; otherwise on to refraction.
-            if ($outsideCount === 0) $this->activeTab = 'refraction';
+            // Stays on Management: follow-up, recall and the management note are on the same tab; Finish visit moves on.
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -2300,6 +2306,63 @@ public function deleteAppointment($appointmentId)
         $this->dispatch('notify', ...$copied === 0
             ? ['type' => 'info', 'message' => $kept ? "Nothing copied: the findings from {$from} are already filled in here." : "The visit of {$from} has no examination findings to copy."]
             : ['type' => 'info', 'message' => "{$copied} findings copied from {$from}".($kept ? ", {$kept} you had filled in were kept" : '').'. Check each eye before saving. V/A and IOP are not copied.']);
+    }
+
+    /** The visit the Management tab works on. */
+    private function managementVisit(): ?Consultations
+    {
+        return $this->consultationID
+            ? Consultations::where('patient_id', $this->patient->id)->find($this->consultationID)
+            : null;
+    }
+
+    private function loadManagementNote(): void
+    {
+        $this->managementNote = (string) ($this->managementVisit()?->management_note ?? '');
+        $this->resetValidation('managementNote');
+    }
+
+    /** Anyone may write the management note while the visit is open; like the consultation, it locks after 24 hours. */
+    public function getManagementNoteLockedProperty(): bool
+    {
+        return (bool) $this->managementVisit()?->created_at?->lt(now()->subHours(self::EDIT_HOURS));
+    }
+
+    public function saveManagementNote(): void
+    {
+        $visit = $this->managementVisit();
+        if (! $visit) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'Save the consultation first: the note belongs to a visit.']);
+            return;
+        }
+        if ($this->managementNoteLocked) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'This visit was recorded more than 24 hours ago, so its management note can no longer be changed. Add a clinical addendum instead.']);
+            return;
+        }
+        $this->validate(['managementNote' => 'nullable|string|max:2000']);
+
+        $note = trim((string) $this->managementNote);
+        $before = $visit->management_note;
+        if ((string) $before === $note) {
+            $this->dispatch('notify', ...['type' => 'info', 'message' => 'No changes to save.']);
+            return;
+        }
+        $visit->update(['management_note' => $note !== '' ? $note : null]);
+        AuditTrail::record('consultation.management_note', 'Management note '.($before ? 'changed' : 'added').' on consultation #'.$visit->id,
+            $visit, ['management_note' => $before], ['management_note' => $visit->management_note], $this->patient->id);
+        $this->managementNote = (string) ($visit->management_note ?? '');
+        $this->dispatch('notify', ...['type' => 'success', 'message' => 'Management note saved. It prints on the visit card.']);
+    }
+
+    /** End of the visit, from the Management tab: on to Clinical Documents (scans), or back to the summary without them. */
+    public function finishVisit(): void
+    {
+        if (LicenseService::has(Feature::CLINICAL_DOCUMENTS)) {
+            $this->documentConsultationId = (string) $this->consultationID;
+            $this->switchTab('bills');
+        } else {
+            $this->switchTab('history');
+        }
     }
 
     public function clearExaminationFindings(string $eye = 'both'): void
@@ -2864,10 +2927,11 @@ public function deleteAppointment($appointmentId)
             $typedRefraction = array_intersect_key($this->state, array_flip(self::REFRACTION_KEYS));
             $this->resetForm();
             $this->state = array_merge($this->state, $typedRefraction);
-            $this->consultationID = $savedConsultationId;  // preserve so Prescription tab works
+            $this->consultationID = $savedConsultationId;  // preserve so Management tab works
             // Show the saved items: an empty list here made the next prescription save delete them.
             $this->reloadProductsListFromDatabase();
-            $this->activeTab = 'prescription';
+            // On through the visit: Consultation → Refraction → Management → Clinical Documents (9 Dec 2026).
+            $this->switchTab('refraction');
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -3006,9 +3070,9 @@ public function deleteAppointment($appointmentId)
             $typedRefraction = array_intersect_key($this->state, array_flip(self::REFRACTION_KEYS));
             $this->resetForm();
             $this->state = array_merge($this->state, $typedRefraction);
-            $this->consultationID = $savedConsultationId;  // preserve so Prescription tab works
+            $this->consultationID = $savedConsultationId;  // preserve so Management tab works
             $this->reloadProductsListFromDatabase();
-            $this->activeTab = 'prescription';
+            $this->switchTab('refraction');
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -3340,14 +3404,8 @@ public function deleteAppointment($appointmentId)
                 . ($lensStored ? ' The lens is on the prescription for the cashier.' : '')
                 . ($ordersUpdated ? ' The spectacle order made from it now has the new prescription; its history asks the desk to check the lens.' : '')]);
             $this->dispatch('refraction-form-clean');
-            // On through the visit: consultation → prescription → refraction → clinical documents (scans).
-            // Without clinical documents on the plan the visit is done, so back to the summary.
-            if (LicenseService::has(Feature::CLINICAL_DOCUMENTS)) {
-                $this->documentConsultationId = (string) $this->consultationID;
-                $this->switchTab('bills');
-            } else {
-                $this->switchTab('history');
-            }
+            // On through the visit: the lens chosen here is already on the Management tab's prescription.
+            $this->switchTab('prescription');
         } catch (\Exception $e) {
             DB::rollBack();
             $this->dispatch('notify', ...['type' => 'error', 'message' => 'Failed to save refraction: ' . $e->getMessage()]);
@@ -3551,7 +3609,7 @@ public function deleteAppointment($appointmentId)
             ? AuditTrail::with('user:id,name')->where('patient_id', $this->patient->id)->latest()->limit($this->auditLimit)->get()
             : collect();
 
-        $upcomingAppointment = $this->activeTab === 'consultation'
+        $upcomingAppointment = $this->activeTab === 'prescription'
             ? Appointments::where('patient_id', $this->patient->id)
                 ->where('scheduled_at', '>=', now())
                 ->whereNotIn('status', ['Seen', 'Missed', 'Done', 'Cancelled', 'Canceled'])
