@@ -75,11 +75,11 @@ class PricingPageTest extends TestCase
         $this->assertSame('clinic-plus', $catalogue->quote(['users' => 3])['best']['family']);
         $this->assertSame('Up to 2 users', collect($catalogue->quote(['users' => 3])['options'])->firstWhere('family', 'clinic-standard')['why']);
 
-        // Any plan takes more branches, each at the plan's own price (yearly too): Standard with 2 is 180 + 50 of add-ons + 180.
+        // Any plan takes more branches, each at the plan's own price (yearly too): Standard with 2 is 190 + 50 of add-ons + 190.
         $branches = $catalogue->quote(['branches' => 2, 'features' => [Feature::EXPENSE_TRACKING, Feature::AUDIT_TRAIL], 'visits' => 20]);
         $this->assertSame('clinic-standard', $branches['best']['family']);
-        $this->assertContains(['1 extra branch', 180.0, 2160.0], $branches['best']['lines']);
-        $this->assertEquals([410, 2160 + 12 * 50 + 2160], [$branches['best']['monthly'], $branches['best']['yearly']]);
+        $this->assertContains(['1 extra branch', 190.0, 2280.0], $branches['best']['lines']);
+        $this->assertEquals([430, 2280 + 12 * 50 + 2280], [$branches['best']['monthly'], $branches['best']['yearly']]);
 
         // Storage is in MB: 300 MB fits Plus as it is, while Standard (150 MB) needs a 1 GB pack.
         $scans = $catalogue->quote(['users' => 2, 'storage_mb' => 300, 'visits' => 20]);

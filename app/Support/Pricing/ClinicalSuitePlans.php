@@ -6,7 +6,7 @@ use App\Support\Feature;
 use App\Support\PlanProduct;
 
 /**
- * The four Clinical Suite plans sold on the public pricing page (Starter 100, Standard 180, Plus 250,
+ * The four Clinical Suite plans sold on the public pricing page (Starter 100, Standard 190, Plus 250,
  * Pro 320, decided 2026-10-24), and the monthly prices of the extras when bought one at a time (the
  * add-on catalogue). `pricing:clinical-suite` creates them, or moves the plans on the page to these
  * definitions; after that the platform edits plans and prices on its own screens.
@@ -112,7 +112,7 @@ class ClinicalSuitePlans
         return [
             'clinic-starter' => ['name' => 'Clinic Starter', 'price' => 100, 'users' => 2, 'storage_mb' => 20, 'extras' => self::STARTER,
                 'max_visits' => 8, 'tagline' => 'Consultations, prescriptions and the till for a one-doctor clinic.'],
-            'clinic-standard' => ['name' => 'Clinic Standard', 'price' => 180, 'users' => 2, 'storage_mb' => 150, 'extras' => self::STANDARD,
+            'clinic-standard' => ['name' => 'Clinic Standard', 'price' => 190, 'users' => 2, 'storage_mb' => 150, 'extras' => self::STANDARD,
                 'max_visits' => 25, 'tagline' => 'Appointments, SMS reminders, discounts and this month\'s sales.'],
             'clinic-plus' => ['name' => 'Clinic Plus', 'price' => 250, 'users' => 10, 'storage_mb' => 300, 'extras' => self::PLUS,
                 'max_visits' => 50, 'tagline' => 'Full sales reports, expenses, cash book, day close and the income statement.', 'featured' => true],
