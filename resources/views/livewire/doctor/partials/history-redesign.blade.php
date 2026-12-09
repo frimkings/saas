@@ -65,7 +65,7 @@
                 <div><div class="hx2-lbl">Complaint</div>{{ $last->chiefComplaint ?: 'Not recorded' }}</div>
                 <div><div class="hx2-lbl">Diagnosis</div>@forelse($last->diagnoses as $d)<span class="diag-chip">{{ $d->name }}</span>@empty<span class="hx2-muted">None recorded</span>@endforelse</div>
                 <div @if($canCharts && $hasIopSpark) class="hx2-spark-cell" role="button" tabindex="0" title="Open the IOP chart" @click="historyView='overview'; $nextTick(()=>window.dispatchEvent(new Event('resize')))" @keydown.enter="historyView='overview'" @endif>
-                    <div class="hx2-lbl">IOP mmHg @if($previousIopVisit)<span class="hx2-lbl-note">vs {{ $previousIopVisit->created_at->format('d M y') }}</span>@endif</div>
+                    <div class="hx2-lbl">IOP mmHg @if($previousIopVisit && ($last->IOPOD !== null || $last->IOPOS !== null))<span class="hx2-lbl-note">vs {{ $previousIopVisit->created_at->format('d M y') }}</span>@endif</div>
                     <span class="num"><span class="history-eye-od">OD</span> {!! $iopCell($last->IOPOD) !!} {!! $iopDelta($last->IOPOD, $previousIopVisit?->IOPOD) !!}
                         &nbsp; <span class="history-eye-os">OS</span> {!! $iopCell($last->IOPOS) !!} {!! $iopDelta($last->IOPOS, $previousIopVisit?->IOPOS) !!}</span>
                     @if($canCharts && $hasIopSpark)
@@ -91,7 +91,7 @@
                         <span class="hx2-muted">Nothing prescribed</span>
                     @endforelse
                 </div>
-                <div><div class="hx2-lbl">Management note</div>{{ $last->management_note ?: ($last->notes ? Str::limit($last->notes, 220) : 'Not recorded') }}</div>
+                <div><div class="hx2-lbl">{{ filled($last->management_note) || blank($last->notes) ? 'Management note' : 'Notes' }}</div>{{ $last->management_note ?: ($last->notes ? Str::limit($last->notes, 220) : 'Not recorded') }}</div>
             </div>
             @unless($lastElsewhere)
                 <footer class="hx2-last__foot">
@@ -113,7 +113,7 @@
     <div class="hx2-facts" data-tour="hx-summary">
         <span class="hx2-lbl">Key facts</span>
         @foreach($flags->whereIn('level', ['warning', 'urgent']) as $flag)
-            <span class="hx2-chip {{ $flag['level'] === 'urgent' ? 'hx2-chip--red' : 'hx2-chip--amber' }}" title="{{ implode(' · ', $flag['reasons'] ?? []) }}"><i class="fas fa-triangle-exclamation"></i> {{ $flag['name'] }}@if(! empty($flag['reasons'])) · {{ Str::limit($flag['reasons'][0], 48) }}@endif</span>
+            <span class="hx2-chip {{ $flag['level'] === 'urgent' ? 'hx2-chip--red' : 'hx2-chip--amber' }}" title="{{ implode(' · ', $flag['reasons'] ?? []) }}">@php $why = collect($flag['reasons'] ?? [])->first(fn ($r) => ! Str::contains(Str::lower($r), Str::lower($flag['name']))); @endphp<i class="fas fa-triangle-exclamation"></i> {{ $flag['name'] }}@if($why) · {{ Str::limit($why, 48) }}@endif</span>
         @endforeach
         @if(($summary['highIopCount'] ?? 0) > 0 && ! $flags->where('name', 'Glaucoma')->whereIn('level', ['warning', 'urgent'])->count())
             <span class="hx2-chip hx2-chip--red"><i class="fas fa-gauge-high"></i> {{ $summary['highIopCount'] }} {{ Str::plural('visit', $summary['highIopCount']) }} with IOP over 21</span>
