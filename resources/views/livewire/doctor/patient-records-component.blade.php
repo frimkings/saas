@@ -857,7 +857,7 @@
                                 <div class="clinical-addendum-item__note">{{ $consultation->notes }}</div>
                             </div>
                         @endif
-                        @if($consultation && $consultation->addenda->count() > 0)
+                        @if($consultation && $consultation->addendaOf(\App\Models\ConsultationNote::CLINICAL)->isNotEmpty())
                             <div class="clinical-addenda-list mb-4">
                                 @foreach($this->groupedClinicalAddenda as $addendumGroup)
                                     <div class="clinical-addendum-item">
@@ -1502,8 +1502,51 @@
                         @if(! $consultationID)
                             <div class="text-sm text-slate-500">Save the consultation first: the note belongs to the visit.</div>
                         @elseif($this->managementNoteLocked)
-                            <div class="mg-note-text">{{ $managementNote !== '' ? $managementNote : 'No management note was written for this visit.' }}</div>
-                            <small class="text-slate-500">Recorded more than 24 hours ago. Add later changes as a clinical addendum on the Consultation tab.</small>
+                            {{-- Locked after 24 hours: the note stays as written; later advice is a signed, dated addendum (styled as the Clinical Notes addendum). --}}
+                            <div class="clinical-notes-active">
+                                <label class="font-semibold">
+                                    Management Notes
+                                    <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-sky-100 text-sky-800 ml-2"><i class="fas fa-plus-circle"></i> Addendum</span>
+                                </label>
+                                @if($managementNote !== '')
+                                    <div class="clinical-addendum-item clinical-addendum-item--original mb-2">
+                                        <div class="clinical-addendum-item__meta"><span><i class="fas fa-file-medical"></i> Original note</span></div>
+                                        <div class="clinical-addendum-item__note">{{ $managementNote }}</div>
+                                    </div>
+                                @endif
+                                @if(($managementGroups = $this->groupedManagementAddenda)->isNotEmpty())
+                                    <div class="clinical-addenda-list mb-4">
+                                        @foreach($managementGroups as $addendumGroup)
+                                            <div class="clinical-addendum-item" wire:key="mg-addendum-{{ $addendumGroup['addenda']->first()->id }}">
+                                                <div class="clinical-addendum-item__meta">
+                                                    <span><i class="fas fa-user-md"></i> {{ $addendumGroup['user']->name ?? 'Unknown user' }}</span>
+                                                    <span>
+                                                        {{ $addendumGroup['started_at']->format('d M Y h:i A') }}
+                                                        @if($addendumGroup['started_at']->ne($addendumGroup['ended_at']))
+                                                            &ndash; {{ $addendumGroup['ended_at']->format('d M Y h:i A') }}
+                                                        @endif
+                                                    </span>
+                                                </div>
+                                                <div class="clinical-addendum-group">
+                                                    @foreach($addendumGroup['addenda'] as $addendum)
+                                                        <div class="clinical-addendum-item__note">{{ $addendum->note }}</div>
+                                                    @endforeach
+                                                </div>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                @endif
+                                <textarea wire:model="managementAddendum" aria-label="Management addendum" rows="5" maxlength="2000"
+                                    class="ui-input clinical-notes-textarea @error('managementAddendum') is-invalid @enderror"
+                                    placeholder="Add a signed addendum, advice change, or follow-up note..."></textarea>
+                                @error('managementAddendum') <div class="ui-error">{{ $message }}</div> @enderror
+                                <div class="flex items-center justify-between mt-1 gap-2">
+                                    <small class="text-green-700">Stored separately with the author and timestamp; the original note cannot be overwritten.</small>
+                                    <button type="button" wire:click="addManagementAddendum" wire:loading.attr="disabled" wire:target="addManagementAddendum" class="ui-button ui-button-sm ui-button-primary shrink-0">
+                                        <i class="fas fa-plus-circle"></i> Add addendum
+                                    </button>
+                                </div>
+                            </div>
                         @else
                             <textarea wire:model="managementNote" aria-label="Management note" rows="4" maxlength="2000"
                                 class="ui-input @error('managementNote') is-invalid @enderror"

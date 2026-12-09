@@ -81,6 +81,8 @@ class PatientRecordsComponent extends Component
     public $clinicalAddendum = '';
     /** Management tab: what the patient was told ("Advised lubricants, review in 3 months"), on the visit card. */
     public $managementNote = '';
+    /** A signed addendum to the management note once it has locked. */
+    public $managementAddendum = '';
 
     // Product management
     public $selectedProductId;
@@ -531,10 +533,24 @@ public $isEditingAppointment = false;
             return collect();
         }
 
+        return self::groupAddenda($this->consultation->addendaOf(ConsultationNote::CLINICAL));
+    }
+
+    /** Management addenda shown as the clinical ones: one person's addenda within 24 hours read as one entry. */
+    public function getGroupedManagementAddendaProperty()
+    {
+        return self::groupAddenda($this->managementAddenda);
+    }
+
+    /**
+     * Addenda grouped per author: those written within 24 hours of the author's first one in the group
+     * become one entry (started_at – ended_at), newest entry first.
+     */
+    private static function groupAddenda($addenda)
+    {
         $groups = collect();
 
-        $this->consultation->addenda
-            ->sortBy('created_at')
+        $addenda->sortBy('created_at')
             ->groupBy(function ($addendum) {
                 return $addendum->user_id ?: 'deleted-user-' . $addendum->id;
             })
@@ -2319,13 +2335,50 @@ public function deleteAppointment($appointmentId)
     private function loadManagementNote(): void
     {
         $this->managementNote = (string) ($this->managementVisit()?->management_note ?? '');
-        $this->resetValidation('managementNote');
+        $this->managementAddendum = '';
+        $this->resetValidation(['managementNote', 'managementAddendum']);
     }
 
     /** Anyone may write the management note while the visit is open; like the consultation, it locks after 24 hours. */
     public function getManagementNoteLockedProperty(): bool
     {
         return (bool) $this->managementVisit()?->created_at?->lt(now()->subHours(self::EDIT_HOURS));
+    }
+
+    /** Signed additions to the management note after it locked, oldest first. */
+    public function getManagementAddendaProperty(): \Illuminate\Support\Collection
+    {
+        if (! $this->consultationID) {
+            return collect();
+        }
+
+        return ConsultationNote::withoutGlobalScope('branch')->with('user:id,name')
+            ->where('consultation_id', $this->consultationID)->where('note_type', ConsultationNote::MANAGEMENT)
+            ->oldest()->get();
+    }
+
+    /** After 24 hours the management note itself is kept as written; anyone adds a signed, dated addendum. */
+    public function addManagementAddendum(): void
+    {
+        $visit = $this->managementVisit();
+        if (! $visit || ! $this->managementNoteLocked) {
+            return;
+        }
+        $this->validate(['managementAddendum' => 'required|string|min:2|max:2000'], [], ['managementAddendum' => 'addendum']);
+
+        $note = ConsultationNote::create([
+            'consultation_id' => $visit->id,
+            'patient_id' => $visit->patient_id,
+            'user_id' => Auth::id(),
+            'note_type' => ConsultationNote::MANAGEMENT,
+            'note' => trim((string) $this->managementAddendum),
+        ]);
+        AuditTrail::record('consultation.management_addendum', 'Added management addendum to consultation #'.$visit->id,
+            $note, [], ['note' => $note->note], $this->patient->id);
+
+        $this->managementAddendum = '';
+        $this->resetValidation('managementAddendum');
+        $this->dispatch('notify', ...['type' => 'success', 'message' => 'Management addendum added. It prints on the visit card.']);
     }
 
     public function saveManagementNote(): void
@@ -2336,7 +2389,7 @@ public function deleteAppointment($appointmentId)
             return;
         }
         if ($this->managementNoteLocked) {
-            $this->dispatch('notify', ...['type' => 'error', 'message' => 'This visit was recorded more than 24 hours ago, so its management note can no longer be changed. Add a clinical addendum instead.']);
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'This visit was recorded more than 24 hours ago, so its management note can no longer be changed. Add an addendum below the note instead.']);
             return;
         }
         $this->validate(['managementNote' => 'nullable|string|max:2000']);

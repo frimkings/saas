@@ -13,6 +13,8 @@
     $doctor = $c->doctor->name ?? $c->user->name ?? null;
     $notes = trim((string) ($c->notes ?? ''));
     $managementNote = trim((string) ($c->management_note ?? ''));
+    $clinicalAddenda = $c->relationLoaded('addenda') ? $c->addendaOf(\App\Models\ConsultationNote::CLINICAL) : collect();
+    $managementAddenda = $c->relationLoaded('addenda') ? $c->addendaOf(\App\Models\ConsultationNote::MANAGEMENT) : collect();
     $hasObjective = $rx && $rx->hasStructuredObjective();
 @endphp
 <div class="card">
@@ -41,17 +43,21 @@
                 @if($given['items'])
                     <div class="f"><span class="lbl">Other items</span>{{ implode(', ', $given['items']) }}</div>
                 @endif
-                @if($notes !== '' || ($c->relationLoaded('addenda') && $c->addenda->count()))
+                @if($notes !== '' || $clinicalAddenda->isNotEmpty())
                     <div class="f"><span class="lbl">Clinical notes</span>{{ $notes !== '' ? $notes : '' }}
-                        @if($c->relationLoaded('addenda'))
-                            @foreach($c->addenda as $addendum)
+                        @if($clinicalAddenda->isNotEmpty())
+                            @foreach($clinicalAddenda as $addendum)
                                 <div class="addendum small"><span class="muted">{{ $addendum->created_at->format('d M Y g:i A') }}, {{ $addendum->user->name ?? 'staff' }}:</span> {{ $addendum->note }}</div>
                             @endforeach
                         @endif
                     </div>
                 @endif
-                @if($managementNote !== '')
-                    <div class="f"><span class="lbl">Management</span>{{ $managementNote }}</div>
+                @if($managementNote !== '' || $managementAddenda->isNotEmpty())
+                    <div class="f"><span class="lbl">Management</span>{{ $managementNote }}
+                        @foreach($managementAddenda as $addendum)
+                            <div class="addendum small"><span class="muted">{{ $addendum->created_at->format('d M Y g:i A') }}, {{ $addendum->user->name ?? 'staff' }}:</span> {{ $addendum->note }}</div>
+                        @endforeach
+                    </div>
                 @endif
             </td>
             <td>

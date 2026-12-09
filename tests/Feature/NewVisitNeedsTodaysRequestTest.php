@@ -308,8 +308,26 @@ class NewVisitNeedsTodaysRequestTest extends TestCase
         // After 24 hours it is locked, like the consultation.
         $this->travel(25)->hours();
         Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('switchTab', 'prescription')
-            ->assertSee('Recorded more than 24 hours ago')
+            ->assertSee('the original note cannot be overwritten')
             ->set('managementNote', 'Changed later')->call('saveManagementNote');
         $this->assertSame('Advised lubricants, review in 3 months', $visit->fresh()->management_note);
+
+        // Then later advice is a signed, dated addendum: kept apart from the clinical addenda, printed under Management.
+        $locked = Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('switchTab', 'prescription')
+            ->assertSee('Add addendum')
+            ->call('addManagementAddendum')->assertHasErrors('managementAddendum')
+            ->set('managementAddendum', 'Patient phoned: drops changed to twice a day')->call('addManagementAddendum')->assertHasNoErrors()
+            ->assertSee('Patient phoned: drops changed to twice a day')->assertSet('managementAddendum', '');
+        // A second one the same day by the same person reads as one entry with both lines.
+        $locked->set('managementAddendum', 'Review moved to 6 weeks')->call('addManagementAddendum')->assertHasNoErrors();
+        $groups = $locked->instance()->groupedManagementAddenda;
+        $this->assertCount(1, $groups);
+        $this->assertSame(['Patient phoned: drops changed to twice a day', 'Review moved to 6 weeks'], $groups[0]['addenda']->pluck('note')->all());
+        $this->assertDatabaseHas('consultation_notes', ['consultation_id' => $visit->id, 'note_type' => 'management_addendum', 'user_id' => $doctor->id]);
+        $visit = $visit->fresh()->load(['refraction', 'diagnoses', 'cartItems.product', 'addenda.user', 'user']);
+        $this->assertCount(0, $visit->addendaOf(\App\Models\ConsultationNote::CLINICAL));
+        $card = view('pdf.clinical.visit-card', ['consultation' => $visit])->render();
+        $this->assertStringContainsString('Patient phoned: drops changed to twice a day', $card);
+        $this->assertStringNotContainsString('Clinical notes', $card);
     }
 }

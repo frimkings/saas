@@ -156,6 +156,12 @@ class Consultations extends Model
         return $this->hasMany(ConsultationNote::class, 'consultation_id')->withoutGlobalScope('branch')->latest();
     }
 
+    /** The loaded addenda of one kind (ConsultationNote::CLINICAL or ::MANAGEMENT), oldest first. */
+    public function addendaOf(string $type): \Illuminate\Support\Collection
+    {
+        return $this->addenda->filter(fn ($n) => ($n->note_type ?: ConsultationNote::CLINICAL) === $type)->sortBy('created_at')->values();
+    }
+
     /**
      * Get only dispensed cart items
      */

@@ -9,6 +9,11 @@ class ConsultationNote extends Model
 {
     use BelongsToBranch;
 
+    /** A signed note added to the clinical notes after the consultation locked. */
+    public const CLINICAL = 'clinical_addendum';
+    /** A signed note added to the management note after it locked (9 Dec 2026). */
+    public const MANAGEMENT = 'management_addendum';
+
     protected $fillable = [
         'consultation_id',
         'patient_id',
