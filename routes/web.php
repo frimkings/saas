@@ -89,6 +89,10 @@ require __DIR__.'/auth.php';
 Route::get('/pricing', [\App\Http\Controllers\PricingController::class, 'show'])->name('pricing');
 Route::post('/pricing/request', [\App\Http\Controllers\PricingController::class, 'request'])->middleware('throttle:5,60')->name('pricing.request');
 
+// Public blog (hosted only): Markdown posts in resources/posts, listed in BlogController.
+Route::get('/blog', [\App\Http\Controllers\BlogController::class, 'index'])->name('blog.index');
+Route::get('/blog/{slug}', [\App\Http\Controllers\BlogController::class, 'show'])->where('slug', '[a-z0-9-]+')->name('blog.show');
+
 // A clinic's public booking page (also served at the root of its own domain). No session or CSRF:
 // nobody signs in, and it must work on any domain; BookingPageController keeps bots out.
 Route::get('/book/{clinic}', [\App\Http\Controllers\BookingPageController::class, 'show'])->name('booking.show');
