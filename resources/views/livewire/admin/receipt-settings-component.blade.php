@@ -43,6 +43,22 @@
                             </small>
                         </div>
 
+                        <div class="mb-4 rounded-lg border border-slate-200 p-3">
+                            <div class="font-semibold"><i class="fas fa-heart text-rose-600"></i> "Thank you for visiting" SMS</div>
+                            <small class="mt-1 block text-xs text-slate-500">
+                                Sent straight after a sale at the till, once per patient a day. Switch it on and change the wording under
+                                <a href="{{ route('admin.messages') }}" class="text-teal-700 underline">Communications → Messages</a> (Payments). Unpaid bills never get it.
+                            </small>
+                            <div class="mt-2 flex items-center gap-2">
+                                <input type="checkbox" wire:model="thank_you_sms_part_paid" id="thankYouPartPaid" class="rounded border-slate-300 text-teal-700">
+                                <label for="thankYouPartPaid">Also when the bill is only part paid</label>
+                            </div>
+                            <div class="mt-1 flex items-center gap-2">
+                                <input type="checkbox" wire:model="thank_you_sms_insured" id="thankYouInsured" class="rounded border-slate-300 text-teal-700">
+                                <label for="thankYouInsured">Also to insurance patients (an insurer pays part or all of the bill)</label>
+                            </div>
+                        </div>
+
                         <div class="mb-4">
                             <label class="text-sm font-semibold text-slate-500" for="closingTime">CLOSING TIME</label>
                             <input type="time" id="closingTime" wire:model="closing_time"

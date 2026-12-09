@@ -337,10 +337,19 @@ class FollowUpSms
         $people[$key]['debts'][] = $debt;
     }
 
+    /** A thank-you SMS that carried the review link counts as asking (ThankYouSms). */
     private function askedForFeedbackRecently(int $patientId): bool
     {
-        return \App\Models\SmsLog::where('template_key', 'feedback_request')->where('patient_id', $patientId)
-            ->where('created_at', '>=', now()->subDays(self::FEEDBACK_EVERY_DAYS))->exists();
+        $link = trim((string) Setting::getSettings()->review_link);
+
+        return \App\Models\SmsLog::where('patient_id', $patientId)
+            ->where('created_at', '>=', now()->subDays(self::FEEDBACK_EVERY_DAYS))
+            ->where(fn ($q) => $q->where('template_key', 'feedback_request')
+                ->when($link !== '', fn ($q) => $q->orWhere(fn ($thanks) => $thanks
+                    ->where('template_key', \App\Services\Messaging\ThankYouSms::KEY)
+                    ->whereNotIn('status', ['skipped', 'failed'])
+                    ->where('message', 'like', '%' . addcslashes($link, '%_\\') . '%'))))
+            ->exists();
     }
 
     private function rebookedOrSeen(Appointments $missed): bool
