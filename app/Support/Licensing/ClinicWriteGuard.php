@@ -24,7 +24,7 @@ class ClinicWriteGuard
         if (in_array(strtolower($match[1]), self::EXEMPT, true)) return;
         if (preg_match('/^(subscription_|platform_|billing_)/', strtolower($match[1]))) return;
         $operationalFields = match (strtolower($match[1])) {
-            'users' => ['password', 'remember_token', 'must_change_password', 'preferred_workspace', 'last_login_at', 'updated_at'],
+            'users' => ['password', 'remember_token', 'must_change_password', 'preferred_workspace', 'sidebar_collapsed', 'sidebar_hint_seen_at', 'last_login_at', 'updated_at'],
             'clinics' => ['billing_legal_name', 'billing_tax_id', 'billing_address', 'billing_email', 'billing_phone', 'updated_at'],
             default => [],
         };

@@ -1280,7 +1280,7 @@ class OpticalWorkflowTest extends TestCase
         Livewire::test(\App\Livewire\Optical\OpticalDashboardComponent::class)->assertDontSee('Getting started with the Optical Suite');
 
         // The menu groups are marked for the dashboard tour.
-        $this->get(route('optical.dashboard'))->assertOk()->assertSee('data-tour="nav-desk"', false)->assertSee('data-tour="nav-stock"', false);
+        $this->get(route('optical.dashboard'))->assertOk()->assertSee('data-tour="nav-desk"', false)->assertSee('data-tour="nav-stock"', false)->assertSee('data-tour="nav-toggle"', false);
 
         // Each main page has its tour and the parts it points at.
         foreach ([

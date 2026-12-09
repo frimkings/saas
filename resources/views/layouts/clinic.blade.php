@@ -34,36 +34,47 @@
     $hosted = config('tenancy.enabled') && auth()->check();
     $branches = $hosted ? $tenant->availableBranches() : collect();
     $clinics = $hosted ? $tenant->availableClinics() : collect();
+    $sideMini = (bool) auth()->user()?->sidebar_collapsed;
+    $sideHint = (bool) auth()->user()?->sidebarHintDue();
 @endphp
-<div x-data="{ nav: false }" x-on:keydown.escape.window="nav = false" class="min-h-screen md:flex">
-    {{-- Sidebar: fixed on desktop, a drawer on phones and tablets. --}}
+{{-- Side menu: a drawer on phones; on wider screens full, or shrunk to icons as the person left it
+     (resources/js/sidebar.js, resources/css/sidebar.css). --}}
+<div x-data="appSidebar(@js($sideMini), @js($sideHint))" x-on:keydown.escape.window="nav = false; fly = null"
+     :class="{ 'nav-mini': compact }" class="min-h-screen md:flex {{ $sideMini ? 'nav-mini' : '' }}">
     <div x-show="nav" x-cloak x-transition.opacity class="fixed inset-0 z-30 bg-slate-900/50 md:hidden" x-on:click="nav = false" aria-hidden="true"></div>
-    <aside class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col bg-slate-900 text-slate-300 transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0"
+    <aside class="app-side fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col bg-slate-900 text-slate-300 transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0"
            :class="nav && '!translate-x-0'" aria-label="Main menu">
-        <a href="{{ route('dashboard') }}" class="flex items-center gap-3 border-b border-slate-800 px-4 py-3 text-white no-underline hover:text-white">
+        <a href="{{ route('dashboard') }}" class="side-brand flex items-center gap-3 border-b border-slate-800 px-4 py-3 text-white no-underline hover:text-white"
+           :title="compact ? @js($tenant->clinic()?->name ?? $settings->clinic_name ?? config('app.name')) : null">
             @if($settings->clinic_logo)
                 <img src="{{ asset('storage/' . $settings->clinic_logo) }}" alt="" class="h-9 w-9 shrink-0 rounded-full object-cover">
             @else
                 <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-600" aria-hidden="true"><i class="fas fa-clinic-medical"></i></span>
             @endif
-            <span class="min-w-0 leading-tight">
+            <span class="side-text min-w-0 leading-tight">
                 <span class="block truncate text-[15px] font-semibold">{{ $tenant->clinic()?->name ?? $settings->clinic_name ?? config('app.name') }}</span>
                 <span class="block truncate text-xs text-slate-400">{{ auth()->user()?->name }}</span>
             </span>
         </a>
-        <div class="border-b border-slate-800 px-4 py-2 text-xs empty:hidden" data-tour="nav-workspace">@include('components.navigation-workspace', ['inline' => true])</div>
-        <nav class="flex-1 space-y-1 overflow-y-auto p-3 text-sm">
+        <div class="side-text border-b border-slate-800 px-4 py-2 text-xs empty:hidden" data-tour="nav-workspace">@include('components.navigation-workspace', ['inline' => true])</div>
+        <nav class="side-nav flex-1 space-y-1 overflow-y-auto p-3 text-sm" x-on:scroll="fly = null">
             @foreach($menu as $item)
                 @if(isset($item['items']))
-                    @php $groupActive = \App\Support\ClinicNavigation::isActive($item); @endphp
-                    <div x-data="{ open: @js($groupActive) }" data-tour="nav-{{ \Illuminate\Support\Str::slug($item['label']) }}">
-                        <button type="button" x-on:click="open = ! open" :aria-expanded="open.toString()"
-                                class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left {{ $groupActive ? 'text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200' }}">
+                    @php $groupActive = \App\Support\ClinicNavigation::isActive($item); $groupKey = \Illuminate\Support\Str::slug($item['label']);
+                         $groupBadge = array_sum(array_map(fn ($child) => (int) ($child['badge'] ?? 0), $item['items'])); @endphp
+                    <div x-data="{ open: @js($groupActive) }" data-tour="nav-{{ $groupKey }}" x-on:click.outside="if (fly === @js($groupKey)) fly = null">
+                        <button type="button" x-on:click="compact ? openFly(@js($groupKey), $el) : (open = ! open)"
+                                :aria-expanded="(compact ? fly === @js($groupKey) : open).toString()" :title="compact ? @js($item['label'] . ($groupBadge ? " ($groupBadge)" : '')) : null"
+                                class="side-link flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left {{ $groupActive ? 'text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200' }}"
+                                :class="compact && @js($groupActive) && 'bg-slate-800'">
                             <i class="fas {{ $item['icon'] }} w-4 text-center" aria-hidden="true"></i>
-                            <span class="flex-1">{{ $item['label'] }}</span>
-                            <i class="fas fa-chevron-down text-[10px] transition-transform" :class="open && 'rotate-180'" aria-hidden="true"></i>
+                            <span class="side-text flex-1">{{ $item['label'] }}</span>
+                            <i class="side-text fas fa-chevron-down text-[10px] transition-transform" :class="open && 'rotate-180'" aria-hidden="true"></i>
+                            @if($groupBadge)<span x-show="compact" x-cloak class="side-badge rounded-full bg-red-500" aria-hidden="true"></span>@endif
                         </button>
-                        <div x-show="open" x-cloak class="mt-1 space-y-1 pl-7">
+                        <div x-show="compact ? fly === @js($groupKey) : open" x-cloak class="side-items mt-1 space-y-1 pl-7"
+                             :style="{ top: flyTop + 'px' }">
+                            <div class="side-fly-title px-3 pb-1 pt-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">{{ $item['label'] }}</div>
                             @foreach($item['items'] as $child)
                                 @include('layouts.partials.clinic-nav-link', ['item' => $child])
                             @endforeach
@@ -81,6 +92,7 @@
             <button type="button" class="-ml-1 flex h-9 w-9 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 md:hidden" x-on:click="nav = true" aria-label="Open menu">
                 <i class="fas fa-bars" aria-hidden="true"></i>
             </button>
+            @include('layouts.partials.sidebar-toggle', ['button' => '-ml-2 text-slate-600 hover:bg-slate-100'])
             <div class="flex flex-1 flex-wrap items-center justify-end gap-2 text-xs">
                 @if($hosted && auth()->user()->is_platform_admin)
                     <form method="POST" action="{{ route('tenant.mode.switch') }}">@csrf<input type="hidden" name="mode" value="platform">

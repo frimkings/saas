@@ -3,4 +3,5 @@
 @import 'tailwindcss/utilities';
 @import './patient-records.css';
 @import './clinic-ui.css';
+@import './sidebar.css';
 @import './ui-dark.css';

@@ -58,7 +58,26 @@ class User extends Authenticatable implements MustVerifyEmail
         'is_active'                  => 'boolean',
         'is_platform_admin'          => 'boolean',
         'must_change_password'       => 'boolean',
+        'sidebar_collapsed'          => 'boolean',
+        'sidebar_hint_seen_at'       => 'datetime',
     ];
+
+    /**
+     * Whether to tell this person, once, that the side menu can shrink to icons. Only people who know
+     * their way round (an account two weeks old, or 50 sign-ins) and who have not chosen either way yet.
+     * New staff keep the full menu, with its words, while they learn where things are.
+     */
+    public function sidebarHintDue(): bool
+    {
+        if ($this->sidebar_collapsed || $this->sidebar_hint_seen_at || \App\Support\SupportSession::active()) {
+            return false;
+        }
+        if ($this->created_at && $this->created_at->lte(now()->subDays(14))) {
+            return true;
+        }
+
+        return LoginLog::withoutGlobalScopes()->where('user_id', $this->id)->count() >= 50;
+    }
 
     public function getAvatarUrlAttribute(): ?string
     {

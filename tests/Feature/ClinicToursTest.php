@@ -55,7 +55,7 @@ class ClinicToursTest extends TestCase
 
         // The sidebar groups the dashboard tour points at.
         $this->get(route('admin.dashboard'))->assertOk()
-            ->assertSee('data-tour="nav-workspace"', false)->assertSee('data-tour="nav-finances"', false)->assertSee('data-tour="nav-staff-security"', false);
+            ->assertSee('data-tour="nav-workspace"', false)->assertSee('data-tour="nav-finances"', false)->assertSee('data-tour="nav-staff-security"', false)->assertSee('data-tour="nav-toggle"', false);
     }
 
     public function test_every_main_clinic_page_has_its_tour_and_the_parts_it_points_at(): void

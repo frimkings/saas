@@ -31,11 +31,17 @@
     $navBadges = ['optical.attention' => $attentionCounts['total'] ?? 0, 'optical.orders' => $attentionCounts['orders'] ?? 0,
         'optical.requests' => auth()->check() ? \App\Services\OpticalLinks\OpticalLinkService::newIncomingCount() : 0,
         'optical.partners' => auth()->check() ? \App\Services\OpticalLinks\OpticalLinkPaymentService::waitingCount() : 0];
+    $sideMini = (bool) auth()->user()?->sidebar_collapsed;
+    $sideHint = (bool) auth()->user()?->sidebarHintDue();
 @endphp
-<div class="min-h-screen flex flex-col">
+{{-- The side menu shrinks to icons as the person left it (resources/js/sidebar.js); in the strip every
+     page shows as its icon, group by group, so nothing needs a pop-out. --}}
+<div x-data="appSidebar(@js($sideMini), @js($sideHint))" :class="{ 'nav-mini': compact }" class="min-h-screen flex flex-col {{ $sideMini ? 'nav-mini' : '' }}">
     {{-- One row: brand on the left, workspace / branch / sign out on the right, all the same height.
          The brand is not a heading: each page's own title is the page's single h1. --}}
     <header class="bg-slate-900 text-white px-4 md:px-6 py-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-slate-700 shadow-md">
+        <div class="flex min-w-0 items-center gap-2">
+        @include('layouts.partials.sidebar-toggle', ['button' => '-ml-2 text-slate-300 hover:bg-slate-800 hover:text-white'])
         <a href="{{ route('optical.dashboard') }}" wire:navigate class="flex items-center gap-3 min-w-0 text-white no-underline hover:text-white">
             <span class="w-9 h-9 shrink-0 rounded-lg bg-teal-600 flex items-center justify-center text-sm font-bold" aria-hidden="true">OP</span>
             <span class="min-w-0 leading-tight">
@@ -43,6 +49,7 @@
                 <span class="block text-xs text-slate-400">Optical Suite</span>
             </span>
         </a>
+        </div>
         <div class="flex flex-wrap items-center gap-2 text-xs">
             @include('components.navigation-workspace', ['inline' => true])
             <div class="h-8 flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 pl-2.5 pr-1">
@@ -82,11 +89,11 @@
         </div>
     </header>
     <div class="flex flex-1 min-h-0">
-        <aside class="w-64 bg-slate-900 text-slate-300 flex-shrink-0 border-r border-slate-800 flex flex-col justify-between overflow-y-auto hidden md:flex">
+        <aside class="app-side w-64 bg-slate-900 text-slate-300 flex-shrink-0 border-r border-slate-800 flex flex-col justify-between overflow-y-auto hidden md:flex">
             <div>
                 {{-- Grouped by area of work; each person sees only what their role opens. Groups fold,
                      the folded state is remembered per device, and the group of the current page is open. --}}
-                <nav class="p-3 space-y-3" aria-label="Optical Suite">
+                <nav class="side-nav p-3 space-y-3" aria-label="Optical Suite">
                     @foreach(\App\Support\OpticalNavigation::groups() as $group)
                         @php
                             $groupLinks = array_values(array_filter($group['links'], fn ($link) => \App\Support\OpticalNavigation::allowed($link[0])));
@@ -98,21 +105,23 @@
                              @if($group['key']) x-data="{ open: (() => { if (@js($holdsCurrent)) return true; try { const s = localStorage.getItem('optical-nav-{{ $group['key'] }}'); if (s !== null) return s === '1'; } catch (e) {} return @js(\App\Support\OpticalNavigation::opensFor($group)); })() }"
                                 x-init="$watch('open', v => { try { localStorage.setItem('optical-nav-{{ $group['key'] }}', v ? '1' : '0'); } catch (e) {} })" @endif>
                             @if($group['label'])
-                                <button type="button" x-on:click="open = ! open" :aria-expanded="open.toString()" aria-controls="optical-nav-{{ $group['key'] }}"
+                                <div class="side-divider mx-2 border-t border-slate-700" aria-hidden="true"></div>
+                                <button type="button" x-on:click="open = ! open" x-show="! compact" :aria-expanded="open.toString()" aria-controls="optical-nav-{{ $group['key'] }}"
                                         class="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-300">
                                     <i class="fas fa-chevron-right text-[9px] transition-transform" :class="open ? 'rotate-90' : ''" aria-hidden="true"></i>
                                     <span class="flex-1 text-left">{{ $group['label'] }}</span>
                                     @if($groupBadge)<span x-show="! open" class="rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white" aria-label="{{ $groupBadge }} need attention">{{ $groupBadge }}</span>@endif
                                 </button>
                             @endif
-                            <div id="optical-nav-{{ $group['key'] ?? 'main' }}" class="space-y-0.5" @if($group['key']) x-show="open" @unless($holdsCurrent || \App\Support\OpticalNavigation::opensFor($group)) x-cloak @endunless @endif>
+                            <div id="optical-nav-{{ $group['key'] ?? 'main' }}" class="space-y-0.5" @if($group['key']) x-show="compact || open" @unless($holdsCurrent || \App\Support\OpticalNavigation::opensFor($group)) x-cloak @endunless @endif>
                                 @foreach($groupLinks as [$route, $label, $icon])
                                     <a href="{{ \App\Support\OpticalNavigation::url($route) }}" @if(\App\Support\OpticalNavigation::navigable($route) && $route !== 'admin.users') wire:navigate @endif
                                        @if(\App\Support\OpticalNavigation::active($route)) aria-current="page" @endif
-                                       class="flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm {{ \App\Support\OpticalNavigation::active($route) ? 'bg-teal-600 text-white font-semibold' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200' }}">
+                                       :title="compact ? @js($label . (($navBadges[$route] ?? 0) ? ' (' . $navBadges[$route] . ')' : '')) : null"
+                                       class="side-link flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm {{ \App\Support\OpticalNavigation::active($route) ? 'bg-teal-600 text-white font-semibold' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200' }}">
                                         <i class="fas {{ $icon }} w-4 text-center text-xs opacity-70" aria-hidden="true"></i>
-                                        <span class="flex-1">{{ $label }}</span>
-                                        @if($navBadges[$route] ?? 0)<span class="rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">{{ $navBadges[$route] }}</span>@endif
+                                        <span class="side-text flex-1">{{ $label }}</span>
+                                        @if($navBadges[$route] ?? 0)<span class="side-badge rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">{{ $navBadges[$route] }}</span>@endif
                                     </a>
                                 @endforeach
                             </div>
@@ -120,7 +129,7 @@
                     @endforeach
                 </nav>
             </div>
-            <div class="p-3 border-t border-slate-800 text-xs text-slate-500">Optical Suite</div>
+            <div class="side-text p-3 border-t border-slate-800 text-xs text-slate-500">Optical Suite</div>
         </aside>
         <main class="flex-1 bg-slate-50 min-w-0 overflow-y-auto">
             <nav class="md:hidden flex gap-2 overflow-x-auto p-2 bg-slate-900 text-white text-xs" aria-label="Optical navigation">

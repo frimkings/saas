@@ -87,7 +87,10 @@ window.guideTour = (config) => ({
         this.open = true;
         window.addEventListener('resize', this.onMove);
         window.addEventListener('scroll', this.onMove, true);
-        this.go(0, 1);
+        // The side menu shows its words while a tour runs (resources/js/sidebar.js); wait for it to open.
+        const shrunk = !! document.querySelector('.nav-mini');
+        window.dispatchEvent(new CustomEvent('guide-tour:started'));
+        shrunk ? setTimeout(() => this.go(0, 1), 260) : this.go(0, 1);
     },
 
     next() { this.last ? this.finish('done') : this.go(this.index + 1, 1); },
@@ -143,6 +146,7 @@ window.guideTour = (config) => ({
         this.open = false;
         window.removeEventListener('resize', this.onMove);
         window.removeEventListener('scroll', this.onMove, true);
+        window.dispatchEvent(new CustomEvent('guide-tour:closed'));
         if (! config.url) return;
         config.auto = false;
         window.dispatchEvent(new CustomEvent('guide-tour:finished', { detail: config.url }));

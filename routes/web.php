@@ -159,6 +159,15 @@ Route::middleware(['auth'])->group(function () {
         \App\Support\Guides\Guides::mark($guide, $status, $version);
         return response()->noContent();
     })->where('guide', '[a-z0-9.\-]+')->name('guides.record');
+    // The side menu as the person left it (full or icons), and that they have seen the one-time hint.
+    Route::post('/context/sidebar', function (\Illuminate\Http\Request $request) {
+        $data = $request->validate(['collapsed' => 'sometimes|boolean', 'hint' => 'sometimes|in:seen']);
+        $user = $request->user();
+        $changes = ['sidebar_hint_seen_at' => $user->sidebar_hint_seen_at ?? now()];
+        if (array_key_exists('collapsed', $data)) $changes['sidebar_collapsed'] = (bool) $data['collapsed'];
+        $user->forceFill($changes)->save();
+        return response()->noContent();
+    })->middleware('throttle:60,1')->name('sidebar.preference');
     Route::get('/context/mode', [WorkspaceModeController::class, 'select'])->name('tenant.mode.select');
     Route::post('/context/mode', [WorkspaceModeController::class, 'switch'])->name('tenant.mode.switch');
     Route::get('/context/clinic', [ClinicContextController::class, 'select'])->name('tenant.clinic.select');
