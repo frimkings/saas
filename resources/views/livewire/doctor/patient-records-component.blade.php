@@ -102,7 +102,7 @@
         <div class="emr-tab-bar" data-tour="emr-tabs">
             <button class="emr-tab {{ $activeTab === 'history' ? 'emr-tab--active' : '' }}"
                 wire:click.prevent="switchTab('history')">
-                <i class="fas fa-history"></i> History
+                <i class="fas fa-history"></i> Previous Visits
                 <span class="emr-tab-badge">{{ $consultationCount }}</span>
             </button>
             <button class="emr-tab {{ $activeTab === 'consultation' ? 'emr-tab--active' : '' }}"
@@ -178,7 +178,7 @@
                             <div class="visit-switch-empty">No earlier visits</div>
                         @endforelse
                         @if($consultationCount > $this->recentVisits->count())
-                            <button type="button" role="menuitem" class="visit-switch-item visit-switch-more" @click="go('switchTab', 'history')"><i class="fas fa-history"></i><span>All {{ $consultationCount }} visits in History</span></button>
+                            <button type="button" role="menuitem" class="visit-switch-item visit-switch-more" @click="go('switchTab', 'history')"><i class="fas fa-history"></i><span>All {{ $consultationCount }} previous visits</span></button>
                         @endif
                     </div>
                     @if($activeTab === 'consultation')
@@ -202,7 +202,7 @@
                     <div class="history-header">
                         <div class="history-header__title">
                             <i class="fas fa-clipboard-list" style="color:#2563EB;"></i>
-                            Patient Consultation History
+                            Previous Visits
                         </div>
                         <div style="position:relative;display:flex;align-items:center;gap:8px;">
                             <x-guide-tour page="clinic.patient-history" :context="['documents' => $canDocuments, 'hidePrices' => ! \App\Support\Clinical\PrescribingRules::showPricesToMe(), 'deskLens' => \App\Support\Clinical\PrescribingRules::deskPricesLenses()]" class="ui-button-sm" />
@@ -495,7 +495,7 @@
                     @else
                     <form wire:submit="{{ $isEditMode ? 'updateConsultation' : 'createConsultation' }}" x-data="{dirty:false,saving:false,destroy(){window.consultationDirty=false}}" @consultation-form-clean.window="dirty=false; saving=false; window.consultationDirty=false" @input.capture="dirty=true" @change.capture="dirty=true" @submit="saving=true" x-init="$watch('dirty',v=>window.consultationDirty=v); window.consultationDirty=false">
                         <nav class="consultation-step-nav" data-tour="cx-steps" aria-label="Consultation sections">
-                            <a href="#consultation-section-history" class="{{ $historyHasErrors ? 'has-error' : '' }}"><span>1</span> History @if($historyHasErrors)<i class="fas fa-exclamation-circle"></i>@endif</a>
+                            <a href="#consultation-section-history" class="{{ $historyHasErrors ? 'has-error' : '' }}"><span>1</span> Complaints @if($historyHasErrors)<i class="fas fa-exclamation-circle"></i>@endif</a>
                             <a href="#consultation-section-examination" class="{{ $examinationHasErrors ? 'has-error' : '' }}"><span>2</span> Examination @if($examinationHasErrors)<i class="fas fa-exclamation-circle"></i>@endif</a>
                             <a href="#consultation-section-management" class="{{ $managementHasErrors ? 'has-error' : '' }}"><span>3</span> Diagnosis @if($managementHasErrors)<i class="fas fa-exclamation-circle"></i>@endif</a>
                             <a href="#consultation-section-review" class="{{ $consultationErrorCount ? 'has-error' : '' }}"><span>4</span> Review @if($consultationErrorCount)<b>{{ $consultationErrorCount }}</b>@endif</a>
@@ -508,7 +508,7 @@
                         <div id="consultation-section-history" data-tour="cx-history" class="card overflow-hidden rounded-xl border border-slate-200 bg-white border border-slate-200 mb-4 consultation-section {{ $consultationFieldsLocked ? 'consultation-section-locked' : '' }}">
                             <div class="ui-section-heading">
                                 <h6 class="mb-0 font-semibold">
-                                    Patient History
+                                    Complaints
                                     @if($consultationFieldsLocked)
                                         <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-slate-100 text-slate-700 ml-2"><i class="fas fa-lock"></i> Locked</span>
                                     @endif
@@ -900,7 +900,7 @@
                         <div id="consultation-section-review" data-tour="cx-review" class="ui-panel mb-4" x-data="{ state:$wire.entangle('state'), diagnoses:$wire.entangle('selectedDiagnoses'), filled(v){return String(v??'').trim().length>0}, get historyReady(){return this.filled(this.state.chiefComplaint)}, get examinationReady(){return ['vaOD6m','vaOS6m','lidsOD','lidsOS','corneaOD','corneaOS','IOPOD','IOPOS'].some(k=>this.filled(this.state[k]))}, get diagnosisReady(){return Array.isArray(this.diagnoses)&&this.diagnoses.length>0}, get ready(){return this.historyReady&&this.diagnosisReady} }">
                             <div class="ui-section-heading"><h6 class="mb-0 font-semibold"><i class="fas fa-clipboard-check text-teal-700 mr-1"></i> Clinical Review</h6><span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold" :class="ready?'bg-green-100 text-green-800':'bg-amber-100 text-amber-800'" x-text="ready?'Ready to save':'Needs attention'"></span></div>
                             <div class="p-5"><div class="consultation-review-grid">
-                                <a href="#consultation-section-history" :class="historyReady?'is-complete':'is-missing'"><i class="fas" :class="historyReady?'fa-check-circle':'fa-exclamation-circle'"></i><span><strong>History</strong><small x-text="historyReady?'Chief complaint recorded':'Chief complaint required'"></small></span></a>
+                                <a href="#consultation-section-history" :class="historyReady?'is-complete':'is-missing'"><i class="fas" :class="historyReady?'fa-check-circle':'fa-exclamation-circle'"></i><span><strong>Complaints</strong><small x-text="historyReady?'Chief complaint recorded':'Chief complaint required'"></small></span></a>
                                 <a href="#consultation-section-examination" :class="examinationReady?'is-complete':'is-optional'"><i class="fas" :class="examinationReady?'fa-check-circle':'fa-info-circle'"></i><span><strong>Examination</strong><small x-text="examinationReady?'Findings recorded':'No findings recorded'"></small></span></a>
                                 <a href="#consultation-section-management" :class="diagnosisReady?'is-complete':'is-missing'"><i class="fas" :class="diagnosisReady?'fa-check-circle':'fa-exclamation-circle'"></i><span><strong>Diagnosis</strong><small x-text="diagnosisReady?diagnoses.length+' selected':'Diagnosis required'"></small></span></a>
                             </div></div>

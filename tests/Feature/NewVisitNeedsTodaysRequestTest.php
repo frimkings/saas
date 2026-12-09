@@ -290,7 +290,8 @@ class NewVisitNeedsTodaysRequestTest extends TestCase
         $visit = Consultations::sole();
 
         // The plan lives on Management now, not on the Consultation tab.
-        $page->call('switchTab', 'consultation')->assertDontSee('Next Routine Eye Exam')->assertDontSee('Diagnosis & Plan');
+        $page->call('switchTab', 'consultation')->assertDontSee('Next Routine Eye Exam')->assertDontSee('Diagnosis & Plan')
+            ->assertSee('Previous Visits')->assertSeeHtml('<span>1</span> Complaints');
         $page->call('switchTab', 'prescription')->assertSee('Management')->assertSee('Next Routine Eye Exam')
             ->assertSeeHtml('data-tour="mg-note"')->assertSeeHtml('data-tour="mg-finish"');
 

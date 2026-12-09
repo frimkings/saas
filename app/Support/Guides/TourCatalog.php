@@ -132,14 +132,14 @@ final class TourCatalog
     {
         $next = ($c['documents'] ?? false) ? 'Refraction, then Management, then Clinical Documents' : 'Refraction, then Management';
         return ['key' => 'clinic.consultation', 'title' => 'Consultation', 'steps' => [
-            ['target' => 'cx-steps', 'title' => 'Four parts', 'body' => 'History, Examination, Diagnosis, then Review. The plan (prescription, follow-up, referral) is on the Management tab. Jump to a part here; a red mark shows a part with something missing.'],
+            ['target' => 'cx-steps', 'title' => 'Four parts', 'body' => 'Complaints, Examination, Diagnosis, then Review. The plan (prescription, follow-up, referral) is on the Management tab. Jump to a part here; a red mark shows a part with something missing.'],
             ['target' => 'cx-history', 'title' => 'Why they came', 'body' => 'The chief complaint is needed. Tick the symptoms the patient mentions and add how bad and which eye.'],
             ['target' => 'consultation-va-grid', 'title' => 'Visual acuity', 'body' => 'Unaided, pinhole and with their glasses, for each eye.'],
             ['target' => 'cx-copy-last', 'title' => 'Seen before?', 'body' => "Copy last visit fills the empty examination fields with the findings from the patient's last visit, for you to check eye by eye. V/A and eye pressure are not copied: measure them again. Under Diagnoses, Add these brings back the last visit's diagnoses."],
             ['target' => 'cx-exam', 'title' => 'Examination', 'body' => 'Findings for each eye, lids to fundus, and eye pressure. Eye pressure taken at check-in is already filled in for you to confirm.'],
             ['target' => 'cx-diagnosis', 'title' => 'Diagnosis', 'body' => 'Search and pick at least one diagnosis. One that is not on the list can be added right here.'],
-            ['target' => 'cx-review', 'title' => 'Review and save', 'body' => 'Check what is filled in, then save. Saving opens '.$next.', so the visit flows on without going back to History.'],
-            ['target' => 'visit-switch', 'title' => 'Which visit', 'body' => 'The visit you are working on, and whether you can still edit it. Click it to switch to another visit on any tab, without going back to History.'],
+            ['target' => 'cx-review', 'title' => 'Review and save', 'body' => 'Check what is filled in, then save. Saving opens '.$next.', so the visit flows on without going back to Previous Visits.'],
+            ['target' => 'visit-switch', 'title' => 'Which visit', 'body' => 'The visit you are working on, and whether you can still edit it. Click it to switch to another visit on any tab, without going back to Previous Visits.'],
             ['target' => 'tour-replay-consult', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];
     }
@@ -412,7 +412,7 @@ final class TourCatalog
             ['title' => 'Drops or tablets', 'body' => 'Each drug line follows the form set on the product. Drops and ointments ask which eye; tablets and capsules ask the dose and when to take them with meals, and the strips to dispense are worked out from the dose, frequency and days. A drug with no form shows Form?: choose it once and the product keeps it.'],
             ['title' => 'Notes and tapering', 'body' => 'Each drug on a prescription has a note line for the patient, with quick notes such as "Shake well". Tick Taper for a drug that must be reduced step by step and write the steps in the note: it shows as TAPER at the pharmacy counter, on the prescription slip and in the patient’s history.'],
             ['title' => 'Changing a visit later', 'body' => 'A consultation can be edited by its own doctor for 24 hours; after that nobody edits it, and later findings go in a clinical addendum. Any doctor may add to a visit\'s prescription at any time, but a line is changed or removed only by the doctor who added it. A refraction can be edited until the glasses made from it are sent to the lab; an order still waiting takes the new prescription and asks the desk to check the lens.'],
-            ['title' => 'A new visit needs today\'s request', 'body' => 'A new consultation can only be written for a patient with a service request for today that has been paid. Opened from an earlier visit, or before payment, the page shows the record but not the new consultation form: ask the front desk to register or take payment for today\'s request. Earlier visits still open from History.'],
+            ['title' => 'A new visit needs today\'s request', 'body' => 'A new consultation can only be written for a patient with a service request for today that has been paid. Opened from an earlier visit, or before payment, the page shows the record but not the new consultation form: ask the front desk to register or take payment for today\'s request. Earlier visits still open from Previous Visits.'],
             ['title' => 'Refer a patient', 'body' => 'Press Refer at the top of a patient\'s consultation to write a referral letter from that visit. The complaint, history, VA, refraction, IOP, eye findings, diagnoses and medicines are filled in for you; you choose where to and how urgent, write the reason, check the rest and save.'],
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];

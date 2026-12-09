@@ -438,13 +438,13 @@ public $isEditingAppointment = false;
         }
         $date = $clearance->clearance_date ? \Carbon\Carbon::parse($clearance->clearance_date) : $clearance->created_at;
         if ($date && ! $date->isToday()) {
-            return ['title' => 'No service request today', 'body' => 'This page was opened from the visit of '.$date->format('j M Y').'. A new consultation needs a service request for today: ask the front desk to register one. Earlier visits can still be opened from History.'];
+            return ['title' => 'No service request today', 'body' => 'This page was opened from the visit of '.$date->format('j M Y').'. A new consultation needs a service request for today: ask the front desk to register one. Earlier visits can still be opened from Previous Visits.'];
         }
         if ($clearance->payment_status !== 'Paid') {
             return ['title' => 'Waiting for payment', 'body' => 'Today\'s service request has not been paid yet. The consultation opens as soon as the front desk takes the payment.'];
         }
         if ($clearance->doctor_status || Consultations::where('clearance_id', $clearance->id)->exists()) {
-            return ['title' => 'Today\'s visit is already recorded', 'body' => 'This service request already has its consultation. Open it from History to edit it, or ask the front desk for a new request.'];
+            return ['title' => 'Today\'s visit is already recorded', 'body' => 'This service request already has its consultation. Open it from Previous Visits to edit it, or ask the front desk for a new request.'];
         }
 
         return null;
@@ -3276,7 +3276,7 @@ public function deleteAppointment($appointmentId)
 
         // A refraction belongs to a saved consultation; without one (no service request today) there is nothing to attach it to.
         if (! $this->consultationID) {
-            $this->dispatch('notify', ...['type' => 'error', 'message' => ($this->newVisitBlock['title'] ?? 'No consultation yet').'. Save the consultation first, or open an earlier visit from History.']);
+            $this->dispatch('notify', ...['type' => 'error', 'message' => ($this->newVisitBlock['title'] ?? 'No consultation yet').'. Save the consultation first, or open an earlier visit from Previous Visits.']);
             return;
         }
 
