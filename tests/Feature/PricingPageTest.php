@@ -65,15 +65,15 @@ class PricingPageTest extends TestCase
         $this->assertSame([['Referral letters', 15.0], ['Scan storage: 1 × 1 GB', 20.0]], $small['best']['lines']);
 
         // Expenses and the audit trail for 3 users and 12 patients a day: Standard + two add-ons (230) beats Plus + one (275).
-        $mid = $catalogue->quote(['features' => [Feature::EXPENSE_TRACKING, Feature::AUDIT_TRAIL], 'users' => 3, 'visits' => 12]);
+        $mid = $catalogue->quote(['features' => [Feature::EXPENSE_TRACKING, Feature::AUDIT_TRAIL], 'users' => 2, 'visits' => 12]);
         $this->assertSame('clinic-standard', $mid['best']['family']);
         $this->assertFalse($mid['options'][0]['ok']);
         $this->assertSame('Meant for up to 8 patients a day', $mid['options'][0]['why']);
 
-        // Standard takes 3 users (from 28 Nov 2026); a fourth needs Plus.
-        $this->assertSame('clinic-standard', $catalogue->quote(['users' => 3, 'visits' => 12])['best']['family']);
-        $this->assertSame('clinic-plus', $catalogue->quote(['users' => 4])['best']['family']);
-        $this->assertSame('Up to 3 users', collect($catalogue->quote(['users' => 4])['options'])->firstWhere('family', 'clinic-standard')['why']);
+        // Standard takes 2 users (from 9 Dec 2026; was 3, and 4 before 28 Nov); a third needs Plus.
+        $this->assertSame('clinic-standard', $catalogue->quote(['users' => 2, 'visits' => 12])['best']['family']);
+        $this->assertSame('clinic-plus', $catalogue->quote(['users' => 3])['best']['family']);
+        $this->assertSame('Up to 2 users', collect($catalogue->quote(['users' => 3])['options'])->firstWhere('family', 'clinic-standard')['why']);
 
         // Any plan takes more branches, each at the plan's own price (yearly too): Standard with 2 is 180 + 50 of add-ons + 180.
         $branches = $catalogue->quote(['branches' => 2, 'features' => [Feature::EXPENSE_TRACKING, Feature::AUDIT_TRAIL], 'visits' => 20]);
@@ -82,7 +82,7 @@ class PricingPageTest extends TestCase
         $this->assertEquals([410, 2160 + 12 * 50 + 2160], [$branches['best']['monthly'], $branches['best']['yearly']]);
 
         // Storage is in MB: 300 MB fits Plus as it is, while Standard (150 MB) needs a 1 GB pack.
-        $scans = $catalogue->quote(['users' => 3, 'storage_mb' => 300, 'visits' => 20]);
+        $scans = $catalogue->quote(['users' => 2, 'storage_mb' => 300, 'visits' => 20]);
         $this->assertSame([['Scan storage: 1 × 1 GB', 20.0]], collect($scans['options'])->firstWhere('family', 'clinic-standard')['lines']);
         $this->assertSame([], collect($scans['options'])->firstWhere('family', 'clinic-plus')['lines']);
         $this->assertSame(300, $scans['selection']['storage_mb']);

@@ -19,7 +19,7 @@ class PlanLimitsTest extends TestCase
     {
         return [
             'clinic-starter' => ['clinic-starter', 2, 20],
-            'clinic-standard' => ['clinic-standard', 3, 150],
+            'clinic-standard' => ['clinic-standard', 2, 150],
             'clinic-plus' => ['clinic-plus', 10, 300],
             'clinic-pro' => ['clinic-pro', null, 2048],
         ];
@@ -90,5 +90,27 @@ class PlanLimitsTest extends TestCase
 
         $allowance = $service->branchAllowance($this->clinic);
         $this->assertSame([1, false], [$allowance['limit'], $allowance['can_add']], "$family: the main branch fills the plan's one");
+    }
+
+    public function test_a_clinic_already_on_standard_keeps_its_users_when_the_plan_changes(): void
+    {
+        // A clinic that joined Standard when it included 4 users.
+        $this->ownerOn('clinic-standard');
+        \App\Models\SubscriptionPlan::where('family_code', 'clinic-standard')->update(['included_users' => 4]);
+        $subscription = \App\Models\ClinicSubscription::where('clinic_id', $this->clinic->id)->first();
+        $subscription->forceFill(['plan_snapshot' => ['included_users' => 4] + $subscription->plan_snapshot])->save();
+        app(SubscriptionService::class)->forgetCurrent();
+        $quota = app(SubscriptionQuotaService::class);
+        $this->assertSame(4, $quota->userLimit($this->clinic));
+
+        // The new Standard (2 users) is a new version for new sign-ups only.
+        $this->artisan('pricing:clinical-suite')->assertSuccessful();
+        $new = \App\Models\SubscriptionPlan::where('family_code', 'clinic-standard')->where('is_active', true)->first();
+        $this->assertSame([2, 2], [$new->included_users, $new->version]);
+
+        app(SubscriptionService::class)->forgetCurrent();
+        $this->assertSame(4, $quota->userLimit($this->clinic), 'the existing clinic keeps its 4 users');
+        $this->addStaff(3);
+        $this->assertTrue($this->refused(fn () => $quota->assertUserAvailable($this->clinic)), 'and its limit is still 4, not unlimited');
     }
 }
