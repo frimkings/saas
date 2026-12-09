@@ -248,6 +248,8 @@ class NewVisitNeedsTodaysRequestTest extends TestCase
 
         $page = Livewire::test(PatientRecordsComponent::class, ['clearance' => $today])->call('switchTab', 'consultation')
             ->assertSeeHtml('data-tour="cx-copy-last"')->assertSeeHtml('data-last-diagnoses')->assertSee('Glaucoma suspect')
+            // "Add these" must be valid JavaScript: the names once escaped, never &amp;quot; (13 Dec 2026 bug).
+            ->assertSeeHtml('.forEach(d => add(d.id, d.name))')->assertDontSeeHtml('add('.$glaucoma->id.', &amp;quot;')
             ->set('state.corneaOS', 'Clear')
             ->call('copyPreviousExamination')
             ->assertSet('state.lidsOD', 'Blepharitis')->assertSet('state.cdrOD', '0.6')

@@ -189,4 +189,24 @@ class PatientAlertsTest extends TestCase
         $this->assertTrue($alert->matchesDrug('Sulfacetamide 10%'));
         $this->assertFalse($alert->matchesDrug('Tobradex eye drops'));
     }
+
+    public function test_follow_up_reason_other_takes_the_typed_reason(): void
+    {
+        $this->ownerOn('clinic-pro');
+        $this->signIn($this->staff('Doctor'));
+        $visit = $this->patientWithVisit();
+
+        $page = Livewire::test(PatientRecordsComponent::class, ['clearance' => $visit])->call('switchTab', 'prescription')
+            ->set('appointmentTitle', 'Other')->assertSeeHtml('wire:model="appointmentOtherReason"')
+            ->set('appointmentScheduledAt', now()->addWeek()->format('Y-m-d\TH:i'))->set('appointmentReminderChannel', 'none')
+            ->call('bookAppointmentFromConsultation')->assertHasErrors('appointmentOtherReason');
+        $this->assertSame(0, \App\Models\Appointments::count());
+
+        $page->set('appointmentOtherReason', 'Ptosis review')->call('bookAppointmentFromConsultation')->assertHasNoErrors();
+        $appointment = \App\Models\Appointments::firstOrFail();
+        $this->assertSame('Ptosis review', $appointment->title);
+
+        // Editing it shows Other with the typed reason again.
+        $page->call('editAppointment', $appointment->id)->assertSet('appointmentTitle', 'Other')->assertSet('appointmentOtherReason', 'Ptosis review');
+    }
 }

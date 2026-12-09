@@ -800,6 +800,22 @@ public $isEditingAppointment = false;
 
 
 
+    /** Follow-up reason typed by the doctor when "Other" is chosen (13 Dec 2026). */
+    public string $appointmentOtherReason = '';
+
+    /** "Other" + typed text → the typed text becomes the appointment's reason. False when the text is missing. */
+    private function applyOtherAppointmentReason(): bool
+    {
+        if ($this->appointmentTitle !== 'Other') {
+            return true;
+        }
+        $this->validate(['appointmentOtherReason' => 'required|string|min:3|max:100'],
+            ['appointmentOtherReason.required' => 'Type the reason for the follow-up.'], ['appointmentOtherReason' => 'reason']);
+        $this->appointmentTitle = trim($this->appointmentOtherReason);
+
+        return true;
+    }
+
     public function bookAppointmentFromConsultation()
 {
     // Appointments come with the plan (Standard and up); a downgraded clinic keeps its booked ones but books no new.
@@ -823,6 +839,10 @@ public $isEditingAppointment = false;
 
     if ($this->doctorHasAppointmentConflict($this->appointmentScheduledAt)) {
         $this->addError('appointmentScheduledAt', 'This clinician already has an appointment near the selected time.');
+        return;
+    }
+
+    if (! $this->applyOtherAppointmentReason()) {
         return;
     }
 
@@ -850,6 +870,8 @@ public $isEditingAppointment = false;
 
         // Reset ONLY appointment form fields (NOT entire form)
         $this->appointmentTitle = null;
+    $this->appointmentOtherReason = '';
+        $this->appointmentOtherReason = '';
         $this->appointmentRecallCategory = null;
         $this->appointmentScheduledAt = null;
         $this->appointmentNotes = null;
@@ -905,6 +927,10 @@ public function updateAppointment()
         return;
     }
 
+    if (! $this->applyOtherAppointmentReason()) {
+        return;
+    }
+
     try {
         $appointment = \App\Models\Appointments::where('patient_id', $this->patient->id)
             ->findOrFail($this->editingAppointmentId);
@@ -925,6 +951,8 @@ public function updateAppointment()
 
         // Reset ONLY appointment form fields (NOT entire form)
         $this->appointmentTitle = null;
+    $this->appointmentOtherReason = '';
+        $this->appointmentOtherReason = '';
         $this->appointmentRecallCategory = null;
         $this->appointmentScheduledAt = null;
         $this->appointmentNotes = null;
@@ -962,6 +990,7 @@ public function updateAppointment()
 public function cancelAppointmentEdit()
 {
     $this->appointmentTitle = null;
+    $this->appointmentOtherReason = '';
     $this->appointmentRecallCategory = null;
     $this->appointmentScheduledAt = null;
     $this->appointmentNotes = null;
@@ -998,6 +1027,11 @@ public function editAppointment($appointmentId)
     $this->appointmentPatientId = $appointment->patient_id;
     $this->appointmentSelectedPatientName = $this->patient->name;
     $this->appointmentTitle = $appointment->title;
+    $this->appointmentOtherReason = '';
+    if ($appointment->title && ! in_array($appointment->title, $this->appointmentReasons, true)) {
+        $this->appointmentTitle = 'Other';
+        $this->appointmentOtherReason = $appointment->title;
+    }
     $this->appointmentRecallCategory = $appointment->recall_category;
     $this->appointmentScheduledAt = Carbon::parse($appointment->scheduled_at)->format('Y-m-d\TH:i');
     $this->appointmentNotes = $appointment->notes;

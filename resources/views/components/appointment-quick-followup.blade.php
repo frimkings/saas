@@ -28,11 +28,17 @@
     <div class="quick-followup__grid">
         <div class="quick-followup__field quick-followup__field--reason">
             <label>Reason</label>
-            <select wire:model="appointmentTitle" class="form-control ui-input ui-input-sm @error('appointmentTitle') is-invalid @enderror">
+            <select wire:model.live="appointmentTitle" class="form-control ui-input ui-input-sm @error('appointmentTitle') is-invalid @enderror">
                 <option value="">Select a reason</option>
                 @foreach($this->appointmentReasons as $reason)<option value="{{ $reason }}">{{ $reason }}</option>@endforeach
             </select>
             @error('appointmentTitle')<small class="text-red-700">{{ $message }}</small>@enderror
+            @if(($appointmentTitle ?? null) === 'Other' && property_exists($this, 'appointmentOtherReason'))
+                {{-- Not on the list: the doctor types the reason; it is saved as the appointment's reason. --}}
+                <input type="text" wire:model="appointmentOtherReason" maxlength="100" aria-label="Type the follow-up reason"
+                    class="form-control ui-input ui-input-sm mt-1 @error('appointmentOtherReason') is-invalid @enderror" placeholder="Type the reason, e.g. Ptosis review" autofocus>
+                @error('appointmentOtherReason')<small class="text-red-700">{{ $message }}</small>@enderror
+            @endif
         </div>
         <div class="quick-followup__field">
             <label>Date</label>

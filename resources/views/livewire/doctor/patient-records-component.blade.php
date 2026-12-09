@@ -788,7 +788,7 @@
                         <div class="diagnosis-last-visit" data-last-diagnoses
                             x-show="{{ $lastDiagnoses->pluck('id')->map(fn ($id) => (int) $id)->toJson() }}.some(id => !selected.some(d => Number(d.id) === id))">
                             <span><i class="fas fa-history"></i> Last visit ({{ $this->previousVisit->created_at->format('j M Y') }}): {{ $lastDiagnoses->pluck('name')->join(', ') }}</span>
-                            <button type="button" @click="{{ $lastDiagnoses->map(fn ($d) => 'add('.(int) $d->id.', '.e(json_encode($d->name)).')')->join('; ') }}; dirty=true">Add these</button>
+                            <button type="button" @click="@js($lastDiagnoses->map(fn ($d) => ['id' => (int) $d->id, 'name' => $d->name])->values()).forEach(d => add(d.id, d.name)); dirty=true">Add these</button>
                         </div>
                     @endif
 
