@@ -80,7 +80,7 @@ class PlanAccessMatrixTest extends TestCase
         // On no clinic plan: add-ons (attendance, scans), the optical shop, offline backups, unused report delivery.
         'admin.attendance' => 'none', 'admin.attendance.departments' => 'none', 'admin.attendance.export' => 'none',
         'admin.attendance.roster' => 'none', 'admin.attendance.roster-page' => 'none',
-        'frontdesk.scans' => 'none', 'frontdesk.scans.report' => 'none',
+        'frontdesk.scans' => 'none', 'frontdesk.scans.report' => 'none', 'frontdesk.scans.receipt.whatsapp' => 'none',
         // Raise price at the till: add-on only, on no plan.
         'admin.price-increases' => 'none',
         'admin.backup.download' => 'none', 'admin.report-delivery' => 'none',
