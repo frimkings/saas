@@ -21,7 +21,16 @@
     </div>
     <div class="history-health-card history-health-card--rose">
         <h3>Allergies <i class="fas fa-ban" aria-hidden="true"></i></h3>
-        <strong>Not recorded</strong>
-        <p>No structured allergy record available. Check the clinical notes.</p>
+        @php
+            $drugAlerts = \App\Models\PatientAlert::where('patient_id', $patient->id)->active()
+                ->whereIn('type', ['allergy', 'resistance'])->latest('id')->get();
+        @endphp
+        @if($drugAlerts->isNotEmpty())
+            <strong>{{ $drugAlerts->map->shortLabel()->implode(', ') }}</strong>
+            <p>From the patient's alerts. Manage them from the alert strip in the patient header.</p>
+        @else
+            <strong>None recorded</strong>
+            <p>{{ \App\Support\Clinical\PatientAlerts::enabled() ? 'Add an allergy from the alert strip in the patient header.' : 'No structured allergy record available. Check the clinical notes.' }}</p>
+        @endif
     </div>
 </div>

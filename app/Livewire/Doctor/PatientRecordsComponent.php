@@ -1070,6 +1070,71 @@ public function deleteAppointment($appointmentId)
      * Puts a drug on the prescription for the patient to buy at a pharmacy: an out-of-stock product
      * (by id) or, with no id, the name typed in the search. It is not billed or taken from stock.
      */
+    /**
+     * A drug matching the patient's allergy or resistance alert (owner switch on) waits here until the
+     * doctor chooses another or adds it anyway with a reason. ['action', 'product_id', 'name', 'search', 'matches'].
+     */
+    #[\Livewire\Attributes\Locked]
+    public ?array $alertWarning = null;
+    public string $alertOverrideReason = '';
+    /** Set only while re-running the add after the doctor gave a reason. */
+    private bool $alertOverridden = false;
+
+    /** False (and the warning shown) when the drug matches an active allergy / resistance alert. */
+    private function passesAlertCheck(string $action, string $name, ?int $productId): bool
+    {
+        if ($this->alertOverridden || ! $this->patient) {
+            return true;
+        }
+        $matches = \App\Support\Clinical\PatientAlerts::drugMatches($this->patient->id, $name);
+        if ($matches->isEmpty()) {
+            return true;
+        }
+        $this->alertWarning = [
+            'action' => $action, 'product_id' => $productId, 'name' => $name, 'search' => (string) $this->productSearch,
+            'matches' => $matches->map(fn ($a) => $a->shortLabel())->all(),
+        ];
+        $this->alertOverrideReason = '';
+        $this->resetValidation('alertOverrideReason');
+
+        return false;
+    }
+
+    public function dismissAlertWarning(): void
+    {
+        $this->alertWarning = null;
+        $this->alertOverrideReason = '';
+        $this->resetValidation('alertOverrideReason');
+    }
+
+    /** "Add anyway": the reason goes in the audit trail, then the drug is added as asked. */
+    public function confirmAlertOverride(): void
+    {
+        $warning = $this->alertWarning;
+        if (! $warning) {
+            return;
+        }
+        $this->validate(['alertOverrideReason' => 'required|string|min:3|max:255'], [], ['alertOverrideReason' => 'reason']);
+
+        AuditTrail::record('patient.alert_overridden', 'Prescribed '.$warning['name'].' despite '.implode(', ', $warning['matches']),
+            $this->patient, [], ['drug' => $warning['name'], 'alerts' => $warning['matches'], 'reason' => trim($this->alertOverrideReason),
+                'consultation_id' => $this->consultationID], $this->patient->id);
+
+        $this->alertWarning = null;
+        $this->alertOverrideReason = '';
+        $this->alertOverridden = true;
+        try {
+            if ($warning['action'] === 'outside') {
+                $this->productSearch = $warning['search'];
+                $this->addOutsideDrug($warning['product_id']);
+            } else {
+                $this->selectProduct($warning['product_id']);
+            }
+        } finally {
+            $this->alertOverridden = false;
+        }
+    }
+
     public function addOutsideDrug(?int $productId = null): void
     {
         $product = $productId ? Product::find($productId) : null;
@@ -1079,6 +1144,9 @@ public function deleteAppointment($appointmentId)
             return;
         }
         $name = mb_substr($name, 0, 200);
+        if (! $this->passesAlertCheck('outside', $name, $product?->id)) {
+            return;
+        }
 
         if (collect($this->outsideDrugs)->contains(fn ($d) => mb_strtolower($d['name']) === mb_strtolower($name))) {
             $this->dispatch('notify', ...['type' => 'error', 'message' => $name . ' is already on the list to buy outside.']);
@@ -1158,6 +1226,10 @@ public function deleteAppointment($appointmentId)
 
         if (!$product->canSupply()) {
             $this->dispatch('notify', ...['type' => 'error', 'message' => 'Product out of stock']);
+            return;
+        }
+
+        if (! $this->passesAlertCheck('stock', $product->name, $product->id)) {
             return;
         }
 
@@ -1291,6 +1363,8 @@ public function deleteAppointment($appointmentId)
 
         $count = count($this->productsList);
         $this->selectProduct($entry['product_id']);
+        // Stopped by a patient alert: the warning is showing, nothing was added.
+        if ($this->alertWarning) return;
         if ($source !== 'cart' || count($this->productsList) === $count) return;
 
         $cart = $this->patientCarts()->find($id);

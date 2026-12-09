@@ -43,7 +43,7 @@ final class TourCatalog
         'clinic.optical-sent' => 6,
         'clinic.spectacles' => 6,
         'clinic.optical-owed' => 1,
-        'clinic.patient-history' => 5,
+        'clinic.patient-history' => 6,
         'clinic.consultation' => 3,
         'platform.dashboard' => 2,
         'platform.clinics' => 1,
@@ -115,6 +115,7 @@ final class TourCatalog
         return ['key' => 'clinic.patient-history', 'title' => 'Patient file', 'steps' => [
             ['title' => 'The patient\'s file', 'body' => 'Everything about this patient in one place: past visits, prescriptions, refractions and scans, and today\'s visit. Here is a quick look round.'],
             ['target' => 'px-header', 'title' => 'Who you are seeing', 'body' => 'Name, patient number, age, total visits and, on plans with insurance, whether the patient is insured or pays cash. Ready means today\'s visit is paid and waiting for you.'],
+            ($c['alerts'] ?? false) ? ['target' => 'px-alerts', 'title' => 'Patient alerts', 'body' => 'Allergies and drug resistance in red, chronic conditions and notes in amber. They pop up once per visit when you open the record and stay here on every tab. Click one to add or resolve alerts. Prescribing a drug that matches an allergy asks you for a reason first.'] : null,
             ['target' => 'emr-tabs', 'title' => 'Work left to right', 'body' => 'A visit goes '.$flow.'. Each Save takes you on to the next tab, so you don\'t come back here in between. No refraction today? Press No refraction today on the Refraction tab. Going back works too: Consultation reopens the visit you just saved.'],
             ['target' => 'emr-tab-management', 'title' => 'Management: the plan', 'body' => 'Glasses and drugs for the cashier, the next appointment and routine eye exam, scans and referral letters, and the management note: what the patient was told, printed on the visit card. It stays open after the consultation locks, so a follow-up can still be booked days later. The note itself locks after 24 hours: then add a signed addendum under it.'],
             ($c['hidePrices'] ?? false) ? ['title' => 'No prices here', 'body' => 'Your clinic has chosen not to show prices to doctors. Choose the drugs and lenses as usual; the front desk sees the prices and takes the payment.'] : null,

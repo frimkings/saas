@@ -86,6 +86,9 @@ class Setting extends Model
         'desk_prices_lenses',
         'desk_prices_lenses_since',
         'desk_adds_rx_items',
+        'patient_alerts_enabled',
+        'patient_alerts_require_ack',
+        'patient_alerts_front_desk',
         'whatsapp_phone_number_id',
         'whatsapp_access_token',
         'whatsapp_appt_template',
@@ -141,6 +144,9 @@ class Setting extends Model
         'desk_prices_lenses'              => 'boolean',
         'desk_prices_lenses_since'        => 'datetime',
         'desk_adds_rx_items'              => 'boolean',
+        'patient_alerts_enabled'          => 'boolean',
+        'patient_alerts_require_ack'      => 'boolean',
+        'patient_alerts_front_desk'       => 'boolean',
         'trial_started_at'                => 'date',
     ];
 

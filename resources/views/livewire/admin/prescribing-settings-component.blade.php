@@ -43,6 +43,29 @@
                     </small>
                 </div>
 
+                <div class="mb-5 rounded-lg border border-rose-200 bg-rose-50/40 p-4" data-tour="settings-patient-alerts">
+                    <div class="flex items-center gap-2">
+                        <input type="checkbox" wire:model.live="patient_alerts_enabled" id="patientAlertsEnabled" class="rounded border-slate-300 text-teal-700">
+                        <label for="patientAlertsEnabled" class="font-semibold"><i class="fas fa-exclamation-triangle text-rose-600 mr-1"></i> Patient alerts pop-up</label>
+                    </div>
+                    <small class="mt-1 block text-xs text-slate-500">
+                        Staff record allergies, drug resistance, chronic conditions and important notes on a patient. When a doctor opens the
+                        patient's record, the alerts pop up once per visit, and stay as a red strip in the patient header on every tab.
+                        Prescribing a drug that matches an allergy or resistance asks the doctor for a reason first; the reason goes in the audit trail.
+                        Doctors, nurses and the front desk add alerts; only clinical staff mark one resolved. Nothing is ever deleted.
+                    </small>
+                    <div class="mt-3 ml-6 space-y-2 {{ $patient_alerts_enabled ? '' : 'opacity-50' }}">
+                        <div class="flex items-center gap-2">
+                            <input type="checkbox" wire:model="patient_alerts_require_ack" id="patientAlertsAck" class="rounded border-slate-300 text-teal-700" @disabled(! $patient_alerts_enabled)>
+                            <label for="patientAlertsAck" class="text-sm">Require an "I've read these alerts" tick before the record opens</label>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <input type="checkbox" wire:model="patient_alerts_front_desk" id="patientAlertsDesk" class="rounded border-slate-300 text-teal-700" @disabled(! $patient_alerts_enabled)>
+                            <label for="patientAlertsDesk" class="text-sm">Show the alerts to the front desk too, when they send the patient to the doctor</label>
+                        </div>
+                    </div>
+                </div>
+
                 <button type="submit" class="ui-button ui-button-primary ui-button-sm">
                     <i class="fas fa-save mr-1"></i> Save prescribing settings
                 </button>
