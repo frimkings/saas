@@ -9,12 +9,14 @@ use Livewire\Component;
 
 /**
  * Settings → Prescribing (9 Dec 2026): whether doctors see prices, and whether the front desk
- * chooses and prices the lens after the doctor names the lens type. See PrescribingRules.
+ * chooses and prices the lens after the doctor names the lens type, and whether the front desk may add
+ * drugs and lenses to a patient's bill at the till. See PrescribingRules.
  */
 class PrescribingSettingsComponent extends Component
 {
     public bool $doctors_see_prices = true;
     public bool $desk_prices_lenses = false;
+    public bool $desk_adds_rx_items = false;
 
     public function mount(): void
     {
@@ -25,11 +27,13 @@ class PrescribingSettingsComponent extends Component
     public function save(): void
     {
         abort_unless(Access::can('settings.manage'), 403);
-        $this->validate(['doctors_see_prices' => 'boolean', 'desk_prices_lenses' => 'boolean']);
+        $this->validate(['doctors_see_prices' => 'boolean', 'desk_prices_lenses' => 'boolean', 'desk_adds_rx_items' => 'boolean']);
 
         $setting = Setting::getSettings();
-        $before = ['doctors_see_prices' => (bool) $setting->doctors_see_prices, 'desk_prices_lenses' => (bool) $setting->desk_prices_lenses];
-        $after = ['doctors_see_prices' => $this->doctors_see_prices, 'desk_prices_lenses' => $this->desk_prices_lenses];
+        $before = ['doctors_see_prices' => (bool) $setting->doctors_see_prices, 'desk_prices_lenses' => (bool) $setting->desk_prices_lenses,
+            'desk_adds_rx_items' => (bool) $setting->desk_adds_rx_items];
+        $after = ['doctors_see_prices' => $this->doctors_see_prices, 'desk_prices_lenses' => $this->desk_prices_lenses,
+            'desk_adds_rx_items' => $this->desk_adds_rx_items];
         // Only prescriptions saved from the moment it is turned on wait at the till for a lens.
         $since = $this->desk_prices_lenses
             ? ($before['desk_prices_lenses'] && $setting->desk_prices_lenses_since ? $setting->desk_prices_lenses_since : now())
@@ -47,6 +51,7 @@ class PrescribingSettingsComponent extends Component
     {
         $this->doctors_see_prices = (bool) ($setting->doctors_see_prices ?? true);
         $this->desk_prices_lenses = (bool) ($setting->desk_prices_lenses ?? false);
+        $this->desk_adds_rx_items = (bool) ($setting->desk_adds_rx_items ?? false);
     }
 
     public function render()

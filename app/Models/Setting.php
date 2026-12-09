@@ -83,6 +83,7 @@ class Setting extends Model
         'doctors_see_prices',
         'desk_prices_lenses',
         'desk_prices_lenses_since',
+        'desk_adds_rx_items',
         'whatsapp_phone_number_id',
         'whatsapp_access_token',
         'whatsapp_appt_template',
@@ -135,6 +136,7 @@ class Setting extends Model
         'doctors_see_prices'              => 'boolean',
         'desk_prices_lenses'              => 'boolean',
         'desk_prices_lenses_since'        => 'datetime',
+        'desk_adds_rx_items'              => 'boolean',
         'trial_started_at'                => 'date',
     ];
 

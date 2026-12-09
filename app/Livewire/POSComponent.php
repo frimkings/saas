@@ -780,7 +780,23 @@ class POSComponent extends Component
         // and other items can be sold at the till straight away.
         // With a prescription loaded the desk still does not add them: a second copy of the
         // doctor's drug or lens would be billed twice and lock up on the doctor's screen.
-        if ($this->patientId && $this->needsPrescription($product)) {
+        $deskAddsRx = \App\Support\Clinical\PrescribingRules::deskAddsRxItems();
+        $deskRxAdded = false;
+        if ($this->patientId && $this->needsPrescription($product) && $deskAddsRx) {
+            // Owner switch (Settings → Prescribing): the desk may add drugs and lenses too. The lens for a
+            // prescription waiting at the desk still goes through its picker, and the doctor's own line is not doubled.
+            if (\App\Support\Clinical\PrescribingRules::isLens($product) && $this->deskLensRequest()) {
+                $this->dispatch('notify', ...['type' => 'warning', 'message' => 'Choose the lens under "Lens for this prescription" on the bill.']);
+                return;
+            }
+            $doctorsLine = collect($this->cart)->contains(fn ($line) => is_array($line) && ($line['from_prescription'] ?? false)
+                && (int) ($line['product_id'] ?? 0) === (int) $product->id);
+            if ($doctorsLine) {
+                $this->dispatch('notify', ...['type' => 'warning', 'message' => $product->name.' is already on the bill from the doctor. To change it, ask the doctor to update the prescription.']);
+                return;
+            }
+            $deskRxAdded = true;
+        } elseif ($this->patientId && $this->needsPrescription($product)) {
             $this->dispatch('notify', ...[
                 'type'    => 'warning',
                 'message' => \App\Support\Clinical\PrescribingRules::isLens($product) && $this->deskLensRequest()
@@ -816,6 +832,12 @@ class POSComponent extends Component
         $this->resetDiscountApprovalForCartChange();
         $this->calculateTotal();
         $this->persistCart($productId);
+
+        // The owner sees every drug or lens the desk put on a patient's bill (Settings → Prescribing).
+        if ($deskRxAdded && $currentQty === 0) {
+            AuditTrail::record('pos.desk_rx_item_added', 'Added '.$product->name.' at the till (not from the doctor)', $product, [],
+                ['product' => $product->name, 'consultation_id' => $this->prescriptionConsultationId], (int) $this->patientId);
+        }
 
         $this->dispatch('notify', ...[
             'type'    => 'success',

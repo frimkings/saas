@@ -271,7 +271,7 @@ window.printReceiptFromDom = function(event) {
         <div class="pos-topbar__actions">
             <div class="pos-chip"><i class="fas fa-user-circle"></i> {{ Auth::user()->name }}</div>
             <div class="pos-chip"><i class="fas fa-clock"></i> <span id="currentTime"></span></div>
-            <x-guide-tour page="clinic.pos" :context="['raise' => $this->canRaisePrices(), 'deskLens' => \App\Support\Clinical\PrescribingRules::deskPricesLenses(), 'whatsapp' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled()]" />
+            <x-guide-tour page="clinic.pos" :context="['raise' => $this->canRaisePrices(), 'deskLens' => \App\Support\Clinical\PrescribingRules::deskPricesLenses(), 'deskAddsRx' => \App\Support\Clinical\PrescribingRules::deskAddsRxItems(), 'whatsapp' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled()]" />
             <button class="pos-topbtn" data-tour="pos-doctor-carts" wire:click="loadAllPendingCarts" {{ $purchaseMode === 'direct' ? 'disabled' : '' }}>
                 <i class="fas fa-layer-group"></i>
                 <span>Doctor Carts</span>
@@ -685,7 +685,7 @@ window.printReceiptFromDom = function(event) {
                             <i class="fas fa-glasses"></i> <span x-text="frame ? 'Hide frame search' : 'Add frame'">Add frame</span>
                         </button>
                     @endif
-                    @if($hasPrescriptionCart)<small>Drugs and lenses come from the doctor; the desk adds services, frames and other items.</small>@endif
+                    @if(\App\Support\Clinical\PrescribingRules::deskAddsRxItems() && $patientId && $purchaseMode !== 'direct')<small>Any item can be added here, drugs and lenses included; the doctor's own lines stay as they are.</small>@elseif($hasPrescriptionCart)<small>Drugs and lenses come from the doctor; the desk adds services, frames and other items.</small>@endif
                 </div>
             </div>
 

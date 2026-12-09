@@ -36,6 +36,14 @@ final class PrescribingRules
         return (bool) ($settings?->desk_prices_lenses ?? false);
     }
 
+    /** The front desk may add drugs and lenses to a patient's bill at the till, not only the doctor. */
+    public static function deskAddsRxItems(?Setting $settings = null): bool
+    {
+        $settings ??= Setting::getSettings();
+
+        return (bool) ($settings?->desk_adds_rx_items ?? false);
+    }
+
     /** When "Front desk chooses the lens" was turned on; earlier prescriptions don't wait at the till. */
     public static function deskPricesLensesSince(?Setting $settings = null): ?\Carbon\CarbonInterface
     {

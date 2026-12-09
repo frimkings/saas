@@ -177,6 +177,54 @@ class PrescribingSwitchesTest extends TestCase
         $this->assertEquals(450, $till->get('amountDue'));
     }
 
+    public function test_the_desk_adds_drugs_and_lenses_only_when_the_owner_allows_it(): void
+    {
+        $this->startOfflineTrial();
+        Role::firstOrCreate(['name' => 'Cashier', 'guard_name' => 'web']);
+        Role::firstOrCreate(['name' => 'Doctor', 'guard_name' => 'web']);
+        Role::firstOrCreate(['name' => 'Super Admin', 'guard_name' => 'web']);
+        $cashier = User::factory()->create();
+        $cashier->assignRole('Cashier');
+        $doctor = User::factory()->create();
+        $doctor->assignRole('Doctor');
+        $owner = User::factory()->create();
+        $owner->assignRole('Super Admin');
+        $patient = Patient::factory()->create(['user_id' => $cashier->id, 'name' => 'Kwame Deskadd']);
+        $clearance = CashierPatientClearance::create(['user_id' => $cashier->id, 'patient_id' => $patient->id, 'clearance_date' => now()->toDateString(), 'payment_status' => 'Paid']);
+        $consultation = Consultations::create(['user_id' => $doctor->id, 'patient_id' => $patient->id, 'clearance_id' => $clearance->id, 'chiefComplaint' => 'Red eye']);
+        $drugs = Category::create(['user_id' => $cashier->id, 'name' => 'Drugs '.uniqid(), 'type' => 'drug']);
+        $lenses = Category::create(['user_id' => $cashier->id, 'name' => 'Lenses '.uniqid(), 'type' => 'lens']);
+        $prescribed = Product::factory()->create(['user_id' => $cashier->id, 'category_id' => $drugs->id, 'name' => 'Doctor Drops', 'quantity' => 20, 'selling_price' => 40]);
+        $extra = Product::factory()->create(['user_id' => $cashier->id, 'category_id' => $drugs->id, 'name' => 'Desk Lubricant', 'quantity' => 20, 'selling_price' => 25]);
+        $lens = Product::factory()->create(['user_id' => $cashier->id, 'category_id' => $lenses->id, 'name' => 'SV CLEAR', 'quantity' => 20, 'selling_price' => 200]);
+        Cart::create(['patient_id' => $patient->id, 'dispensed_by' => $doctor->id, 'consultation_id' => $consultation->id, 'product_id' => $prescribed->id,
+            'quantity' => 1, 'price' => 40, 'total' => 40, 'frequency' => 'Three Times Daily', 'eye' => 'OU', 'status' => 'pending', 'purchased' => false]);
+
+        // Off (as before): the desk can't add a drug or lens for a patient.
+        $this->actingAs($cashier);
+        Livewire::test(POSComponent::class)->call('loadCartFromList', $patient->id, $consultation->id)
+            ->assertDontSee('Any item can be added here')
+            ->call('addToCart', $extra->id)->call('addToCart', $lens->id);
+        $this->assertSame(1, Cart::where('patient_id', $patient->id)->count());
+
+        // The owner turns it on.
+        $this->actingAs($owner);
+        Livewire::test(PrescribingSettingsComponent::class)->assertSee('Front desk may add drugs and lenses at the till')
+            ->set('desk_adds_rx_items', true)->call('save');
+        $this->assertTrue(PrescribingRules::deskAddsRxItems());
+
+        $this->actingAs($cashier);
+        $till = Livewire::test(POSComponent::class)->call('loadCartFromList', $patient->id, $consultation->id)
+            ->assertSee('Any item can be added here')
+            ->call('addToCart', $extra->id)->call('addToCart', $lens->id)
+            ->call('addToCart', $prescribed->id);
+        $this->assertEquals(265, $till->get('amountDue'), 'Doctor Drops 40 + Desk Lubricant 25 + lens 200; the doctor\'s drops are not doubled.');
+        $this->assertSame(1, Cart::where('patient_id', $patient->id)->where('product_id', $prescribed->id)->count());
+        $added = Cart::where('patient_id', $patient->id)->where('dispensed_by', $cashier->id)->pluck('product_id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+        $this->assertSame(collect([$extra->id, $lens->id])->sort()->values()->all(), $added);
+        $this->assertSame((int) $consultation->id, (int) Cart::where('patient_id', $patient->id)->where('product_id', $extra->id)->value('consultation_id'));
+    }
+
     public function test_lens_families_are_told_apart(): void
     {
         $this->assertSame('bifocal', PrescribingRules::lensFamily('Bifocal Photo AR'));

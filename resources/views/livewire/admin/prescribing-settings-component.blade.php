@@ -2,7 +2,7 @@
     <div class="ui-panel max-w-3xl" data-tour="settings-prescribing">
         <div class="p-5">
             <h5 class="font-semibold mb-1"><i class="fas fa-prescription mr-1 text-teal-700"></i> Prescribing</h5>
-            <p class="text-sm text-slate-500 mb-4">What doctors see when they prescribe drugs and glasses, and who chooses the lens.</p>
+            <p class="text-sm text-slate-500 mb-4">What doctors see when they prescribe drugs and glasses, who chooses the lens, and what the front desk may add.</p>
 
             <form wire:submit.prevent="save">
                 <div class="mb-5">
@@ -27,6 +27,19 @@
                         without choosing a priced lens. The patient then shows at the till under "Waiting to pay" with "Lens to price", and the cashier
                         picks the lens and its price with the patient. One lens per prescription. Only prescriptions saved after you turn this on go to the till this way;
                         earlier ones are left as they were. Left unticked, the doctor chooses the lens product as before.
+                    </small>
+                </div>
+
+                <div class="mb-5">
+                    <div class="flex items-center gap-2">
+                        <input type="checkbox" wire:model="desk_adds_rx_items" id="deskAddsRxItems" class="rounded border-slate-300 text-teal-700">
+                        <label for="deskAddsRxItems" class="font-semibold">Front desk may add drugs and lenses at the till</label>
+                    </div>
+                    <small class="mt-1 block text-xs text-slate-500">
+                        Staff at the till can put any item on a patient's bill with Add item, drugs and lenses included, not only what the doctor prescribed.
+                        An item the doctor already put on the bill is not added a second time. Lines added at the desk are marked Added,
+                        and each drug or lens added this way goes in the audit trail with who added it.
+                        Left unticked, drugs and lenses for a patient come only from the doctor, as before.
                     </small>
                 </div>
 
