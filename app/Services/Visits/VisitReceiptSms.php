@@ -88,7 +88,8 @@ class VisitReceiptSms
                 ->sum('amount'), 2);
             $phone = $visit->patient?->contact;
 
-            if ($paidToday <= 0 || !$phone) {
+            // Owner turned off receipt SMS for insurance patients: an insured visit is not texted.
+            if ($paidToday <= 0 || !$phone || !\App\Support\Receipts\InsuredReceiptSms::allowedForVisit($summary['sales'])) {
                 $visit->forceFill(['sms_sent_for' => $day->toDateString()])->save();
                 $counts['skipped']++;
                 continue;

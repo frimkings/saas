@@ -3071,6 +3071,9 @@ class POSComponent extends Component
         if ($sale->payment_status !== 'paid' || !$sale->patient_id) {
             return;
         }
+        if (!\App\Support\Receipts\InsuredReceiptSms::allowedFor($sale)) {
+            return; // owner turned off receipt SMS for insurance patients
+        }
 
         try {
             $patient = Patient::find($sale->patient_id);

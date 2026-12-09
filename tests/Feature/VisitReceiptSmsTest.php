@@ -146,9 +146,65 @@ class VisitReceiptSmsTest extends TestCase
         $this->assertSame(1, $this->texts('payment_receipt'));
     }
 
-    private function visitWithSale(float $total, float $paid): PatientVisit
+    public function test_owner_can_stop_visit_sms_for_insured_bills_even_with_a_co_pay(): void
     {
-        $sale = Sales::create(['user_id' => $this->user->id, 'patient_id' => $this->patient->id, 'business_line' => 'clinic',
+        $insurer = \App\Models\Insurer::create(['name' => 'Ace Medical', 'scheme_type' => 'Private', 'active' => true]);
+        $this->visitWithSale(250, 50, ['insurer_id' => $insurer->id, 'insurer_amount' => 200]);
+
+        Setting::getSettings()->update(['insured_receipt_sms' => false]);
+        $this->runAt('2026-10-01 17:00:00');
+        $this->assertSame(0, SmsLog::count());
+
+        // A bill the patient pays in full still gets its SMS (next day, switch still off).
+        $this->travelTo(Carbon::parse('2026-10-02 10:00:00', 'UTC'));
+        $this->visitWithSale(100, 100);
+        $this->runAt('2026-10-02 17:00:00');
+        $this->assertSame(1, $this->texts('visit_receipt'));
+    }
+
+    public function test_insured_visit_sms_goes_when_the_switch_is_on(): void
+    {
+        $insurer = \App\Models\Insurer::create(['name' => 'Ace Medical', 'scheme_type' => 'Private', 'active' => true]);
+        $this->visitWithSale(250, 50, ['insurer_id' => $insurer->id, 'insurer_amount' => 200]);
+
+        $this->runAt('2026-10-01 17:00:00');
+        $this->assertSame(1, $this->texts('visit_receipt'));
+    }
+
+    public function test_owner_switch_stops_the_till_sms_for_insured_bills_only(): void
+    {
+        Setting::getSettings()->update(['visit_receipts_enabled' => false, 'insured_receipt_sms' => false]);
+        $insured = Sales::create(['user_id' => $this->user->id, 'patient_id' => $this->patient->id, 'insurer_id' => \App\Models\Insurer::create(['name' => 'Ace', 'scheme_type' => 'Private', 'active' => true])->id,
+            'insurer_amount' => 70, 'transaction_id' => 'TX-' . uniqid(), 'total_amount' => 100, 'amount_paid' => 30, 'payment_status' => 'paid']);
+        $cash = Sales::create(['user_id' => $this->user->id, 'patient_id' => $this->patient->id,
+            'transaction_id' => 'TX-' . uniqid(), 'total_amount' => 100, 'amount_paid' => 100, 'payment_status' => 'paid']);
+
+        $send = fn (Sales $sale) => (new \ReflectionMethod(POSComponent::class, 'sendCommittedSaleReceipt'))->invoke(new POSComponent(), $sale);
+        $send($insured);
+        $this->assertSame(0, $this->texts('payment_receipt'));
+        $send($cash);
+        $this->assertSame(1, $this->texts('payment_receipt'));
+
+        Setting::getSettings()->update(['insured_receipt_sms' => true]);
+        $send($insured);
+        $this->assertSame(2, $this->texts('payment_receipt'));
+    }
+
+    public function test_receipt_settings_save_the_switch(): void
+    {
+        $this->user->assignRole(Role::firstOrCreate(['name' => 'Super Admin', 'guard_name' => 'web']));
+        Livewire::test(\App\Livewire\Admin\ReceiptSettingsComponent::class)
+            ->assertSet('insured_receipt_sms', true)
+            ->set('insured_receipt_sms', false)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertFalse((bool) Setting::getSettings()->fresh()->insured_receipt_sms);
+    }
+
+    private function visitWithSale(float $total, float $paid, array $extra = []): PatientVisit
+    {
+        $sale = Sales::create($extra + ['user_id' => $this->user->id, 'patient_id' => $this->patient->id, 'business_line' => 'clinic',
             'transaction_id' => 'TX-' . uniqid(), 'total_amount' => $total, 'amount_paid' => $paid,
             'payment_status' => $paid >= $total ? 'paid' : 'partial']);
         PaymentTransaction::create(['sale_id' => $sale->id, 'amount' => $paid, 'payment_method' => 'cash', 'collected_by' => $this->user->id]);

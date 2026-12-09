@@ -33,6 +33,17 @@
                         </div>
 
                         <div class="mb-4">
+                            <div class="flex items-center gap-2">
+                                <input type="checkbox" wire:model="insured_receipt_sms" id="insuredReceiptSms" class="rounded border-slate-300 text-teal-700">
+                                <label for="insuredReceiptSms" class="font-semibold"><i class="fas fa-shield-alt text-sky-600"></i> Send receipt SMS to insurance patients</label>
+                            </div>
+                            <small class="mt-1 block text-xs text-slate-500">
+                                When off, no receipt SMS goes out for a bill an insurer pays part or all of, even when the patient paid a co-pay. This covers the till's
+                                receipt SMS and the closing-time visit SMS. Printed receipts and the WhatsApp button are not affected. Bills the patient pays in full still get their SMS.
+                            </small>
+                        </div>
+
+                        <div class="mb-4">
                             <label class="text-sm font-semibold text-slate-500" for="closingTime">CLOSING TIME</label>
                             <input type="time" id="closingTime" wire:model="closing_time"
                                    class="ui-input bg-slate-50 border-0 @error('closing_time') is-invalid @enderror" style="max-width:160px;">
