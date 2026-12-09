@@ -307,6 +307,43 @@ class ScanOrderService
         $this->move($order, ['scanned'], 'reported', ['reported_at' => now(), 'reported_by' => Auth::id()], 'Mark the scan as done first.');
     }
 
+    /**
+     * Scanned and reported in one go, for a centre that scans and hands over the printout at once.
+     * Only paid (billed) orders; a step already done keeps who did it and when.
+     */
+    public function markDone(ScanOrder $order): void
+    {
+        if ($order->status === 'scanned') {
+            $this->markReported($order);
+            return;
+        }
+        $this->move($order, ['registered'], 'reported', [
+            'scanned_at' => now(), 'scanned_by' => Auth::id(), 'reported_at' => now(), 'reported_by' => Auth::id(),
+        ], 'Bill the order before the scan is done.', true);
+    }
+
+    /**
+     * Mark several orders done. Orders that are not billed, already done or cancelled are skipped.
+     *
+     * @param  array<int>  $ids
+     * @return array{done: int, skipped: int}
+     */
+    public function markDoneMany(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        $done = 0;
+        foreach (ScanOrder::whereIn('id', $ids)->get() as $order) {
+            try {
+                DB::transaction(fn () => $this->markDone($order));
+                $done++;
+            } catch (ValidationException) {
+                // Not ready (unbilled, cancelled or already reported): left as it is.
+            }
+        }
+
+        return ['done' => $done, 'skipped' => count($ids) - $done];
+    }
+
     /** Back one step, for a mistaken tap. */
     public function undo(ScanOrder $order): void
     {

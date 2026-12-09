@@ -61,7 +61,7 @@ class AttentionItems
         'lens_held'           => ['Lenses held by jobs not started', 'These stock lenses can\'t be sold or used for another job while held. Release them, or snooze if the job starts soon. A released job takes a lens again at glazing if one is free.', 'lens_order'],
         'order_due'           => ['Spectacles due soon', 'Check they will be ready on time.', 'lens_order'],
         'order_uncollected'   => ['Ready, not collected', 'Call the patient to come in.', 'lens_order'],
-        'scan_unreported'     => ['Paid scans not yet reported', 'Do the scan or finish the report, then add the result on the Scan Desk.', 'scan_order'],
+        'scan_unreported'     => ['Paid scans not yet reported', 'Do the scan or finish the report, then mark it on the Scan Desk. Scans already done: tick them on the Scan Desk and Mark done.', 'scan_order'],
         'scan_unsent'         => ['Scan results not sent to the referrer', 'The patient agreed to share them. Send them from the Scan Desk.', 'scan_order'],
         'stock_expired'       => ['Expired stock', 'Take it off the shelf now. The Owner removes it from stock.', 'stock'],
         'stock_expiring_soon' => ['Expiring within 30 days', 'Use or sell these first, or return them to the supplier.', 'stock'],

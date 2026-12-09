@@ -35,14 +35,31 @@
                 <button type="button" wire:click="setStage('{{ $key }}')" class="oo-chip {{ $stage === $key ? 'active' : '' }}" aria-pressed="{{ $stage === $key ? 'true' : 'false' }}">{{ $label }}@isset($counts[$key])<b>{{ $counts[$key] }}</b>@endisset</button>
             @endforeach
         </div>
+        @php $doable = $orders->getCollection()->filter(fn ($o) => $o->sale_id && in_array($o->status, ['registered', 'scanned'], true))->pluck('id')->map(fn ($id) => (string) $id)->values(); @endphp
+        @if($doable->isNotEmpty())
+            <div class="flex flex-wrap items-center gap-2 px-4 py-2 text-sm" style="border-bottom:1px solid var(--clinic-line);background:#f8fafc" data-tour="scan-mark-done">
+                <label class="flex items-center gap-2"><input type="checkbox" aria-label="Tick all paid orders on this page"
+                    @checked($doable->diff($picked)->isEmpty())
+                    wire:click="$set('picked', {{ $doable->diff($picked)->isEmpty() ? '[]' : $doable->toJson() }})"> Tick all paid on this page</label>
+                @if(count($picked))
+                    <span class="ui-muted">· {{ count($picked) }} ticked</span>
+                    <button type="button" class="oo-btn primary" style="padding:6px 12px;font-size:12px" wire:click="markPickedDone" wire:loading.attr="disabled" wire:target="markPickedDone"
+                        wire:confirm="Mark {{ count($picked) }} {{ count($picked) === 1 ? 'order' : 'orders' }} as scanned and reported?">Mark done</button>
+                    <button type="button" class="oo-btn" style="padding:6px 12px;font-size:12px" wire:click="$set('picked', [])">Clear</button>
+                @else
+                    <span class="ui-muted">· tick paid orders whose scans are done, then Mark done (scanned and reported in one go).</span>
+                @endif
+            </div>
+        @endif
         <div class="overflow-x-auto">
             <table class="oo-table w-full" style="min-width:960px">
-                <colgroup><col style="width:140px"><col style="width:190px"><col style="width:auto"><col style="width:190px"><col style="width:130px"><col style="width:120px"></colgroup>
-                <thead><tr><th>Order</th><th>Patient</th><th>Scans</th><th>Referred by</th><th class="oo-num">Bill</th><th>Stage</th></tr></thead>
+                <colgroup><col style="width:36px"><col style="width:140px"><col style="width:190px"><col style="width:auto"><col style="width:190px"><col style="width:130px"><col style="width:120px"></colgroup>
+                <thead><tr><th><span class="sr-only">Tick</span></th><th>Order</th><th>Patient</th><th>Scans</th><th>Referred by</th><th class="oo-num">Bill</th><th>Stage</th></tr></thead>
                 <tbody>
                     @forelse($orders as $order)
                         @php $pay = $order->paymentState(); @endphp
                         <tr wire:key="so-{{ $order->id }}" class="{{ $viewOrderId === $order->id ? 'oo-active' : '' }}" wire:click="openOrder({{ $order->id }})">
+                            <td wire:click.stop>@if($doable->contains((string) $order->id))<input type="checkbox" value="{{ $order->id }}" wire:model.live="picked" aria-label="Tick {{ $order->order_number }}">@endif</td>
                             <td><span class="oo-id">{{ $order->order_number }}</span><span class="oo-sub">{{ $order->created_at?->format('d M, H:i') }}</span></td>
                             <td><b>{{ $order->patient?->name }}</b><span class="oo-sub">{{ $order->patient?->pxnumber }}@if($order->patient?->contact) · {{ $order->patient->contact }}@endif</span></td>
                             <td>{{ $order->items->map->label()->implode(', ') }}</td>
@@ -55,7 +72,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="ui-empty"><p class="ui-muted text-sm">{{ $search || $sourceFilter || ! in_array($stage, ['open', 'all'], true) ? 'No scan orders match these filters.' : 'No open scan orders. New scan order registers a patient\'s scans.' }}</p></td></tr>
+                        <tr><td colspan="7" class="ui-empty"><p class="ui-muted text-sm">{{ $search || $sourceFilter || ! in_array($stage, ['open', 'all'], true) ? 'No scan orders match these filters.' : 'No open scan orders. New scan order registers a patient\'s scans.' }}</p></td></tr>
                     @endforelse
                 </tbody>
             </table>
