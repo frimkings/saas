@@ -68,6 +68,34 @@ class DeskLensRequests
         return $this->consultationsWithLens([$consultationId]) !== [];
     }
 
+    /** The visit's glasses prescription (to show what the doctor asked for, or to change the lens picked), or null. */
+    public function prescriptionFor(?int $consultationId): ?Refractions
+    {
+        if (! $consultationId || ! PrescribingRules::deskPricesLenses()) {
+            return null;
+        }
+
+        return Refractions::with('dispensingAuthorizedBy:id,name')
+            ->where('consultation_id', $consultationId)->where('dispensing_required', true)->latest('id')->first();
+    }
+
+    /**
+     * Of these visits, the ones whose lens is on the bill (unpaid): for the till's queue "Lens chosen" tag.
+     *
+     * @param  list<int>  $consultationIds
+     * @return list<int>
+     */
+    public function withLensOnBill(array $consultationIds): array
+    {
+        if ($consultationIds === [] || ! PrescribingRules::deskPricesLenses()) {
+            return [];
+        }
+
+        return Cart::withoutGlobalScope('branch')->whereIn('consultation_id', $consultationIds)->where('purchased', false)
+            ->whereHas('product.category', fn ($c) => $c->where(fn ($q) => $q->where('type', 'lens')->orWhere('name', 'like', '%lens%')))
+            ->pluck('consultation_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
+    }
+
     /**
      * Of these visits, the ones with a lens on the bill (a cart line, paid or not, or a sold item).
      *

@@ -58,6 +58,8 @@ class POSComponent extends Component
     public $prescriptionConsultationId = null;
     /** Search box of "Lens for this prescription" (Settings → Prescribing → front desk chooses the lens). */
     public string $deskLensSearch = '';
+    /** The bill line of the lens being changed ("Change lens"), or null. */
+    public ?string $changingDeskLens = null;
     #[Locked]
     public $visitClearanceUuid = null;
     public $frameSearchTerm            = '';
@@ -259,19 +261,31 @@ class POSComponent extends Component
             ->limit(300)
             ->get(['id', 'patient_id', 'consultation_id', 'dispensed_by', 'total', 'created_at']);
 
-        $queue = $rows->groupBy('patient_id')->map(function ($items, $patientId) {
+        // Front desk chooses the lens (Settings → Prescribing): visits whose lens the desk has picked, and their doctors.
+        $deskLenses = app(DeskLensRequests::class);
+        $lensChosen = $deskLenses->withLensOnBill($rows->pluck('consultation_id')->map(fn ($id) => (int) $id)->unique()->values()->all());
+        $lensDoctors = $lensChosen
+            ? \App\Models\Refractions::with('dispensingAuthorizedBy:id,name')->whereIn('consultation_id', $lensChosen)
+                ->where('dispensing_required', true)->get()->mapWithKeys(fn ($r) => [(int) $r->consultation_id => $r->dispensingAuthorizedBy?->name])
+            : collect();
+
+        $queue = $rows->groupBy('patient_id')->map(function ($items, $patientId) use ($lensChosen, $lensDoctors) {
             $first = $items->first();
+            $chosen = $items->first(fn ($row) => in_array((int) $row->consultation_id, $lensChosen, true));
+            // A bill the desk started (only the lens on it) is still the doctor's patient.
+            $prescriber = $items->first(fn ($row) => PrescriptionLines::addedByPrescriber($row->dispensed_by))?->dispensedBy?->name;
 
             return [
                 'patient_id'      => (int) $patientId,
                 'consultation_id' => $items->last()->consultation_id,
                 'name'            => $first->patient?->name ?? 'Patient',
                 'number'          => $first->patient?->pxnumber,
-                'by'              => $first->dispensedBy?->name,
+                'by'              => $prescriber ?? ($chosen ? $lensDoctors->get((int) $chosen->consultation_id) : null) ?? $first->dispensedBy?->name,
                 'items'           => $items->count(),
                 'total'           => (float) $items->sum('total'),
                 'waiting'         => $first->created_at?->diffForHumans(null, true, true),
                 'lens'            => null,
+                'lens_chosen'     => (bool) $chosen,
             ];
         });
 
@@ -293,6 +307,7 @@ class POSComponent extends Component
                 'total'           => 0.0,
                 'waiting'         => $refraction->dispensing_authorized_at?->diffForHumans(null, true, true),
                 'lens'            => $lens,
+                'lens_chosen'     => false,
             ];
         }
 
@@ -306,6 +321,13 @@ class POSComponent extends Component
     public function deskLensRequest(): ?\App\Models\Refractions
     {
         if (!$this->patientId || $this->purchaseMode === 'direct') return null;
+        // Changing the lens already picked: the same prescription, although it now has a lens.
+        if ($this->changingDeskLens !== null) {
+            if (($this->cart[$this->changingDeskLens]['desk_lens'] ?? false) && $this->prescriptionConsultationId) {
+                return app(DeskLensRequests::class)->prescriptionFor((int) $this->prescriptionConsultationId);
+            }
+            $this->changingDeskLens = null;
+        }
 
         return app(DeskLensRequests::class)->forPatient((int) $this->patientId, $this->prescriptionConsultationId ? (int) $this->prescriptionConsultationId : null);
     }
@@ -340,6 +362,34 @@ class POSComponent extends Component
             ->all();
     }
 
+    /** "Change lens" on the bill: the lens list opens again; the next pick replaces this line. */
+    public function startChangeDeskLens(string $cartKey): void
+    {
+        if (!($this->cart[$cartKey]['desk_lens'] ?? false)) return;
+        $this->changingDeskLens = $cartKey;
+        $this->deskLensSearch = '';
+    }
+
+    public function cancelChangeDeskLens(): void
+    {
+        $this->changingDeskLens = null;
+        $this->deskLensSearch = '';
+    }
+
+    /** Takes the desk-picked lens off the bill (its saved line too), before another one goes on. */
+    private function dropDeskLensLine(string $cartKey): void
+    {
+        $line = $this->cart[$cartKey] ?? null;
+        unset($this->cart[$cartKey]);
+        if (!is_array($line) || !$this->patientId) return;
+
+        Cart::where('patient_id', $this->patientId)->where('purchased', false)
+            ->when(!empty($line['cart_id']),
+                fn ($query) => $query->whereKey($line['cart_id']),
+                fn ($query) => $query->where('dispensed_by', Auth::id())->where('product_id', $line['product_id']))
+            ->delete();
+    }
+
     /** The cashier picks the lens for the doctor's prescription: one lens line on that visit's bill. */
     public function addDeskLens($productId): void
     {
@@ -357,6 +407,17 @@ class POSComponent extends Component
         if (!$product->canSupply()) {
             $this->dispatch('notify', ...['type' => 'warning', 'message' => $product->name.' is out of stock.']);
             return;
+        }
+
+        // "Change lens": the new pick replaces the old line, at its own price.
+        if ($this->changingDeskLens !== null) {
+            $oldKey = $this->changingDeskLens;
+            $this->changingDeskLens = null;
+            if ((int) ($this->cart[$oldKey]['product_id'] ?? 0) === (int) $product->id) {
+                $this->deskLensSearch = '';
+                return;
+            }
+            $this->dropDeskLensLine($oldKey);
         }
 
         // The lens belongs to the doctor's visit, so the spectacle order and the receipt follow it.
@@ -764,6 +825,11 @@ class POSComponent extends Component
 
     public function updateQuantity($cartKey, $qty)
     {
+        // The lens picked for a prescription is one pair; another lens is picked with "Change lens".
+        if (is_array($this->cart[$cartKey] ?? null) && ($this->cart[$cartKey]['desk_lens'] ?? false)) {
+            return;
+        }
+
         $productId = $this->getCartItemProductId($cartKey);
         $product = Product::find($productId);
         if (!$product) return;
@@ -792,6 +858,9 @@ class POSComponent extends Component
     public function removeFromCart($cartKey)
     {
         $cartItem = $this->cart[$cartKey] ?? null;
+        if ($this->changingDeskLens === (string) $cartKey) {
+            $this->changingDeskLens = null;
+        }
 
         // Block removal of non-Frame prescription items
         if (
@@ -2095,6 +2164,7 @@ class POSComponent extends Component
 
     private function loadPatientCart($consultationId = null, array $cartIds = [])
     {
+        $this->changingDeskLens = null;
         $this->visitReceiptUrl    = null;
         $this->visitReceiptNumber = null;
         if (!$this->patientId) return;
@@ -2139,6 +2209,10 @@ class POSComponent extends Component
                         'cart_id'          => $item->id,
                         'from_prescription' => $fromPrescription,
                         'is_frame'         => str_contains($categoryName, 'frame'),
+                        // The lens the desk picked for the doctor's prescription: one pair, changed with "Change lens".
+                        'desk_lens'        => !empty($item->consultation_id)
+                            && \App\Support\Clinical\PrescribingRules::deskPricesLenses()
+                            && \App\Support\Clinical\PrescribingRules::isLens($item->product),
                     ];
                 }
             }
@@ -3177,9 +3251,13 @@ class POSComponent extends Component
         $waitingQueue = $this->waitingQueue();
         $deskLensRequest = $this->deskLensRequest();
         $deskLensOptions = $this->deskLensOptions($deskLensRequest);
+        // What the doctor asked for, shown on the lens line the desk picked.
+        $deskLensRx = collect($this->cart)->contains(fn ($line) => is_array($line) && ($line['desk_lens'] ?? false))
+            ? app(DeskLensRequests::class)->prescriptionFor($this->prescriptionConsultationId ? (int) $this->prescriptionConsultationId : null)
+            : null;
 
         return view('livewire.pos-component', compact(
-            'deskLensRequest', 'deskLensOptions',
+            'deskLensRequest', 'deskLensOptions', 'deskLensRx',
             'patientVisit',
             'clinicSettings',
             'cartProducts', 'linePrices', 'discountBlocked', 'canCheckout', 'totalPaid',

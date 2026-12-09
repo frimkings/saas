@@ -44,6 +44,34 @@ final class PrescribingRules
         return self::deskPricesLenses($settings) ? $settings?->desk_prices_lenses_since : null;
     }
 
+    /** The lens family named in a lens type or product name: single, bifocal or progressive (null when it doesn't say). */
+    public static function lensFamily(?string $text): ?string
+    {
+        $text = ' '.strtolower((string) $text).' ';
+
+        return match (true) {
+            (bool) preg_match('/progressive|varifocal|multifocal|free ?form/', $text) => 'progressive',
+            (bool) preg_match('/bifocal|kryptok|flat ?top|d-?seg/', $text) => 'bifocal',
+            (bool) preg_match('/single|\bsv\b|reader|distance/', $text) => 'single',
+            default => null,
+        };
+    }
+
+    /** The lens picked at the till is another family than the doctor asked for (e.g. Progressive for Bifocal). */
+    public static function lensFamilyDiffers(?string $askedFor, ?string $productName): bool
+    {
+        $asked = self::lensFamily($askedFor);
+        $picked = self::lensFamily($productName);
+
+        return $asked && $picked && $asked !== $picked;
+    }
+
+    /** Label for a family, for messages. */
+    public static function lensFamilyLabel(?string $family): string
+    {
+        return ['single' => 'Single Vision', 'bifocal' => 'Bifocal', 'progressive' => 'Progressive'][$family] ?? 'another type';
+    }
+
     /** A lens product: its category is typed "lens" or named like it (same rule the till uses). */
     public static function isLens(Product $product): bool
     {

@@ -316,6 +316,8 @@ window.printReceiptFromDom = function(event) {
                         <span class="pos-queue__meta"><span>{{ $waiting['by'] ? 'From '.$waiting['by'] : '' }} · {{ $waiting['items'] }} {{ \Illuminate\Support\Str::plural('item', $waiting['items']) }}</span><strong>{{ number_format($waiting['total'], 2) }}</strong></span>
                         @if($waiting['lens'] ?? null)
                             <span class="mt-1 inline-flex w-fit items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800"><i class="fas fa-glasses" aria-hidden="true"></i> Lens to price: {{ $waiting['lens'] }}</span>
+                        @elseif($waiting['lens_chosen'] ?? false)
+                            <span class="mt-1 inline-flex w-fit items-center gap-1 rounded bg-green-100 px-1.5 py-0.5 text-[11px] font-semibold text-green-800"><i class="fas fa-glasses" aria-hidden="true"></i> Lens chosen</span>
                         @endif
                     </button>
                 @empty
@@ -447,6 +449,9 @@ window.printReceiptFromDom = function(event) {
                                 $fromRx          = is_array($cartItem) && ($cartItem['from_prescription'] ?? false);
                                 $isFrame         = is_array($cartItem) && ($cartItem['is_frame'] ?? false);
                                 $isLocked        = $fromRx && !$isFrame; // prescription + non-frame = locked
+                                // The lens the desk picked for the doctor's prescription (Settings → Prescribing).
+                                $isDeskLens      = is_array($cartItem) && ($cartItem['desk_lens'] ?? false);
+                                $lensDiffers     = $isDeskLens && $deskLensRx && \App\Support\Clinical\PrescribingRules::lensFamilyDiffers($deskLensRx->lensType, $product?->name);
                                 $rxNote          = $showDrugOptions && is_array($cartItem) ? (collect([
                                     \App\Support\Clinical\DrugCourse::form($cartItem)?->doseLabel($cartItem['dose'] ?? null),
                                     \App\Enums\MealTiming::tryFrom((string) ($cartItem['meal_timing'] ?? ''))?->label(),
@@ -457,7 +462,9 @@ window.printReceiptFromDom = function(event) {
                                 <div class="pos-cart-item {{ $isLocked ? 'pos-cart-item--locked' : '' }}" wire:key="cart-row-{{ $cartKey }}">
                                     <div class="pos-cart-item__row1">
                                         {{-- Rx badge --}}
-                                        @if($fromRx)
+                                        @if($isDeskLens)
+                                            <span class="pos-rx-badge" title="The lens for the doctor's prescription, picked at the desk">Rx lens</span>
+                                        @elseif($fromRx)
                                             <span class="pos-rx-badge {{ $isFrame ? 'pos-rx-badge--frame' : '' }}" title="{{ $isFrame ? 'Prescription frame — editable' : 'Prescription item — locked' }}">
                                                 {{ $isFrame ? 'Rx Frame' : 'Rx' }}
                                             </span>
@@ -476,6 +483,17 @@ window.printReceiptFromDom = function(event) {
                                             </button>
                                         @endif
                                     </div>
+                                    @if($isDeskLens && $deskLensRx)
+                                        <div class="pos-cart-item__note" data-tour="pos-desk-lens-line">
+                                            <i class="fas fa-glasses"></i> Doctor asked for <b>{{ $deskLensRx->lensType ?: 'glasses' }}</b>@if($deskLensRx->pd) · P.D. {{ $deskLensRx->pd }}@endif @if($deskLensRx->dispensingAuthorizedBy) · {{ $deskLensRx->dispensingAuthorizedBy->name }}@endif
+                                        </div>
+                                        @if($lensDiffers)
+                                            <div class="mt-1 rounded bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-800" role="status">
+                                                <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+                                                This is a {{ \App\Support\Clinical\PrescribingRules::lensFamilyLabel(\App\Support\Clinical\PrescribingRules::lensFamily($product->name)) }} lens; the doctor asked for {{ $deskLensRx->lensType }}. Check with the patient.
+                                            </div>
+                                        @endif
+                                    @endif
                                     @if($rxNote)
                                         {{-- The doctor's note: tell the patient when handing over (TAPER = reduce step by step). --}}
                                         <div class="pos-cart-item__note" title="Doctor's note">
@@ -484,7 +502,12 @@ window.printReceiptFromDom = function(event) {
                                     @endif
                                     <div class="pos-cart-item__row2">
                                         <span class="pos-cart-item__price">{{ currency() }} {{ number_format($unitPrice, 2) }} ea.</span>
-                                        @if($isLocked)
+                                        @if($isDeskLens)
+                                            <span class="pos-qty-locked">1 pair</span>
+                                            <button type="button" class="ui-button ui-button-secondary ui-button-sm" wire:click="startChangeDeskLens('{{ $wireCartKey }}')">
+                                                <i class="fas fa-sync-alt mr-1" aria-hidden="true"></i> Change lens
+                                            </button>
+                                        @elseif($isLocked)
                                             {{-- Locked: quantity read-only --}}
                                             <span class="pos-qty-locked">Qty: {{ $quantity }}</span>
                                         @else
@@ -570,7 +593,7 @@ window.printReceiptFromDom = function(event) {
                 @if($deskLensRequest)
                     <div class="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3" data-tour="pos-desk-lens">
                         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                            <span class="text-sm font-semibold text-amber-900"><i class="fas fa-glasses mr-1" aria-hidden="true"></i> Lens for this prescription</span>
+                            <span class="text-sm font-semibold text-amber-900"><i class="fas fa-glasses mr-1" aria-hidden="true"></i> {{ $changingDeskLens ? 'Change the lens' : 'Lens for this prescription' }}</span>
                             <span class="text-xs text-amber-800">
                                 Doctor asked for: <b>{{ $deskLensRequest->lensType ?: 'glasses' }}</b>
                                 @if($deskLensRequest->pd) · P.D. {{ $deskLensRequest->pd }}@endif
@@ -593,7 +616,14 @@ window.printReceiptFromDom = function(event) {
                                 <p class="text-xs text-slate-600">{{ $deskLensSearch !== '' ? 'No lens matches "'.$deskLensSearch.'".' : 'No lenses in stock with a price. Add them on the Products page (Lenses).' }}</p>
                             @endforelse
                         </div>
-                        <small class="mt-2 block text-[11px] text-amber-800">One lens per prescription. It goes on this visit's bill; remove it with × to choose another before payment.</small>
+                        @if($changingDeskLens)
+                            <div class="mt-2 flex items-center justify-between gap-2">
+                                <small class="text-[11px] text-amber-800">The lens you pick replaces the one on the bill, at its own price.</small>
+                                <button type="button" class="ui-button ui-button-secondary ui-button-sm" wire:click="cancelChangeDeskLens">Keep current lens</button>
+                            </div>
+                        @else
+                            <small class="mt-2 block text-[11px] text-amber-800">One lens per prescription. It goes on this visit's bill; use Change lens on the bill to swap it before payment.</small>
+                        @endif
                     </div>
                 @endif
 

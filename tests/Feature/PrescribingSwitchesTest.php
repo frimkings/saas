@@ -131,6 +131,63 @@ class PrescribingSwitchesTest extends TestCase
         $this->assertSame(0, Cart::where('patient_id', $patient->id)->count());
     }
 
+    public function test_the_lens_line_shows_the_doctors_request_and_is_changed_not_counted(): void
+    {
+        $this->startOfflineTrial();
+        Role::firstOrCreate(['name' => 'Cashier', 'guard_name' => 'web']);
+        Role::firstOrCreate(['name' => 'Doctor', 'guard_name' => 'web']);
+        $cashier = User::factory()->create(['name' => 'Desk Cashier']);
+        $cashier->assignRole('Cashier');
+        $doctor = User::factory()->create(['name' => 'Dr Bifocal']);
+        $doctor->assignRole('Doctor');
+        $this->actingAs($cashier);
+        $this->switches(false, true);
+        $patient = Patient::factory()->create(['user_id' => $cashier->id, 'name' => 'Efua Lensline']);
+        $clearance = CashierPatientClearance::create(['user_id' => $cashier->id, 'patient_id' => $patient->id, 'clearance_date' => now()->toDateString(), 'payment_status' => 'Paid']);
+        $consultation = Consultations::create(['user_id' => $doctor->id, 'patient_id' => $patient->id, 'clearance_id' => $clearance->id, 'chiefComplaint' => 'Near blur']);
+        Refractions::create(['user_id' => $doctor->id, 'consultation_id' => $consultation->id, 'refractionOD' => '+1.00', 'refractionOS' => '+1.00', 'refractionOD_distance_va' => '6/6', 'refractionOS_distance_va' => '6/6',
+            'dispensing_required' => true, 'dispensing_authorized_by' => $doctor->id, 'dispensing_authorized_at' => now(), 'pd' => '63', 'lensType' => 'Bifocal']);
+        $lenses = Category::create(['user_id' => $cashier->id, 'name' => 'Lenses '.uniqid(), 'type' => 'lens']);
+        $bifocal = Product::factory()->create(['user_id' => $cashier->id, 'category_id' => $lenses->id, 'name' => 'BIFOCAL FLAT TOP', 'quantity' => 10, 'selling_price' => 450]);
+        $progressive = Product::factory()->create(['user_id' => $cashier->id, 'category_id' => $lenses->id, 'name' => 'PROGRESSIVE BLUE AR', 'quantity' => 10, 'selling_price' => 1380]);
+
+        $till = Livewire::test(POSComponent::class)->call('loadCartFromList', $patient->id, $consultation->id)
+            ->call('addDeskLens', $progressive->id)
+            ->assertSee('Rx lens')->assertSee('Doctor asked for')->assertSee('P.D. 63')->assertSee('1 pair')->assertSee('Change lens')
+            ->assertSee('This is a Progressive lens; the doctor asked for Bifocal');
+
+        // One pair: the quantity can't be raised.
+        $key = array_key_first($till->get('cart'));
+        $till->call('updateQuantity', $key, 2);
+        $this->assertSame(1, (int) $till->get('cart')[$key]['quantity']);
+
+        // The queue names the doctor, not the cashier, and says the lens is chosen.
+        Livewire::test(POSComponent::class)->assertSee('Lens chosen')->assertSee('From Dr Bifocal')->assertDontSee('From Desk Cashier');
+
+        // Change lens: the list opens again; the new pick replaces the old line at its own price.
+        $till->call('startChangeDeskLens', $key)->assertSeeHtml('data-tour="pos-desk-lens"')->assertSee('Change the lens')
+            ->call('addDeskLens', $bifocal->id)
+            ->assertSet('changingDeskLens', null)->assertDontSee('the doctor asked for Bifocal. Check');
+        $this->assertEquals(450, $till->get('amountDue'));
+        $this->assertSame($bifocal->id, (int) Cart::where('patient_id', $patient->id)->sole()->product_id);
+
+        // Keep current lens closes the list without changing anything.
+        $key = array_key_first($till->get('cart'));
+        $till->call('startChangeDeskLens', $key)->call('cancelChangeDeskLens')->assertDontSeeHtml('data-tour="pos-desk-lens"');
+        $this->assertEquals(450, $till->get('amountDue'));
+    }
+
+    public function test_lens_families_are_told_apart(): void
+    {
+        $this->assertSame('bifocal', PrescribingRules::lensFamily('Bifocal Photo AR'));
+        $this->assertSame('progressive', PrescribingRules::lensFamily('Freeform Progressive Antireflective'));
+        $this->assertSame('single', PrescribingRules::lensFamily('SV Blue Block'));
+        $this->assertNull(PrescribingRules::lensFamily('Blue Cut AR'));
+        $this->assertTrue(PrescribingRules::lensFamilyDiffers('Bifocal', 'Progressive Blue Cut/AR Photochromic'));
+        $this->assertFalse(PrescribingRules::lensFamilyDiffers('Bifocal', 'Invisible Bifocal Antireflective Photochromic'));
+        $this->assertFalse(PrescribingRules::lensFamilyDiffers('Bifocal', 'Blue Cut AR'), 'A lens whose name gives no type is not flagged.');
+    }
+
     public function test_only_prescriptions_saved_after_the_switch_was_turned_on_wait_for_a_lens(): void
     {
         $this->startOfflineTrial();
