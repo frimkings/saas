@@ -65,7 +65,7 @@ class ThankYouSms
         }
 
         // No date set: drop the sentence that mentions it.
-        $message = preg_replace('/[^.!?]*' . preg_quote(self::NEXT_VISIT_MARK, '/') . '[^.!?]*[.!?]?\s*/u', '', $message);
+        $message = preg_replace('/[^.!?]*' . preg_quote(self::NEXT_VISIT_MARK, '/') . '[^.!?]*[.!?]?/u', '', $message);
 
         return trim(preg_replace('/\s{2,}/', ' ', $message));
     }
