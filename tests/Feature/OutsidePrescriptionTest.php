@@ -106,7 +106,8 @@ class OutsidePrescriptionTest extends TestCase
             ->call('switchTab', 'consultation')->set('state.chiefComplaint', 'Red eye')
             ->call('addDiagnosis', $diagnosis->id, $diagnosis->name)
             ->call('createConsultation')
-            ->assertSet('activeTab', 'prescription');
+            ->assertSet('activeTab', 'refraction')
+            ->call('switchTab', 'prescription');
         $consultation = Consultations::where('clearance_id', $clearance->id)->sole();
 
         // The tab shows what was just saved, so adding to it keeps it.

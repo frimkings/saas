@@ -190,15 +190,18 @@ class ClinicQaRound2Test extends TestCase
         $consult = \App\Support\Guides\TourCatalog::tour('clinic.consultation');
         foreach (array_filter(array_column($consult['steps'], 'target')) as $part) $file->assertSeeHtml('data-tour="'.$part.'"');
 
-        // Nothing to prescribe: straight on to the refraction.
-        $file->call('switchTab', 'prescription')->assertSee('Next: Refraction')
+        // Refraction comes before Management; with no refraction today the doctor goes straight on to Management.
+        $file->call('switchTab', 'refraction')->assertSee('No refraction today')
+            ->call('switchTab', 'prescription')->assertSet('activeTab', 'prescription')->assertSeeHtml('data-tour="mg-finish"')
             ->call('switchTab', 'refraction')->assertSet('activeTab', 'refraction');
 
-        // Saving the refraction opens Clinical Documents for this visit's scans, not History.
+        // Saving the refraction opens Management (the lens is on its prescription); Finish then opens Clinical Documents.
         $file->set('state.subjective_od_sphere', '-1.25')->set('state.subjective_od_bcva', '6/6')
             ->set('state.subjective_os_sphere', '-1.00')->set('state.subjective_os_bcva', '6/6')
             ->set('state.dispensing_required', false)
             ->call('saveRefraction')->assertHasNoErrors()
+            ->assertSet('activeTab', 'prescription')
+            ->call('finishVisit')
             ->assertSet('activeTab', 'bills')
             ->assertSet('documentConsultationId', (string) $consultation->id)
             ->assertSee('(this visit)');

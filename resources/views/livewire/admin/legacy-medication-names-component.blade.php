@@ -10,14 +10,14 @@
         <div>
             <p class="ui-muted">Clinic workspace / Inventory / Products</p>
             <h1>Previous software drug names</h1>
-            <p class="ui-muted">Drugs prescribed in the clinic's previous software often have other names than your products. Match each name once and "Add again" in the Prescription tab works for every patient who was prescribed it. A product with exactly the same name is used without a match.</p>
+            <p class="ui-muted">Drugs prescribed in the clinic's previous software often have other names than your products. Match each name once and "Add again" on the Management tab works for every patient who was prescribed it. A product with exactly the same name is used without a match.</p>
         </div>
         <div class="ui-actions"><x-ui.button :href="route('admin.product')">Back to Products</x-ui.button></div>
     </header>
 
     <section class="ui-tiles" aria-label="Summary">
         <x-ui.stat-tile label="Drug names" :value="number_format($totalNames)" hint="As written in the previous software" />
-        <x-ui.stat-tile label="Without a product" :value="number_format($unmatchedCount)" :tone="$unmatchedCount ? 'warning' : 'good'" :hint="$unmatchedCount ? 'Marked Not in product list in the Prescription tab' : 'Every name has a product'" />
+        <x-ui.stat-tile label="Without a product" :value="number_format($unmatchedCount)" :tone="$unmatchedCount ? 'warning' : 'good'" :hint="$unmatchedCount ? 'Marked Not in product list on the Management tab' : 'Every name has a product'" />
     </section>
 
     <x-ui.panel style="padding:0">

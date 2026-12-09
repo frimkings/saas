@@ -614,3 +614,10 @@
 .exam-toolbar { align-items:center; display:flex; flex-wrap:wrap; gap:6px; margin-top:2px; }
 .exam-toolbar__group { display:inline-flex; gap:3px; }
 .exam-toolbar .ui-button { white-space:nowrap; }
+
+/* Management tab (9 Dec 2026): note + scans/referral beside follow-up & recall, then Finish */
+.mg-plan-grid { display:grid; gap:16px; grid-template-columns:1fr; margin-top:16px; }
+@media (min-width: 1024px) { .mg-plan-grid { grid-template-columns:1fr 1fr; } }
+.mg-plan-col { min-width:0; }
+.mg-note-text { color:#0f172a; font-size:13px; margin-bottom:6px; white-space:pre-line; }
+.mg-finish { align-items:center; background:#fff; border:1px solid #e2e8f0; border-radius:8px; display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; margin-top:4px; padding:10px 12px; }

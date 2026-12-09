@@ -12,6 +12,7 @@
     $diagnoses = $c->relationLoaded('diagnoses') ? $c->diagnoses->pluck('name')->implode(', ') : '';
     $doctor = $c->doctor->name ?? $c->user->name ?? null;
     $notes = trim((string) ($c->notes ?? ''));
+    $managementNote = trim((string) ($c->management_note ?? ''));
     $hasObjective = $rx && $rx->hasStructuredObjective();
 @endphp
 <div class="card">
@@ -41,13 +42,16 @@
                     <div class="f"><span class="lbl">Other items</span>{{ implode(', ', $given['items']) }}</div>
                 @endif
                 @if($notes !== '' || ($c->relationLoaded('addenda') && $c->addenda->count()))
-                    <div class="f"><span class="lbl">Plan / notes</span>{{ $notes !== '' ? $notes : '' }}
+                    <div class="f"><span class="lbl">Clinical notes</span>{{ $notes !== '' ? $notes : '' }}
                         @if($c->relationLoaded('addenda'))
                             @foreach($c->addenda as $addendum)
                                 <div class="addendum small"><span class="muted">{{ $addendum->created_at->format('d M Y g:i A') }}, {{ $addendum->user->name ?? 'staff' }}:</span> {{ $addendum->note }}</div>
                             @endforeach
                         @endif
                     </div>
+                @endif
+                @if($managementNote !== '')
+                    <div class="f"><span class="lbl">Management</span>{{ $managementNote }}</div>
                 @endif
             </td>
             <td>
