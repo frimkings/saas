@@ -34,6 +34,11 @@ class OpticalOrderCreateComponent extends Component
     /** An order sent online by a linked clinic (OpticalOrderRequest) that this form is pricing. */
     #[\Livewire\Attributes\Locked]
     public ?int $linkRequestId = null;
+    /** Incoming orders ticked for Accept & price after this one (8 Dec 2026): each Save opens the next. */
+    #[\Livewire\Attributes\Locked]
+    public array $linkQueue = [];
+    #[\Livewire\Attributes\Locked]
+    public int $linkQueueDone = 0;
     /** Patient lookup at a linked clinic whose owner allows it (21 Nov 2026): the clinic, the number typed, what was found. */
     public $lookupPartnerId = '';
     public string $lookupQuery = '';
@@ -141,6 +146,10 @@ class OpticalOrderCreateComponent extends Component
         if (request()->filled('quotation_id')) {
             $this->loadQuotation((int) request('quotation_id'));
             return;
+        }
+        if (request()->filled('request_id') && request()->filled('queue')) {
+            $this->linkQueue = collect(explode(',', (string) request('queue')))->map(fn ($id) => (int) $id)->filter()->unique()->take(100)->values()->all();
+            $this->linkQueueDone = max(0, (int) request('done'));
         }
         if (request()->filled('remake_of')) {
             $this->loadRemake((int) request('remake_of'));
@@ -329,6 +338,10 @@ class OpticalOrderCreateComponent extends Component
             $wanted = implode('|', array_filter([(string) ($pick['lens_type'] ?? ''), (string) ($pick['coating'] ?? ''), (string) ($pick['form'] ?? '')], fn ($part) => $part !== ''));
             if (array_key_exists($wanted, $this->wantedLensChoices())) $this->wantedLens = $wanted;
             $this->pickedLensKey = app(OpticalLensAvailabilityService::class)->normalizeKey((string) ($pick['key'] ?? ''));
+            // 8 Dec 2026: check stock straight away, so the lens held for this order is already selected.
+            if ($this->lens_fulfilment_source === 'stock' && $this->wantedLens !== '') {
+                try { $this->checkLensAvailability(); } catch (ValidationException) { $this->resetErrorBag(); }
+            }
         }
         $this->notes = collect([
             $request->urgency === 'urgent' ? 'URGENT' : null,
@@ -687,7 +700,7 @@ class OpticalOrderCreateComponent extends Component
                 $this->validate([
                     'lens_fulfilment_source' => 'required|in:stock,external,customer',
                     'stock_lens_key' => $this->lens_fulfilment_source === 'stock' ? 'required|string' : 'nullable',
-                ]);
+                ], ['stock_lens_key.required' => 'Press Check stock and pick one of the stock lenses, or choose Special order or Customer supplied.']);
                 if ($this->lens_fulfilment_source === 'stock') $this->selectStockLensOption($this->stock_lens_key);
                 if ($this->lens_fulfilment_source === 'stock' && ! $this->stockLensUsable()) {
                     throw ValidationException::withMessages([
@@ -1259,6 +1272,8 @@ class OpticalOrderCreateComponent extends Component
     {
         $request = \App\Models\OpticalOrderRequest::find($this->linkRequestId);
         // Orders from the ordering page (partner not on Nexus) have no quote step: the job is placed.
+        // Saving resets the form, the bulk queue with it: keep it for opening the next one.
+        [$queue, $done] = [$this->linkQueue, $this->linkQueueDone];
         $quoted = $this->priceBreakdown()['total'] > 0 && ! $request?->fromPage();
         $this->saveOrder($quoted ? 'Quotation' : 'Pending');
         $clinic = $request?->senderLabel() ?? 'the clinic';
@@ -1268,7 +1283,31 @@ class OpticalOrderCreateComponent extends Component
             default => "Job placed for {$clinic}.",
         });
 
-        return redirect()->route('optical.requests');
+        [$this->linkQueue, $this->linkQueueDone] = [$queue, $done];
+        return $this->nextQueued() ?? redirect()->route('optical.requests');
+    }
+
+    /** Leave this ticked order in New and open the next one. */
+    public function skipQueued()
+    {
+        return $this->nextQueued() ?? redirect()->route('optical.requests');
+    }
+
+    /** The next ticked order still waiting (Accept & price in bulk), or null when the list is done. */
+    private function nextQueued()
+    {
+        $links = app(\App\Services\OpticalLinks\OpticalLinkService::class);
+        $queue = $this->linkQueue;
+        while ($queue) {
+            $id = array_shift($queue);
+            $next = \App\Models\OpticalOrderRequest::forOptical((int) app(\App\Support\Tenancy\TenantContext::class)->clinicId())->find($id);
+            if (! $next || $next->status !== 'sent' || ($next->isRemake() && ! $next->remakeOf?->lens_order_id)) continue;
+            $url = \App\Livewire\Optical\IncomingRequestsComponent::acceptUrl($next, $queue);
+
+            return redirect()->to($url.'&done='.($this->linkQueueDone + 1));
+        }
+
+        return null;
     }
 
     public function createOrder()

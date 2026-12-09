@@ -191,6 +191,11 @@ class OpticalLinksTest extends TestCase
         $dialog->set('lensKey', $options['clear']['key'])->assertSee('Held on Send')->call('send')->assertHasNoErrors();
         $held = OpticalOrderRequest::where('refraction_id', $first->id)->sole();
         $this->assertSame(['stock', 'stock', 99.0], [$held->lens_choice['eyes']['od']['source'], $held->lens_choice['eyes']['os']['source'], (float) $held->lens_choice['price']]);
+        // The centre's order form opens with that held lens already selected: no Check stock needed.
+        $this->as('optical');
+        Livewire::withQueryParams(['request_id' => $held->id])->test(OpticalOrderCreateComponent::class)->assertSet('stock_lens_key', $options['clear']['key']);
+        app()->forgetInstance(\App\Services\OpticalLensAvailabilityService::IGNORE_REQUEST_HOLD); // per request in real use
+        $this->as('clinic');
 
         // A new centre or a new check clears a pick that is no longer offered.
         Livewire::test(SendToOpticalComponent::class)->call('start', $second->id)->set('partnerId', $partner->id)->call('checkLenses')
@@ -211,6 +216,52 @@ class OpticalLinksTest extends TestCase
 
         // The auto-pick keeps to the design: no progressive in stock means the centre chooses.
         $this->assertNull(\App\Services\OpticalLinks\OpticalOrderPageService::autoPick($dialog->get('lensOptions'), 'Progressive'));
+    }
+
+    /** 8 Dec 2026: Incoming Orders tick boxes on New, Cancel asked and Quotes, each with its bulk actions. */
+    public function test_incoming_orders_are_ticked_and_handled_in_bulk(): void
+    {
+        $partner = $this->linked();
+        [$a, $b, $c, $d] = collect(range(1, 4))->map(fn () => $this->send($this->refraction(), $partner->id))->all();
+        $this->as('optical');
+        $ids = fn (...$requests) => array_map(fn ($r) => (string) $r->id, $requests);
+
+        // New: one reason turns down every ticked order; one question asks them all.
+        $incoming = Livewire::test(IncomingRequestsComponent::class)->assertSeeHtml('aria-label="Tick the order for Ama Mensah"')
+            ->set('selected', $ids($d))->assertSee('Accept &amp; price (1)', false)
+            ->call('startBulk', 'reject')->call('bulkAnswer')->assertHasErrors('bulkText')
+            ->set('bulkText', 'Lens not made in this power')->call('bulkAnswer')->assertHasNoErrors()
+            ->set('selected', $ids($c))->call('startBulk', 'query')->set('bulkText', 'Confirm the PD?')->call('bulkAnswer');
+        $this->assertSame(['rejected', 'Lens not made in this power'], [$d->fresh()->status, $d->fresh()->reject_reason]);
+        $this->assertSame(['query', 'Confirm the PD?'], [$c->fresh()->status, $c->fresh()->query_message]);
+
+        // Accept & price: the order form opens for the first still new (C waits on the clinic), the rest queued.
+        $incoming->set('selected', $ids($a, $b, $c))->call('bulkAccept')->assertRedirect(IncomingRequestsComponent::acceptUrl($a, [$b->id]));
+        $this->priceInForm($a, 300); // the plain form, no queue: back to Incoming Orders
+        $form = Livewire::withQueryParams(['request_id' => $b->id, 'queue' => (string) $c->id])->test(OpticalOrderCreateComponent::class)
+            ->assertSee('Ticked order 1 of 2')->assertSee('Skip to the next');
+        $form->call('skipQueued')->assertRedirect(route('optical.requests')); // C is waiting on the clinic: nothing left
+        $this->assertSame('sent', $b->fresh()->status);
+        $c->fresh()->forceFill(['status' => 'sent'])->save();
+        Livewire::withQueryParams(['request_id' => $b->id, 'queue' => (string) $c->id])->test(OpticalOrderCreateComponent::class)
+            ->set('frame_source', 'custom')->set('frame_model_number', 'Black metal')->set('frame_price', 200)
+            ->set('lens_fulfilment_source', 'customer')->set('lens_price', 0)
+            ->call('createOrder')->assertRedirect(IncomingRequestsComponent::acceptUrl($c->fresh(), []).'&done=1');
+        $this->assertSame('quoted', $b->fresh()->status);
+
+        // Quotes: withdraw the ticked ones.
+        Livewire::test(IncomingRequestsComponent::class)->call('setTab', 'quotes')->set('selected', $ids($a, $b))
+            ->assertSee('Withdraw quotes (2)')->call('bulkWithdrawQuotes')->assertHasNoErrors();
+        $this->assertSame(['Cancelled', 'Cancelled'], [LensOrder::find($a->fresh()->lens_order_id)->status, LensOrder::find($b->fresh()->lens_order_id)->status]);
+
+        // Cancel asked: cancel the ticked jobs.
+        $job = $this->acceptedJob($partner);
+        $this->as('clinic');
+        app(OpticalLinkService::class)->askCancel($job, 'Patient left', auth()->user());
+        $this->as('optical');
+        Livewire::test(IncomingRequestsComponent::class)->call('setTab', 'cancel')->set('selected', $ids($job))
+            ->assertSee('Cancel the jobs (1)')->call('bulkAcceptCancel')->assertHasNoErrors();
+        $this->assertSame('cancelled', $job->fresh()->status);
     }
 
     private function send(Refractions $refraction, int $partnerId): OpticalOrderRequest

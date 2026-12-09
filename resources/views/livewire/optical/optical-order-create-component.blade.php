@@ -17,6 +17,12 @@
                     @endphp
                     @if($linkRequest && $asked->isNotEmpty())<br><b>The clinic asked for:</b> {{ $asked->implode(' · ') }}@endif
                 </p>
+                @if($linkQueue || $linkQueueDone)
+                    <p class="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600" data-tour="order-queue">
+                        <span class="rounded-full bg-slate-100 px-2 py-0.5 font-semibold">Ticked order {{ $linkQueueDone + 1 }} of {{ $linkQueueDone + 1 + count($linkQueue) }}</span>
+                        @if($linkQueue)<span>Saving opens the next one.</span><button type="button" class="font-semibold text-sky-700 underline" wire:click="skipQueued">Skip to the next</button>@else<span>Last one.</span>@endif
+                    </p>
+                @endif
             @endif
         </div>
         <div class="flex flex-wrap items-center gap-2">

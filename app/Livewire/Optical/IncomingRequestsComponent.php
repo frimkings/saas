@@ -40,6 +40,137 @@ class IncomingRequestsComponent extends Component
         $this->report('Start jobs', $done, $skipped, $keep, $done ? 'On each clinic\'s account at the approved price.' : null);
     }
 
+    /** Bulk Turn down / Ask a question (8 Dec 2026): which one is open in the bulk bar, and its one text for all. */
+    public string $bulkAction = '';
+    public string $bulkText = '';
+
+    /** Tabs whose rows can be ticked. */
+    public const TICK_TABS = ['new', 'cancel', 'quotes'];
+
+    /** Whether a row on this tab can be ticked: a bulk action here applies to it. */
+    public static function tickable(string $tab, OpticalOrderRequest $request): bool
+    {
+        return match ($tab) {
+            'new' => $request->status === 'sent',
+            'cancel' => $request->cancelPending() && (bool) $request->lens_order_id,
+            'quotes' => in_array($request->status, ['quoted', 'approved', 'quote_declined'], true) && $request->order_status === 'Quotation' && ! $request->order_cancelled_at,
+            default => false,
+        };
+    }
+
+    /**
+     * Accept & price the ticked new orders one after another: the order form opens for the first, and
+     * each Save opens the next (OpticalOrderCreateComponent keeps the rest as its queue).
+     */
+    public function bulkAccept()
+    {
+        $links = app(OpticalLinkService::class);
+        $ids = collect($this->tickedIds())->filter(function ($id) use ($links) {
+            try { return $links->incomingRequest($id)->status === 'sent'; } catch (\Throwable) { return false; }
+        })->values()->all();
+        if (! $ids) {
+            $this->report('Accept & price', [], ['None of the ticked orders is still new.']);
+            return null;
+        }
+        $this->selected = [];
+
+        return $this->redirect(self::acceptUrl($links->incomingRequest($ids[0]), array_slice($ids, 1)), navigate: true);
+    }
+
+    /** The order form for accepting a request (the remake form for a remake), with the rest of a bulk queue. */
+    public static function acceptUrl(OpticalOrderRequest $request, array $queue = []): string
+    {
+        $params = ['request_id' => $request->id] + ($queue ? ['queue' => implode(',', $queue)] : []);
+        if ($request->isRemake()) {
+            abort_unless($request->remakeOf?->lens_order_id, 404);
+            $params = ['remake_of' => $request->remakeOf->lens_order_id] + $params;
+        }
+
+        return route('optical.orders.create', $params);
+    }
+
+    public function startBulk(string $action): void
+    {
+        abort_unless(in_array($action, ['', 'reject', 'query'], true), 422);
+        $this->bulkAction = $action;
+        $this->bulkText = '';
+        $this->resetErrorBag('bulkText');
+    }
+
+    /** Turn down every ticked new order with one reason, or ask them all one question. */
+    public function bulkAnswer(): void
+    {
+        abort_unless(in_array($this->bulkAction, ['reject', 'query'], true), 422);
+        $this->validate(['bulkText' => 'required|string|max:2000'], ['bulkText.required' => $this->bulkAction === 'reject'
+            ? 'Say why, so each clinic can tell the patient.' : 'Type your question for the clinics.']);
+        $links = app(OpticalLinkService::class);
+        $done = $skipped = [];
+        foreach ($this->tickedIds() as $id) {
+            try {
+                $request = $links->incomingRequest($id);
+                if ($request->status !== 'sent') { $skipped[] = ($request->patient_name ?: 'Order').': no longer new'; continue; }
+                $this->bulkAction === 'reject'
+                    ? $links->reject($request, $this->bulkText, auth()->user())
+                    : $links->raiseQuery($request, $this->bulkText, auth()->user());
+                $done[] = $request->patient_name.' ('.$request->senderLabel().')';
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $skipped[] = 'Request '.$id.': '.collect($e->errors())->flatten()->first();
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+                $skipped[] = 'Request '.$id.': '.($e->getMessage() ?: 'cannot be changed');
+            }
+        }
+        $title = $this->bulkAction === 'reject' ? 'Turn down' : 'Ask a question';
+        $this->reset(['bulkAction', 'bulkText']);
+        $this->report($title, $done, $skipped, [], $done ? 'Each clinic sees it on its Optical Centres page.' : null);
+    }
+
+    /** Cancel every ticked job the clinic asked to cancel (stock back, nothing billed), as "Cancel the job" on one. */
+    public function bulkAcceptCancel(): void
+    {
+        $links = app(OpticalLinkService::class);
+        $done = $skipped = $keep = [];
+        foreach ($this->tickedIds() as $id) {
+            try {
+                $request = $links->incomingRequest($id);
+                if (! $request->cancelPending()) { $skipped[] = ($request->patient_name ?: 'Order').': no cancel request waiting'; continue; }
+                $links->acceptCancel($request, auth()->user());
+                $done[] = ($request->order_number ?: $request->patient_name).' ('.$request->senderLabel().')';
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $skipped[] = 'Request '.$id.': '.collect($e->errors())->flatten()->first();
+                $keep[] = $id;
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+                $skipped[] = 'Request '.$id.': '.($e->getMessage() ?: 'cannot be cancelled');
+                $keep[] = $id;
+            }
+        }
+        $this->report('Cancel jobs', $done, $skipped, $keep, $done ? 'Stock is back and the clinics are not billed for them.' : null);
+    }
+
+    /** Withdraw every ticked quote (or tidy a declined one): its quotation is cancelled, as on one. */
+    public function bulkWithdrawQuotes(): void
+    {
+        app(ClinicAccessService::class)->assertWritable('optical');
+        $links = app(OpticalLinkService::class);
+        $done = $skipped = [];
+        foreach ($this->tickedIds() as $id) {
+            try {
+                $request = $links->incomingRequest($id);
+                $order = $request->lens_order_id ? \App\Models\LensOrder::find($request->lens_order_id) : null;
+                if (! in_array($request->status, ['quoted', 'approved', 'quote_declined'], true) || ! $order || $order->status !== 'Quotation') {
+                    $skipped[] = ($request->patient_name ?: 'Order').': not a quote any more';
+                    continue;
+                }
+                app(\App\Services\OpticalOrderWorkflowService::class)->cancel($order->id);
+                $done[] = $request->patient_name.' ('.$request->senderLabel().')';
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $skipped[] = 'Request '.$id.': '.collect($e->errors())->flatten()->first();
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+                $skipped[] = 'Request '.$id.': '.($e->getMessage() ?: 'cannot be withdrawn');
+            }
+        }
+        $this->report('Withdraw quotes', $done, $skipped, [], $done ? 'Each clinic sees that you withdrew it.' : null);
+    }
+
     public string $tab = 'new';
     public ?int $viewId = null;
     public string $question = '';
@@ -72,6 +203,7 @@ class IncomingRequestsComponent extends Component
         $this->tab = $tab;
         $this->viewId = null;
         $this->selected = [];
+        $this->reset(['bulkAction', 'bulkText', 'bulkReport']);
         $this->resetPage();
     }
 
@@ -99,14 +231,7 @@ class IncomingRequestsComponent extends Component
         $request = app(OpticalLinkService::class)->incomingRequest((int) $this->viewId);
         abort_unless($request->status === 'sent', 422);
         // A remake opens the remake form for the original job, answering the clinic's request.
-        if ($request->isRemake()) {
-            $original = $request->remakeOf;
-            abort_unless($original?->lens_order_id, 404);
-
-            return $this->redirectRoute('optical.orders.create', ['remake_of' => $original->lens_order_id, 'request_id' => $request->id], navigate: true);
-        }
-
-        return $this->redirectRoute('optical.orders.create', ['request_id' => $request->id], navigate: true);
+        return $this->redirect(self::acceptUrl($request), navigate: true);
     }
 
     /** The clinic approved the quote: the quotation becomes a job. */
