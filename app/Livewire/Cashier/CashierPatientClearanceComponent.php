@@ -121,6 +121,24 @@ class CashierPatientClearanceComponent extends Component
         return \App\Services\LicenseService::has(\App\Support\Feature::VITALS);
     }
 
+    /** Patient alerts dialog (allergies, chronic conditions…) opened from a patient row. */
+    public ?int $alertsPatientId = null;
+    public string $alertsPatientName = '';
+
+    public function openAlerts(int $patientId): void
+    {
+        abort_unless(\App\Support\Clinical\PatientAlerts::enabled() && \App\Support\Clinical\PatientAlerts::canAdd(), 403);
+        $patient = Patient::findOrFail($patientId);
+        $this->alertsPatientId = $patient->id;
+        $this->alertsPatientName = $patient->name;
+    }
+
+    public function closeAlerts(): void
+    {
+        $this->alertsPatientId = null;
+        $this->alertsPatientName = '';
+    }
+
     public function openVitals(int $patientId): void
     {
         abort_unless($this->vitalsEnabled(), 403);
@@ -795,6 +813,10 @@ class CashierPatientClearanceComponent extends Component
             'patients', 'clearances', 'services',
             'pendingCount', 'clearedToday', 'paidToday', 'unpaidToday',
             'reconciliation', 'reconciliationTotal'
-        ) + ['visitReceipts' => PatientVisits::enabled(), 'waReceipts' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled() && \App\Support\Access\Access::can('pos.sell'), 'vitalsEnabled' => $vitalsEnabled, 'vitalsDone' => $vitalsDone, 'canPrintRx' => \App\Support\Access\Access::can('rx.print')])->layout('layouts.clinic', ['menu' => 'reception']);
+        ) + ['alertsEnabled' => $alertsEnabled = \App\Support\Clinical\PatientAlerts::enabled(),
+            'alertCounts' => $alertsEnabled ? \App\Models\PatientAlert::active()->whereIn('patient_id', $patients->pluck('id'))
+                ->selectRaw("patient_id, COUNT(*) AS n, SUM(level = 'critical') AS critical")->groupBy('patient_id')->get()->keyBy('patient_id') : collect(),
+            'alertsAtClearance' => $alertsEnabled && \App\Support\Clinical\PatientAlerts::frontDeskSees(),
+        ] + ['visitReceipts' => PatientVisits::enabled(), 'waReceipts' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled() && \App\Support\Access\Access::can('pos.sell'), 'vitalsEnabled' => $vitalsEnabled, 'vitalsDone' => $vitalsDone, 'canPrintRx' => \App\Support\Access\Access::can('rx.print')])->layout('layouts.clinic', ['menu' => 'reception']);
     }
 }

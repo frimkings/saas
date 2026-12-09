@@ -95,6 +95,10 @@
             </div>
 
         </div>
+        @if(\App\Support\Clinical\PatientAlerts::enabled())
+            {{-- Allergies, drug resistance, chronic conditions: strip on every tab, pop-up once per visit. --}}
+            @livewire('patient.patient-alerts-component', ['patientId' => $patient->id, 'mode' => 'header'], key('patient-alerts-'.$patient->id))
+        @endif
     </div>
 
     {{-- Main Content Card --}}
@@ -205,7 +209,7 @@
                             Previous Visits
                         </div>
                         <div style="position:relative;display:flex;align-items:center;gap:8px;">
-                            <x-guide-tour page="clinic.patient-history" :context="['documents' => $canDocuments, 'hidePrices' => ! \App\Support\Clinical\PrescribingRules::showPricesToMe(), 'deskLens' => \App\Support\Clinical\PrescribingRules::deskPricesLenses()]" class="ui-button-sm" />
+                            <x-guide-tour page="clinic.patient-history" :context="['documents' => $canDocuments, 'hidePrices' => ! \App\Support\Clinical\PrescribingRules::showPricesToMe(), 'deskLens' => \App\Support\Clinical\PrescribingRules::deskPricesLenses(), 'alerts' => \App\Support\Clinical\PatientAlerts::enabled()]" class="ui-button-sm" />
                             <div class="search-box" data-tour="hx-search">
                                 <i class="fas fa-search search-box__icon"></i>
                                 <input type="text" wire:model.live.debounce.300ms="searchTerm" aria-label="Search past records" class="search-box__input" placeholder="Search records..." @focus="historyView='records'">
@@ -992,6 +996,20 @@
                         {{-- Product Search --}}
                         {{-- Owner switch (Settings → Prescribing): doctors may prescribe without seeing prices. --}}
                         @php $showPrices = \App\Support\Clinical\PrescribingRules::showPricesToMe(); @endphp
+                        @if($alertWarning)
+                            {{-- Patient alerts: this drug matches an allergy or resistance on the patient. --}}
+                            <div class="pa-drug-warning" role="alert" data-tour="mg-alert-check">
+                                <div><i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+                                    <strong>{{ $alertWarning['name'] }}</strong> matches <strong>{{ implode(', ', $alertWarning['matches']) }}</strong>.</div>
+                                <div class="flex w-full flex-wrap items-start gap-2">
+                                    <input type="text" wire:model="alertOverrideReason" maxlength="255" aria-label="Reason to add it anyway"
+                                        class="ui-input ui-input-sm flex-1 @error('alertOverrideReason') is-invalid @enderror" placeholder="Reason to add it anyway, e.g. tolerated in 2025">
+                                    <button type="button" wire:click="confirmAlertOverride" class="ui-button ui-button-sm ui-button-secondary">Add anyway</button>
+                                    <button type="button" wire:click="dismissAlertWarning" class="ui-button ui-button-sm ui-button-primary">Choose another</button>
+                                </div>
+                                @error('alertOverrideReason') <div class="ui-error w-full">{{ $message }}</div> @enderror
+                            </div>
+                        @endif
                         <div class="relative mb-2">
                             <input type="text" wire:model.live.debounce.400ms="productSearch" aria-label="Search drugs and items"
                                 class="ui-input ui-input-sm" placeholder="Type product name..."

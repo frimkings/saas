@@ -110,6 +110,13 @@
                                 <td class="whitespace-nowrap text-xs text-slate-500">{{ \Carbon\Carbon::parse($patient->created_at)->format('d M Y') }}</td>
                                 <td class="text-center">
                                     <div class="inline-flex gap-1.5">
+                                        @if($alertsEnabled && \App\Support\Clinical\PatientAlerts::canAdd())
+                                            @php $ac = $alertCounts->get($patient->id); @endphp
+                                            <button type="button" class="ui-button ui-button-secondary {{ $ac && $ac->critical ? '!border-rose-300 !text-rose-700' : '' }}"
+                                                wire:click="openAlerts({{ $patient->id }})" title="Allergies, drug resistance, chronic conditions and notes">
+                                                <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>Alerts @if($ac)<span class="ml-1 rounded-full bg-rose-100 px-1.5 text-xs text-rose-700">{{ $ac->n }}</span>@endif
+                                            </button>
+                                        @endif
                                         @if($vitalsEnabled)
                                             @if(in_array($patient->id, $vitalsDone))
                                                 <button type="button" class="ui-button ui-button-secondary" wire:click="openVitals({{ $patient->id }})" title="Vitals recorded — click to view or edit">
@@ -276,6 +283,10 @@
                 <button type="button" class="ui-button ui-button-secondary" wire:click="closeModal" aria-label="Close dialog">Close</button>
             </div>
             <div class="min-h-0 flex-1 overflow-y-auto p-5">
+                @if($alertsAtClearance && $patientClearanceId)
+                    {{-- Owner switch: the front desk sees the patient's alerts before sending them to the doctor. --}}
+                    @livewire('patient.patient-alerts-component', ['patientId' => $patientClearanceId, 'mode' => 'banner'], key('clearance-alerts-'.$patientClearanceId))
+                @endif
                 <div class="grid gap-5 md:grid-cols-[5fr_7fr]">
                     {{-- Patient, earlier balance and insurance --}}
                     <div class="space-y-3">
@@ -436,6 +447,18 @@
     </div>
 
     {{-- Vitals: BP, blood sugar and IOP taken at check-in. Stays in the page; shown by the script below. --}}
+    @if($alertsEnabled && $alertsPatientId)
+        <div class="pa-overlay" wire:click.self="closeAlerts">
+            <div class="pa-dialog pa-dialog--wide" role="dialog" aria-modal="true" aria-label="Alerts for {{ $alertsPatientName }}">
+                <div class="flex items-center justify-between mb-1">
+                    <p class="text-sm text-slate-500 mb-0">{{ $alertsPatientName }}</p>
+                    <button type="button" class="ui-button ui-button-secondary ui-button-sm" wire:click="closeAlerts">Close</button>
+                </div>
+                @livewire('patient.patient-alerts-component', ['patientId' => $alertsPatientId, 'mode' => 'desk'], key('desk-alerts-'.$alertsPatientId))
+            </div>
+        </div>
+    @endif
+
     @if($vitalsEnabled)
     <div id="vitalsModal" wire:ignore.self class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4" onclick="if (event.target === this) window.clearanceDialog('vitalsModal', false)">
         <div class="w-full max-w-lg overflow-hidden rounded-xl bg-white shadow-xl" role="dialog" aria-modal="true" aria-labelledby="vitals-dialog-title">

@@ -2,6 +2,7 @@
 @import 'tailwindcss/components';
 @import 'tailwindcss/utilities';
 @import './patient-records.css';
+@import './patient-alerts.css';
 @import './clinic-ui.css';
 @import './sidebar.css';
 @import './ui-dark.css';
