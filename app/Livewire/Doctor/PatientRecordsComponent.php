@@ -1617,6 +1617,22 @@ public function deleteAppointment($appointmentId)
         $this->refractionSection = 'subjective';
     }
 
+    /** The small copy icon on the OD row: the right eye's findings into the left eye, for one table. */
+    public function copyRightEyeToLeft(string $section): void
+    {
+        $fields = $section === 'objective'
+            ? ['objective_%s_sphere', 'objective_%s_cylinder', 'objective_%s_axis', 'objective_%s_va']
+            : ['subjective_%s_sphere', 'subjective_%s_cylinder', 'subjective_%s_axis', 'subjective_%s_add', 'subjective_%s_bcva'];
+
+        foreach ($fields as $field) {
+            $this->state[sprintf($field, 'os')] = $this->state[sprintf($field, 'od')] ?? null;
+        }
+        if ($section !== 'objective') {
+            $this->state['refractionOS_near_va'] = $this->state['refractionOD_near_va'] ?? null;
+        }
+        $this->refractionSection = $section === 'objective' ? 'objective' : 'subjective';
+    }
+
     public function copyOdAddToOs(): void
     {
         $this->state['subjective_os_add'] = $this->state['subjective_od_add'] ?? null;
@@ -1679,9 +1695,39 @@ public function deleteAppointment($appointmentId)
 
     public function updatedState($value, string $key): void
     {
+        if (preg_match('/^(objective|subjective)_(od|os)_(sphere|cylinder|add)$/', $key)) {
+            $this->state[$key] = $value = self::signedPower($value);
+        }
         if (preg_match('/^(objective|subjective)_(od|os)_cylinder$/', $key, $matches)
             && ($value === null || $value === '' || (float) $value === 0.0)) {
             $this->state[$matches[1] . '_' . $matches[2] . '_axis'] = null;
+        }
+    }
+
+    /**
+     * A lens power as the clinician reads it: "+0.50", "-1.25", "0.00" (9 Dec 2026). The boxes are text, so the
+     * sign shows and the OD → OS copy carries it. Anything that is not a number is left as typed for validation.
+     */
+    public static function signedPower($value): ?string
+    {
+        $value = is_string($value) ? str_replace([' ', ','], ['', '.'], trim($value)) : $value;
+        if ($value === null || $value === '') return null;
+        if (! is_numeric($value)) return (string) $value;
+        $number = round((float) $value, 2);
+
+        return $number == 0.0 ? '0.00' : sprintf('%+.2f', $number);
+    }
+
+    /** Saved or copied powers ("0.5", "-1.250") shown the same way as typed ones. */
+    private function signRefractionPowers(): void
+    {
+        foreach (['objective', 'subjective'] as $section) {
+            foreach (['od', 'os'] as $eye) {
+                foreach (['sphere', 'cylinder', 'add'] as $measure) {
+                    $key = "{$section}_{$eye}_{$measure}";
+                    if (array_key_exists($key, $this->state)) $this->state[$key] = self::signedPower($this->state[$key]);
+                }
+            }
         }
     }
 
@@ -3453,6 +3499,7 @@ public function deleteAppointment($appointmentId)
     
     public function render()
     {
+        if ($this->activeTab === 'refraction') $this->signRefractionPowers();
         $profileQueries = (bool) config('performance.patient_records_profile');
         $profileStartedAt = hrtime(true);
         if ($profileQueries) {

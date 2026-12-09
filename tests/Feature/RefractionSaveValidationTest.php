@@ -94,4 +94,54 @@ class RefractionSaveValidationTest extends TestCase
         $component->saveRefraction();
         $this->assertTrue($component->getErrorBag()->has('state.objective_od_sphere'));
     }
+
+    /** 9 Dec 2026: the copy icon on the OD row fills the left eye from the right, one table at a time. */
+    public function test_copy_icon_copies_the_right_eye_to_the_left(): void
+    {
+        $component = new PatientRecordsComponent;
+        $component->state = [
+            'objective_od_sphere' => '-1.25', 'objective_od_cylinder' => '-0.50', 'objective_od_axis' => 90, 'objective_od_va' => '6/60',
+            'subjective_od_sphere' => '-1.00', 'subjective_od_add' => '1.50', 'subjective_od_bcva' => '6/9', 'refractionOD_near_va' => 'N5',
+            'subjective_os_sphere' => '-3.00',
+        ];
+
+        $component->copyRightEyeToLeft('objective');
+        $this->assertSame(['-1.25', '-0.50', 90, '6/60'], [$component->state['objective_os_sphere'], $component->state['objective_os_cylinder'], $component->state['objective_os_axis'], $component->state['objective_os_va']]);
+        $this->assertSame('-3.00', $component->state['subjective_os_sphere'], 'the subjective is left alone');
+
+        $component->copyRightEyeToLeft('subjective');
+        $this->assertSame('-1.00', $component->state['subjective_os_sphere']);
+        $this->assertNull($component->state['subjective_os_cylinder']);
+        $this->assertSame(['1.50', '6/9', 'N5'], [$component->state['subjective_os_add'], $component->state['subjective_os_bcva'], $component->state['refractionOS_near_va']]);
+    }
+
+    /** 9 Dec 2026: powers keep their sign as typed, and the OD → OS copy carries it. */
+    public function test_powers_show_their_sign_and_the_copy_keeps_it(): void
+    {
+        $this->assertSame('+0.50', PatientRecordsComponent::signedPower('0.5'));
+        $this->assertSame('+0.50', PatientRecordsComponent::signedPower('+0.50'));
+        $this->assertSame('-16.25', PatientRecordsComponent::signedPower('-16.250'));
+        $this->assertSame('0.00', PatientRecordsComponent::signedPower('-0'));
+        $this->assertNull(PatientRecordsComponent::signedPower(''));
+        $this->assertSame('abc', PatientRecordsComponent::signedPower('abc'), 'left for validation to refuse');
+
+        $component = new PatientRecordsComponent;
+        $component->state = [];
+        $component->state['subjective_od_sphere'] = '0.5';
+        $component->updatedState('0.5', 'subjective_od_sphere');
+        $component->state['subjective_od_cylinder'] = '-1.5';
+        $component->updatedState('-1.5', 'subjective_od_cylinder');
+        $this->assertSame(['+0.50', '-1.50'], [$component->state['subjective_od_sphere'], $component->state['subjective_od_cylinder']]);
+
+        $component->copyRightEyeToLeft('subjective');
+        $this->assertSame(['+0.50', '-1.50'], [$component->state['subjective_os_sphere'], $component->state['subjective_os_cylinder']]);
+    }
+
+    public function test_a_signed_power_passes_validation(): void
+    {
+        $component = new PatientRecordsComponent;
+        $component->state = ['objective_od_sphere' => '+0.50', 'objective_od_cylinder' => '-16.25', 'objective_od_axis' => 90, 'objective_os_sphere' => '-2.00'];
+        $component->saveRefraction(); // stops later only because no consultation is open
+        $this->assertSame([], $component->getErrorBag()->toArray());
+    }
 }

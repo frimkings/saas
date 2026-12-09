@@ -77,12 +77,13 @@ class RefractionLensChoiceTest extends TestCase
         \Livewire\Livewire::test(PatientRecordsComponent::class, ['clearance' => $clearance])
             ->set('consultationID', $consultation->id)->call('switchTab', 'refraction')
             ->set('state.objective_od_sphere', '-2.00')->set('state.objective_od_cylinder', '-12.50')->set('state.objective_od_axis', '180')
-            ->set('state.objective_os_sphere', '-1.50')->set('state.subjective_od_sphere', '')
+            ->set('state.objective_os_sphere', '+1.50')->set('state.subjective_od_sphere', '')
             ->call('saveRefraction')->assertHasNoErrors();
 
         $saved = \App\Models\Refractions::where('consultation_id', $consultation->id)->firstOrFail();
         $this->assertEquals(-12.5, (float) $saved->objective_od_cylinder);
         $this->assertNull($saved->subjective_od_sphere);
+        $this->assertEquals(1.5, (float) $saved->objective_os_sphere, 'a typed + sign saves as the number');
     }
 
     /** 20 Nov 2026: the picked lens lived only on screen, so a reload lost it and the cashier never saw it. */
