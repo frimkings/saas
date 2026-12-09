@@ -791,10 +791,7 @@
                             <legend class="mb-2 w-full border-b border-slate-100 pb-1 text-xs font-bold uppercase tracking-widest text-slate-400">Visit details</legend>
                             <div>
                                 <label for="appt-title" class="{{ $label }}">Reason</label>
-                                <select id="appt-title" wire:model.live="title" class="{{ $input }}" aria-invalid="{{ $errors->has('title') ? 'true' : 'false' }}">
-                                    <option value="">— Select reason —</option>
-                                    @foreach($appointmentReasons as $reason)<option value="{{ $reason }}">{{ $reason }}</option>@endforeach
-                                </select>
+                                <x-reason-picker field="title" id="appt-title" placeholder="— Select reason —" :input-class="$input" />
                                 @error('title')<p class="ui-error" role="alert">{{ $message }}</p>@enderror
                             </div>
                             <div>

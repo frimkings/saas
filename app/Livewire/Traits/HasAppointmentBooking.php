@@ -24,23 +24,8 @@ trait HasAppointmentBooking
     public $appointmentSelectedPatientName = '';
     public $appointmentSearchablePatients = [];
     
-    // Predefined appointment reasons
-    public $appointmentReasons = [
-        'Comprehensive Eye Exam',
-        'Contact Lens Fitting',
-        'Follow-up Visit',
-        'Glaucoma Review',
-        'Diabetic Review',
-        'Post-op Review',
-        'Glasses Pickup',
-        'Glaucoma Evaluation',
-        'Diabetic Eye Exam',
-        'To submit Report',
-        'Fundus Dilation',
-        'Cyclorefraction',
-        'Refraction Update',
-        'Other',
-    ];
+    // The clinic's appointment reasons (editable since 10 Dec 2026), filled on mount; "Other" last.
+    public $appointmentReasons = [];
 
     public $appointmentRecallCategories = [
         'Routine Review',
@@ -289,6 +274,64 @@ trait HasAppointmentBooking
     public function getAppointmentReasonsProperty()
     {
         return $this->appointmentReasons;
+    }
+
+    public function mountHasAppointmentBooking(): void
+    {
+        if ($this->appointmentReasons === []) {
+            $this->appointmentReasons = \App\Support\Appointments\AppointmentReasons::names();
+        }
+    }
+
+    /** Fields the reason picker may fill: the doctor's follow-up and the front desk's booking form. */
+    private function reasonField(string $field): string
+    {
+        abort_unless(in_array($field, ['appointmentTitle', 'title'], true) && property_exists($this, $field), 422);
+
+        return $field;
+    }
+
+    private function refreshAppointmentReasons(): void
+    {
+        $extra = array_values(array_diff($this->appointmentReasons, \App\Support\Appointments\AppointmentReasons::names()));
+        // Keep page-only choices (e.g. the front desk's Walk-in Visit) in front.
+        $this->appointmentReasons = [...array_intersect($extra, ['Walk-in Visit']), ...\App\Support\Appointments\AppointmentReasons::names()];
+    }
+
+    /** Reason picker: add a reason missing from the clinic's list and choose it. */
+    public function addAppointmentReason(string $name, string $field): bool
+    {
+        $field = $this->reasonField($field);
+        try {
+            $name = \App\Support\Appointments\AppointmentReasons::add($name);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => collect($e->errors())->flatten()->first()]);
+
+            return false;
+        }
+        $this->refreshAppointmentReasons();
+        $this->{$field} = $name;
+
+        return true;
+    }
+
+    /** Reason picker: fix a reason's name on the clinic's list (booked appointments keep theirs). */
+    public function renameAppointmentReason(string $old, string $new, string $field): bool
+    {
+        $field = $this->reasonField($field);
+        try {
+            $new = \App\Support\Appointments\AppointmentReasons::rename($old, $new);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => collect($e->errors())->flatten()->first()]);
+
+            return false;
+        }
+        $this->refreshAppointmentReasons();
+        if ($this->{$field} === $old) {
+            $this->{$field} = $new;
+        }
+
+        return true;
     }
 
     public function getAppointmentRecallCategoriesProperty()

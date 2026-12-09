@@ -144,6 +144,8 @@ public $recallCategories = [
 
     public function mount()
     {
+        // The clinic's reasons (the trait's mount hook may run after this one), Walk-in Visit first.
+        $this->appointmentReasons = \App\Support\Appointments\AppointmentReasons::names();
         if (!in_array('Walk-in Visit', $this->appointmentReasons, true)) {
             array_unshift($this->appointmentReasons, 'Walk-in Visit');
         }
