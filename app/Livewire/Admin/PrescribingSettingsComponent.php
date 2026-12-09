@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Livewire\Admin;
+
+use App\Models\AuditTrail;
+use App\Models\Setting;
+use App\Support\Access\Access;
+use Livewire\Component;
+
+/**
+ * Settings → Prescribing (9 Dec 2026): whether doctors see prices, and whether the front desk
+ * chooses and prices the lens after the doctor names the lens type. See PrescribingRules.
+ */
+class PrescribingSettingsComponent extends Component
+{
+    public bool $doctors_see_prices = true;
+    public bool $desk_prices_lenses = false;
+
+    public function mount(): void
+    {
+        abort_unless(Access::can('settings.manage'), 403);
+        $this->loadFrom(Setting::getSettings());
+    }
+
+    public function save(): void
+    {
+        abort_unless(Access::can('settings.manage'), 403);
+        $this->validate(['doctors_see_prices' => 'boolean', 'desk_prices_lenses' => 'boolean']);
+
+        $setting = Setting::getSettings();
+        $before = ['doctors_see_prices' => (bool) $setting->doctors_see_prices, 'desk_prices_lenses' => (bool) $setting->desk_prices_lenses];
+        $after = ['doctors_see_prices' => $this->doctors_see_prices, 'desk_prices_lenses' => $this->desk_prices_lenses];
+        $setting->update($after);
+        if ($before !== $after) {
+            AuditTrail::record('settings.prescribing_changed', 'Prescribing settings changed', $setting, $before, $after);
+        }
+        $this->loadFrom($setting->fresh());
+
+        $this->dispatch('notify', ...['type' => 'success', 'message' => 'Prescribing settings saved.']);
+    }
+
+    private function loadFrom(Setting $setting): void
+    {
+        $this->doctors_see_prices = (bool) ($setting->doctors_see_prices ?? true);
+        $this->desk_prices_lenses = (bool) ($setting->desk_prices_lenses ?? false);
+    }
+
+    public function render()
+    {
+        return view('livewire.admin.prescribing-settings-component');
+    }
+}

@@ -87,6 +87,12 @@
    </div>
 
    @if($state['dispensing_required'] ?? false)
+    @php
+        // Owner switches (Settings → Prescribing): the front desk may choose and price the lens, and prices may be hidden from doctors.
+        $deskPricesLens = \App\Support\Clinical\PrescribingRules::deskPricesLenses();
+        $showLensPrices = \App\Support\Clinical\PrescribingRules::showPricesToMe();
+        $familyOnly = $deskPricesLens ? \App\Models\LensOption::FAMILIES : [];
+    @endphp
     <div class="flex flex-wrap -mx-2">
      <div class="w-full md:w-4/12 px-2 mb-4">
       <label for="structured-r-state-pd" class="font-semibold">P.D. (mm) <span class="text-red-700">*</span></label>
@@ -96,8 +102,16 @@
       <label for="structured-r-state-lenstype" class="font-semibold">Lens Type &amp; Coating <span class="text-red-700">*</span></label>
       <select id="structured-r-state-lenstype" wire:model.live="state.lensType" class="ui-input @error('state.lensType') is-invalid @enderror">
        <option value="">Select lens type and coating...</option>
-       @if(filled($state['lensType'] ?? null) && !$lensOptions->flatten()->contains('display_name', $state['lensType']))
+       @if(filled($state['lensType'] ?? null) && !$lensOptions->flatten()->contains('display_name', $state['lensType']) && !in_array($state['lensType'], $familyOnly, true))
         <option value="{{ $state['lensType'] }}">{{ $state['lensType'] }} (Existing)</option>
+       @endif
+       @if($familyOnly)
+        {{-- The lens type alone (e.g. Bifocal): the front desk chooses the exact lens and price with the patient. --}}
+        <optgroup label="Lens type only — front desk chooses the lens">
+         @foreach($familyOnly as $family)
+          <option value="{{ $family }}">{{ $family }}</option>
+         @endforeach
+        </optgroup>
        @endif
        @foreach($lensOptions as $family => $familyOptions)
         <optgroup label="{{ $family }}">
@@ -107,7 +121,10 @@
         </optgroup>
        @endforeach
       </select>
-      @if($lensOptions->isEmpty())
+      @if($deskPricesLens)
+       <small class="mt-1 block text-xs text-slate-500" data-tour="rx-desk-lens">The front desk chooses the lens and its price with the patient at the till.</small>
+      @endif
+      @if($lensOptions->isEmpty() && !$deskPricesLens)
        {{-- Each clinic sets up its own lens types. --}}
        <small class="mt-1 block text-xs text-amber-700">No lens types yet.
         @if(\App\Support\Access\Access::can('inventory.manage'))<a href="{{ route('admin.product', ['lenses' => 1]) }}" target="_blank" class="underline font-semibold">Open the Lens catalog</a> and press "Add common lens types", then come back and pick one.
@@ -116,13 +133,13 @@
      </div>
     </div>
 
-    @if(count($lensProducts) > 0)
+    @if(count($lensProducts) > 0 && !$deskPricesLens)
      <div class="mb-4">
-      <label for="structured-r-available-lens-product" class="font-semibold">Available Lens Product</label>
+      <label for="structured-r-available-lens-product" class="font-semibold">Available Lens Product <small class="font-normal text-slate-500">(optional)</small></label>
       <select id="structured-r-available-lens-product" class="ui-input" wire:change="selectLensProduct($event.target.value)">
        <option value="">Choose a stocked lens to add to the prescription...</option>
        @foreach($lensProducts as $product)
-        <option value="{{ $product->id }}" @selected((string) $refractionLensProductId === (string) $product->id)>{{ $product->name }} — {{ currency() }} {{ number_format($product->selling_price, 2) }} ({{ $product->stockLabel() }})</option>
+        <option value="{{ $product->id }}" @selected((string) $refractionLensProductId === (string) $product->id)>{{ $product->name }}@if($showLensPrices) — {{ currency() }} {{ number_format($product->selling_price, 2) }}@endif ({{ $product->stockLabel() }})</option>
        @endforeach
       </select>
      </div>

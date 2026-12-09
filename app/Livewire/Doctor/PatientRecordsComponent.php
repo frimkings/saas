@@ -3315,7 +3315,8 @@ public function deleteAppointment($appointmentId)
 
     private function loadLensProductsForRefraction(): void
     {
-        if (!empty($this->state['lensType'] ?? null)) {
+        // With the front desk pricing lenses (Settings → Prescribing) the doctor names the lens type only.
+        if (!empty($this->state['lensType'] ?? null) && !\App\Support\Clinical\PrescribingRules::deskPricesLenses()) {
             $this->lensProducts = Product::whereHas('category', function($query) {
                 $query->where('name', 'Lenses');
             })
@@ -3332,6 +3333,10 @@ public function deleteAppointment($appointmentId)
         // The refraction picks one lens: choosing another swaps the earlier pick instead of adding a second line.
         $previousId = $this->refractionLensProductId;
         if ($previousId && (string) $previousId === (string) $productId) {
+            return;
+        }
+        if ($productId && \App\Support\Clinical\PrescribingRules::deskPricesLenses()) {
+            $this->dispatch('notify', ...['type' => 'info', 'message' => 'The front desk chooses the lens and its price with the patient. Name the lens type only.']);
             return;
         }
 

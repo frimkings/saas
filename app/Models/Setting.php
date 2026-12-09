@@ -79,6 +79,8 @@ class Setting extends Model
         'spectacle_renewal_reminder_days',
         'whatsapp_enabled',
         'whatsapp_receipt_links',
+        'doctors_see_prices',
+        'desk_prices_lenses',
         'whatsapp_phone_number_id',
         'whatsapp_access_token',
         'whatsapp_appt_template',
@@ -127,6 +129,8 @@ class Setting extends Model
         'spectacle_renewal_reminder_days' => 'integer',
         'whatsapp_enabled'                => 'boolean',
         'whatsapp_receipt_links'          => 'boolean',
+        'doctors_see_prices'              => 'boolean',
+        'desk_prices_lenses'              => 'boolean',
         'trial_started_at'                => 'date',
     ];
 

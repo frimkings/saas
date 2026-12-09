@@ -5,6 +5,7 @@ namespace App\Livewire;
 use Livewire\Component;
 use Livewire\Attributes\On;
 use App\Support\Clinical\PrescriptionLines;
+use App\Services\Clinical\DeskLensRequests;
 use App\Models\Product;
 use App\Models\SaleItem;
 use App\Models\Sales;
@@ -55,6 +56,8 @@ class POSComponent extends Component
     // Frame editing on prescription carts
     public $hasPrescriptionCart        = false;
     public $prescriptionConsultationId = null;
+    /** Search box of "Lens for this prescription" (Settings → Prescribing → front desk chooses the lens). */
+    public string $deskLensSearch = '';
     #[Locked]
     public $visitClearanceUuid = null;
     public $frameSearchTerm            = '';
@@ -256,7 +259,7 @@ class POSComponent extends Component
             ->limit(300)
             ->get(['id', 'patient_id', 'consultation_id', 'dispensed_by', 'total', 'created_at']);
 
-        return $rows->groupBy('patient_id')->map(function ($items, $patientId) {
+        $queue = $rows->groupBy('patient_id')->map(function ($items, $patientId) {
             $first = $items->first();
 
             return [
@@ -268,8 +271,121 @@ class POSComponent extends Component
                 'items'           => $items->count(),
                 'total'           => (float) $items->sum('total'),
                 'waiting'         => $first->created_at?->diffForHumans(null, true, true),
+                'lens'            => null,
             ];
-        })->values()->take(50)->all();
+        });
+
+        // Glasses whose lens the desk chooses (Settings → Prescribing): "Lens to price", even with nothing else on the bill.
+        foreach (app(DeskLensRequests::class)->pending() as $refraction) {
+            $patientId = (int) $refraction->consultation->patient_id;
+            $lens = $refraction->lensType ?: 'Lens';
+            if ($queue->has($patientId)) {
+                $queue[$patientId] = ['lens' => $lens] + $queue[$patientId];
+                continue;
+            }
+            $queue[$patientId] = [
+                'patient_id'      => $patientId,
+                'consultation_id' => (int) $refraction->consultation_id,
+                'name'            => $refraction->consultation->patient->name ?? 'Patient',
+                'number'          => $refraction->consultation->patient->pxnumber ?? null,
+                'by'              => $refraction->dispensingAuthorizedBy?->name,
+                'items'           => 0,
+                'total'           => 0.0,
+                'waiting'         => $refraction->dispensing_authorized_at?->diffForHumans(null, true, true),
+                'lens'            => $lens,
+            ];
+        }
+
+        return $queue->values()->take(50)->all();
+    }
+
+    /**
+     * "Front desk chooses the lens" (Settings → Prescribing): the prescription on this bill (or the
+     * patient's newest) still waiting for its lens, or null.
+     */
+    public function deskLensRequest(): ?\App\Models\Refractions
+    {
+        if (!$this->patientId || $this->purchaseMode === 'direct') return null;
+
+        return app(DeskLensRequests::class)->forPatient((int) $this->patientId, $this->prescriptionConsultationId ? (int) $this->prescriptionConsultationId : null);
+    }
+
+    /** Stocked lenses for the picker; those named like the doctor's lens type (e.g. "Bifocal") first. */
+    private function deskLensOptions(?\App\Models\Refractions $request): array
+    {
+        if (!$request) return [];
+        $family = strtolower(trim((string) ($request->lensType ?? '')));
+        $words = array_filter(preg_split('/[^a-z0-9]+/', $family) ?: [], fn ($word) => strlen($word) >= 3);
+        $search = strtolower(trim($this->deskLensSearch));
+
+        return Product::with('category')
+            ->inActiveCategory()
+            ->whereHas('category', fn ($category) => $category->where(fn ($c) => $c->where('type', 'lens')->orWhere('name', 'like', '%lens%')))
+            ->where('selling_price', '>', 0)
+            ->inStock()
+            ->when($search !== '', fn ($query) => $query->where('name', 'like', '%'.$search.'%'))
+            ->orderBy('name')
+            ->limit(200)
+            ->get()
+            ->map(fn (Product $product) => [
+                'id'      => $product->id,
+                'name'    => $product->name,
+                'price'   => (float) $product->selling_price,
+                'stock'   => $product->stockLabel(),
+                'matches' => $words !== [] && collect($words)->contains(fn ($word) => str_contains(strtolower($product->name), $word)),
+            ])
+            ->sortByDesc('matches')
+            ->values()
+            ->take(30)
+            ->all();
+    }
+
+    /** The cashier picks the lens for the doctor's prescription: one lens line on that visit's bill. */
+    public function addDeskLens($productId): void
+    {
+        $request = $this->deskLensRequest();
+        if (!$request) {
+            $this->dispatch('notify', ...['type' => 'warning', 'message' => 'This patient has no prescription waiting for a lens.']);
+            return;
+        }
+
+        $product = Product::with('category')->find($productId);
+        if (!$product || !\App\Support\Clinical\PrescribingRules::isLens($product) || !$product->inActiveCategory()) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'Choose a lens from the list.']);
+            return;
+        }
+        if (!$product->canSupply()) {
+            $this->dispatch('notify', ...['type' => 'warning', 'message' => $product->name.' is out of stock.']);
+            return;
+        }
+
+        // The lens belongs to the doctor's visit, so the spectacle order and the receipt follow it.
+        $consultationId = (int) $request->consultation_id;
+        if ((int) $this->prescriptionConsultationId !== $consultationId) {
+            $this->prescriptionConsultationId = $consultationId;
+            $this->visitClearanceUuid = \App\Models\CashierPatientClearance::whereHas('consultation', fn ($query) => $query->whereKey($consultationId))->value('uuid');
+        }
+
+        $key = 'desk_lens_'.$product->id;
+        $this->cart[$key] = [
+            'product_id'        => (int) $product->id,
+            'quantity'          => 1,
+            'frequency'         => null,
+            'duration_value'    => null,
+            'duration_unit'     => null,
+            'eye'               => null,
+            'cart_id'           => null,
+            'from_prescription' => false,
+            'is_frame'          => false,
+            'desk_lens'         => true,
+        ];
+
+        $this->deskLensSearch = '';
+        $this->resetDiscountApprovalForCartChange();
+        $this->calculateTotal();
+        $this->persistCart($key);
+
+        $this->dispatch('notify', ...['type' => 'success', 'message' => $product->name.' added for '.($request->lensType ?: 'the prescription').'.']);
     }
 
     /** "+ Walk-in sale": a direct purchase with the item picker open. */
@@ -531,9 +647,13 @@ class POSComponent extends Component
 
         $this->dispatch('close-pending-carts-modal');
         $this->dispatch('pos-cart-loaded');
+        $lensRequest = $this->deskLensRequest();
         $this->dispatch('notify', ...[
             'type'    => 'success',
-            'message' => count($this->cart) . ' item(s) loaded for ' . $patient->name . '. Proceed with payment.'
+            'message' => $lensRequest && count($this->cart) === 0
+                ? 'Choose the lens for ' . $patient->name . ' (' . ($lensRequest->lensType ?: 'glasses') . ') with the patient.'
+                : count($this->cart) . ' item(s) loaded for ' . $patient->name . '. Proceed with payment.'
+                    . ($lensRequest ? ' The lens is still to choose.' : '')
         ]);
     }
 
@@ -602,9 +722,11 @@ class POSComponent extends Component
         if ($this->patientId && $this->needsPrescription($product)) {
             $this->dispatch('notify', ...[
                 'type'    => 'warning',
-                'message' => $this->prescriptionConsultationId
+                'message' => \App\Support\Clinical\PrescribingRules::isLens($product) && $this->deskLensRequest()
+                    ? 'Choose the lens under "Lens for this prescription" on the bill.'
+                    : ($this->prescriptionConsultationId
                     ? $product->name . ' comes from the doctor. To change a drug or lens, or its quantity, ask the doctor to update the prescription on the patient\'s file.'
-                    : $product->name . ' needs a doctor\'s prescription. The doctor adds it on the patient\'s file, then it loads here.',
+                    : $product->name . ' needs a doctor\'s prescription. The doctor adds it on the patient\'s file, then it loads here.'),
             ]);
             return;
         }
@@ -1998,7 +2120,9 @@ class POSComponent extends Component
                 if ($item->product && (int) $item->quantity > 0 && $item->product->canSupply((int) $item->quantity)) {
                     // A doctor's line is locked here; one the desk added (even on the visit) can be taken off.
                     $fromPrescription = !empty($item->consultation_id) && $item->consultation_id != 0
-                        && PrescriptionLines::addedByPrescriber($item->dispensed_by);
+                        && PrescriptionLines::addedByPrescriber($item->dispensed_by)
+                        // With the front desk choosing lenses, a lens line is the desk's to swap (even one added by an owner who also prescribes).
+                        && !(\App\Support\Clinical\PrescribingRules::deskPricesLenses() && \App\Support\Clinical\PrescribingRules::isLens($item->product));
                     $categoryName     = strtolower($item->product->category->name ?? '');
                     $this->cart['cart_' . $item->id] = [
                         'product_id'       => $item->product_id,
@@ -2030,6 +2154,11 @@ class POSComponent extends Component
         // Store the consultation_id from any prescription item so cashier-added frames use it
         $prescriptionItem = $items->first(fn ($i) => !empty($i->consultation_id) && $i->consultation_id != 0);
         $this->prescriptionConsultationId = $prescriptionItem ? $prescriptionItem->consultation_id : null;
+        // Glasses whose lens the desk chooses (Settings → Prescribing): the bill belongs to that visit even before any line is on it.
+        if (!$this->prescriptionConsultationId && $this->patientId && $this->purchaseMode !== 'direct') {
+            $this->prescriptionConsultationId = app(DeskLensRequests::class)
+                ->forPatient((int) $this->patientId, $consultationId ? (int) $consultationId : null)?->consultation_id;
+        }
         $this->visitClearanceUuid = $this->prescriptionConsultationId
             ? \App\Models\CashierPatientClearance::whereHas('consultation', fn ($query) => $query->whereKey($this->prescriptionConsultationId))->value('uuid')
             : null;
@@ -3043,8 +3172,11 @@ class POSComponent extends Component
             : null;
 
         $waitingQueue = $this->waitingQueue();
+        $deskLensRequest = $this->deskLensRequest();
+        $deskLensOptions = $this->deskLensOptions($deskLensRequest);
 
         return view('livewire.pos-component', compact(
+            'deskLensRequest', 'deskLensOptions',
             'patientVisit',
             'clinicSettings',
             'cartProducts', 'linePrices', 'discountBlocked', 'canCheckout', 'totalPaid',

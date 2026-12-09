@@ -271,7 +271,7 @@ window.printReceiptFromDom = function(event) {
         <div class="pos-topbar__actions">
             <div class="pos-chip"><i class="fas fa-user-circle"></i> {{ Auth::user()->name }}</div>
             <div class="pos-chip"><i class="fas fa-clock"></i> <span id="currentTime"></span></div>
-            <x-guide-tour page="clinic.pos" :context="['raise' => $this->canRaisePrices(), 'whatsapp' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled()]" />
+            <x-guide-tour page="clinic.pos" :context="['raise' => $this->canRaisePrices(), 'deskLens' => \App\Support\Clinical\PrescribingRules::deskPricesLenses(), 'whatsapp' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled()]" />
             <button class="pos-topbtn" data-tour="pos-doctor-carts" wire:click="loadAllPendingCarts" {{ $purchaseMode === 'direct' ? 'disabled' : '' }}>
                 <i class="fas fa-layer-group"></i>
                 <span>Doctor Carts</span>
@@ -314,6 +314,9 @@ window.printReceiptFromDom = function(event) {
                         <span class="pos-queue__name">{{ $waiting['name'] }}</span>
                         <span class="pos-queue__meta"><span>{{ $waiting['number'] }}</span><span>{{ $waiting['waiting'] }}</span></span>
                         <span class="pos-queue__meta"><span>{{ $waiting['by'] ? 'From '.$waiting['by'] : '' }} · {{ $waiting['items'] }} {{ \Illuminate\Support\Str::plural('item', $waiting['items']) }}</span><strong>{{ number_format($waiting['total'], 2) }}</strong></span>
+                        @if($waiting['lens'] ?? null)
+                            <span class="mt-1 inline-flex w-fit items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800"><i class="fas fa-glasses" aria-hidden="true"></i> Lens to price: {{ $waiting['lens'] }}</span>
+                        @endif
                     </button>
                 @empty
                     <div class="pos-queue__empty"><i class="fas fa-mug-hot"></i><br>No one is waiting. Carts the doctors send appear here.</div>
@@ -563,8 +566,39 @@ window.printReceiptFromDom = function(event) {
                     </div>
                 @endif
 
+                {{-- Lens for this prescription (Settings → Prescribing): the doctor named the lens type, the desk picks the lens and price with the patient. --}}
+                @if($deskLensRequest)
+                    <div class="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3" data-tour="pos-desk-lens">
+                        <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                            <span class="text-sm font-semibold text-amber-900"><i class="fas fa-glasses mr-1" aria-hidden="true"></i> Lens for this prescription</span>
+                            <span class="text-xs text-amber-800">
+                                Doctor asked for: <b>{{ $deskLensRequest->lensType ?: 'glasses' }}</b>
+                                @if($deskLensRequest->pd) · P.D. {{ $deskLensRequest->pd }}@endif
+                                @if($deskLensRequest->dispensingAuthorizedBy) · {{ $deskLensRequest->dispensingAuthorizedBy->name }}@endif
+                            </span>
+                        </div>
+                        <input type="search" class="ui-input ui-input-sm mt-2 !w-full" placeholder="Search lenses…" aria-label="Search lenses"
+                               wire:model.live.debounce.300ms="deskLensSearch">
+                        <div class="mt-2 max-h-56 space-y-1 overflow-y-auto">
+                            @forelse($deskLensOptions as $lens)
+                                <button type="button" wire:key="desk-lens-{{ $lens['id'] }}" wire:click="addDeskLens({{ $lens['id'] }})"
+                                        class="flex w-full items-center justify-between gap-2 rounded border bg-white px-2 py-1.5 text-left text-sm hover:border-teal-500 hover:bg-teal-50 {{ $lens['matches'] ? 'border-amber-300' : 'border-slate-200' }}">
+                                    <span class="min-w-0">
+                                        <span class="block truncate font-medium text-slate-800">{{ $lens['name'] }}</span>
+                                        <span class="text-[11px] text-slate-500">{{ $lens['stock'] }}@if($lens['matches']) · <span class="font-semibold text-amber-800">matches {{ $deskLensRequest->lensType }}</span>@endif</span>
+                                    </span>
+                                    <span class="shrink-0 whitespace-nowrap font-semibold text-teal-700">{{ currency() }} {{ number_format($lens['price'], 2) }}</span>
+                                </button>
+                            @empty
+                                <p class="text-xs text-slate-600">{{ $deskLensSearch !== '' ? 'No lens matches "'.$deskLensSearch.'".' : 'No lenses in stock with a price. Add them on the Products page (Lenses).' }}</p>
+                            @endforelse
+                        </div>
+                        <small class="mt-2 block text-[11px] text-amber-800">One lens per prescription. It goes on this visit's bill; remove it with × to choose another before payment.</small>
+                    </div>
+                @endif
+
                 {{-- Add Frame panel — visible only when a prescription cart is loaded --}}
-                @if($hasPrescriptionCart)
+                @if($hasPrescriptionCart || $prescriptionConsultationId)
                 <div class="pos-frame-adder" x-show="frame" x-cloak>
                     <div class="pos-frame-adder__header">
                         <i class="fas fa-glasses mr-1"></i>
@@ -616,7 +650,7 @@ window.printReceiptFromDom = function(event) {
                         <i class="fas" :class="picker ? 'fa-chevron-up' : 'fa-plus'"></i>
                         <span x-text="picker ? 'Hide items' : 'Add item'">Add item</span>
                     </button>
-                    @if($hasPrescriptionCart)
+                    @if($hasPrescriptionCart || $prescriptionConsultationId)
                         <button type="button" class="pos-additem-btn pos-additem-btn--ghost" @click="frame = !frame; $nextTick(() => frame && document.querySelector('.pos-frame-adder__input')?.focus())">
                             <i class="fas fa-glasses"></i> <span x-text="frame ? 'Hide frame search' : 'Add frame'">Add frame</span>
                         </button>

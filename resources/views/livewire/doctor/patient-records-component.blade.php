@@ -204,7 +204,7 @@
                             Patient Consultation History
                         </div>
                         <div style="position:relative;display:flex;align-items:center;gap:8px;">
-                            <x-guide-tour page="clinic.patient-history" :context="['documents' => $canDocuments]" class="ui-button-sm" />
+                            <x-guide-tour page="clinic.patient-history" :context="['documents' => $canDocuments, 'hidePrices' => ! \App\Support\Clinical\PrescribingRules::showPricesToMe(), 'deskLens' => \App\Support\Clinical\PrescribingRules::deskPricesLenses()]" class="ui-button-sm" />
                             <div class="search-box" data-tour="hx-search">
                                 <i class="fas fa-search search-box__icon"></i>
                                 <input type="text" wire:model.live.debounce.300ms="searchTerm" aria-label="Search past records" class="search-box__input" placeholder="Search records..." @focus="historyView='records'">
@@ -1073,6 +1073,8 @@
                     </div>
                     <div class="p-5">
                         {{-- Product Search --}}
+                        {{-- Owner switch (Settings → Prescribing): doctors may prescribe without seeing prices. --}}
+                        @php $showPrices = \App\Support\Clinical\PrescribingRules::showPricesToMe(); @endphp
                         <div class="relative mb-2">
                             <input type="text" wire:model.live.debounce.400ms="productSearch" aria-label="Search drugs and items"
                                 class="ui-input ui-input-sm" placeholder="Type product name..."
@@ -1094,9 +1096,11 @@
                                                             Stock: {{ $product->made_to_order ? 'Made to order' : $product->quantity }}
                                                         </span>
                                                     </div>
+                                                    @if($showPrices)
                                                     <span class="shrink-0 whitespace-nowrap text-xs font-semibold text-teal-700">
                                                         {{ currency() }} {{ number_format($product->selling_price, 2) }}
                                                     </span>
+                                                    @endif
                                                 </li>
                                             @endforeach
                                         </ul>
@@ -1193,6 +1197,7 @@
                         @endif
                     </div>
                           <div class="">
+                        @php $showPrices ??= \App\Support\Clinical\PrescribingRules::showPricesToMe(); @endphp
                         @if(count($productsList) > 0)
                             <div class="ui-table-wrap" style="max-height: 260px; overflow-y: auto;">
                                 <table class="ui-table ui-table-sm mb-0" style="font-size: 12px;">
@@ -1204,8 +1209,12 @@
                                             <th width="14%" class="py-1">Eye <small class="text-slate-500">(Drugs)</small></th>
                                             <th width="17%" class="py-1">Frequency <small class="text-slate-500">(Drugs)</small></th>
                                             <th width="15%" class="py-1">Duration <small class="text-slate-500">(Drugs)</small></th>
+                                            @if($showPrices)
                                             <th width="10%" class="py-1">Price</th>
                                             <th width="16%" class="py-1">Total</th>
+                                            @else
+                                            <th width="16%" class="py-1">Status</th>
+                                            @endif
                                             <th width="5%" class="py-1 text-center">Action</th>
                                         </tr>
                                     </thead>
@@ -1385,10 +1394,12 @@
                                                     @endif
                                                 </td>
                                                 
+                                                @if($showPrices)
                                                 <td class="py-1 px-1 align-middle"><small class="font-semibold" style="font-size: 11px;">{{ currency() }} {{ number_format($item['price'], 2) }}</small></td>
+                                                @endif
                                                 <td class="py-1 px-1 align-middle">
                                                     @if($isOthers && ! $isSettled)
-                                                        <strong class="text-teal-700 font-semibold" style="font-size: 12px;">{{ currency() }} {{ number_format($billableLineTotal, 2) }}</strong>
+                                                        @if($showPrices)<strong class="text-teal-700 font-semibold" style="font-size: 12px;">{{ currency() }} {{ number_format($billableLineTotal, 2) }}</strong>@endif
                                                         <small class="block text-slate-500" style="font-size: 9px;" title="Only the doctor who prescribed it can change or remove it">Another doctor's</small>
                                                     @elseif($isLocked)
                                                         @if($isRefunded)
@@ -1398,9 +1409,11 @@
                                                         @elseif($isPurchased)
                                                             <span class="inline-flex items-center rounded text-xs font-semibold bg-sky-100 text-sky-800 px-1.5 py-0.5" style="font-size: 9px;"><i class="fas fa-pause-circle"></i> On Hold</span>
                                                         @endif
-                                                        <small class="block text-slate-500" style="font-size: 9px;">({{ currency() }} {{ number_format($item['total'] ?? 0, 2) }})</small>
-                                                    @else
+                                                        @if($showPrices)<small class="block text-slate-500" style="font-size: 9px;">({{ currency() }} {{ number_format($item['total'] ?? 0, 2) }})</small>@endif
+                                                    @elseif($showPrices)
                                                         <strong class="text-teal-700 font-semibold" style="font-size: 12px;">{{ currency() }} {{ number_format($billableLineTotal, 2) }}</strong>
+                                                    @else
+                                                        <small class="text-slate-500" style="font-size: 10px;">To pay at the front desk</small>
                                                     @endif
                                                 </td>
                                                 
@@ -1418,10 +1431,11 @@
                                                 </td>
                                             </tr>
                                             @if($isDrug)
-                                                @include('livewire.doctor.partials.drug-note-row', ['list' => 'products', 'index' => $index, 'line' => $item, 'locked' => $isLocked, 'colspan' => 8])
+                                                @include('livewire.doctor.partials.drug-note-row', ['list' => 'products', 'index' => $index, 'line' => $item, 'locked' => $isLocked, 'colspan' => $showPrices ? 8 : 7])
                                             @endif
                                         @endforeach
                                     </tbody>
+                                    @if($showPrices)
                                     <tfoot class="bg-slate-50 sticky-bottom" style="bottom: 0;">
                                         <tr>
                                             <th colspan="7" class="text-right py-1 align-middle" style="font-size: 11px;">New Prescription Total:</th>
@@ -1432,6 +1446,7 @@
                                             </th>
                                         </tr>
                                     </tfoot>
+                                    @endif
                                 </table>
                             </div>
                         @elseif(empty($outsideDrugs))

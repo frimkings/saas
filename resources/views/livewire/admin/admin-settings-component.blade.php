@@ -22,6 +22,12 @@
             </a>
         </li>
         <li class="">
+            <a class="block px-3 py-2 {{ $activeTab === 'prescribing' ? 'active' : '' }}"
+               wire:click.prevent="setTab('prescribing')" href="#">
+                <i class="fas fa-prescription mr-1"></i> Prescribing
+            </a>
+        </li>
+        <li class="">
             <a class="block px-3 py-2 {{ $activeTab === 'reminders' ? 'active' : '' }}"
                wire:click.prevent="setTab('reminders')" href="#">
                 <i class="fas fa-bell mr-1"></i> Reminders
@@ -61,6 +67,8 @@
             @livewire('admin.clinic-links-component', [], key('tab-links'))
         @elseif($activeTab === 'receipts')
             @livewire('admin.receipt-settings-component', [], key('tab-receipts'))
+        @elseif($activeTab === 'prescribing')
+            @livewire('admin.prescribing-settings-component', [], key('tab-prescribing'))
         @elseif($activeTab === 'reminders')
             @livewire('admin.reminder-settings-component', [], key('tab-reminders'))
         @elseif($activeTab === 'discounts')
