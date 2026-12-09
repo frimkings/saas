@@ -1,20 +1,24 @@
 **Ad: Laravel gave me $100 in Cloud credits for writing this post, but the views are my own.**
 
-I'm an optometrist. Most days I'm in a consulting room in Ghana, checking eyes and writing prescriptions. In the gaps, and often late at night, I write the software that eye clinics and opticals use to run their day: patient records, consultations, optical orders, stock and payments.
+I'm an optometrist in Ghana. Most days I'm in a consulting room, checking eyes and writing prescriptions. Around that, I write the software that eye clinics and opticals use to run their day: patient records, consultations, optical orders, stock and payments.
 
-I never set out to be a developer. I definitely never wanted to be a sysadmin.
+I never set out to be a developer, and I never wanted to be a sysadmin.
 
-So for years my software lived offline, on a Windows PC in each clinic. I had three reasons. Internet in a lot of clinics here isn't reliable. The servers I had access to weren't reliable either, and a clinic can't send patients home because a server is down. And honestly, I didn't want to run my own hosting: patching servers, babysitting queue workers and cron, sorting out backups and SSL, and being the one who gets the call when something breaks halfway through a consultation. I already have a day job.
+For years my software lived offline, installed on a computer in each clinic. Going online meant choosing a host, and I didn't know which hosting provider suited Laravel best. Network delays made hosted apps feel unreliable. And I didn't want to spend my time maintaining a server.
+
+Offline had its own cost, though. Every fix had to be repeated on every clinic's computer. When I upgraded to Laravel 13, I spent at least an hour on each of my 15 offline installations. That was the straw that broke the camel's back.
+
+My own clinic felt it too. As the owner, I need to know what's going on at the clinic when I'm out of the office. With the offline setup, that meant sacrificing one computer as a server that was always on, and reaching the clinic's data through AnyDesk.
 
 ## What changed with Laravel Cloud
 
-Laravel Cloud took most of that off my plate. I push to `main` on GitHub, and Cloud builds and deploys. SSL, the CDN, DDoS protection, the MySQL database and the scheduler are settings on one screen, not servers I have to look after. Today alone I shipped five releases in four hours without opening an SSH session once. The hours I was afraid hosting would eat go back into the product, and into my patients.
+My first deploy to Laravel Cloud was just smooth. It felt like magic. I push to `main` on GitHub, and Cloud builds and deploys. SSL, the CDN, DDoS protection, the MySQL database and the scheduler are settings on one screen, not servers I look after. Today I shipped five releases in four hours without opening an SSH session. For the clinics on the hosted version, an upgrade like Laravel 13 is now one deploy, not an hour per clinic.
 
-The clinics noticed. When I started, two clinics were on the hosted version. Now there are 15, because they find it more reliable and more secure. Another 20 are waiting to move over from their offline installs.
+My own clinic was the first to move online. I can check what's happening there from anywhere, without a dedicated server computer or AnyDesk. Today 15 clinics are on the hosted version, because they find it more reliable and more secure. Another 20 are waiting to move from their offline installs.
 
-Honestly, the pay-as-you-go billing is what makes this work for me. I only pay for what the app actually uses, so I'm in control of my server costs, and I can pass that on. My Starter plan is GH₵100 a month, about $9. A lot of the clinics that sign up had been priced out by other software vendors. Now they can afford proper clinic software too.
+What hooked me was the pay-as-you-go billing. On Laravel Cloud's Starter plan, I paid zero dollars to begin with. I only pay for what the app actually uses, so I'm in control of my server costs, and I can pass that on. My own Starter plan for clinics is GH₵100 a month, about $9. A lot of the clinics that sign up had been priced out by other software vendors. Now they can afford proper clinic software too.
 
-That's a nice problem to have, but it changes the maths. More clinics means more data and more traffic, and Cloud bills for the time your app is awake. This post is about how I got my app, database and queue worker to sleep while the clinics are closed, so I'm not paying for empty hours. I didn't add any new infrastructure. It came down to the scheduler, one config file and a handful of environment variables.
+More clinics means more data and more traffic, and Cloud bills for the time your app is awake. This post is about how I got my app, database and queue worker to sleep while the clinics are closed, so I'm not paying for empty hours. I didn't add any new infrastructure. It came down to the scheduler, one config file and a handful of environment variables.
 
 ![The Laravel Cloud canvas for my app at 21:36: the App cluster asleep for 25 minutes and the MySQL database asleep for 10](/images/blog/cloud-canvas-app-and-database-asleep.jpg)
 
@@ -30,7 +34,7 @@ One flag decides which mode you're in. It lives in `config/tenancy.php`:
 
 When it's on, every model is scoped to the active clinic and branch. If the app can't work out which clinic you belong to, the scopes fail closed and you see nothing. With patient records, that's the only kind of failure I'm comfortable with.
 
-The flag also made the switch-over a lot less nerve-racking. I deployed the new migrations with it off, so clinics carried on as normal. Then I ran `php artisan tenancy:reconcile --json` to check that every user and record had landed in one clinic with a Main Branch. Patient counts, stock and money totals had to match before and after. Only once they did would I flip the flag, clear the config and restart the workers.
+The flag also made the switch-over less risky. I deployed the new migrations with it off, so clinics carried on as normal. Then I ran `php artisan tenancy:reconcile --json` to check that every user and record had landed in one clinic with a Main Branch. Patient counts, stock and money totals had to match before and after. Only once they did would I flip the flag, clear the config and restart the workers.
 
 Almost everything else in this post hangs off that same flag.
 
@@ -40,7 +44,7 @@ The offline app does a lot on a timer: SMS reminders, recalls, billing runs, and
 
 At every deploy, Cloud runs `php artisan schedule:list`, saves the cron times, and wakes a sleeping environment whenever a task is due. The [scheduled tasks docs](https://laravel.com/cloud/docs/scheduled-tasks) explain how. Waking the app wakes the database too, and you pay for the time both are up. So an innocent every-minute heartbeat means the app never sleeps at all.
 
-My first instinct was to wrap things in `->between('7:00', '18:00')`. It doesn't help. That filter runs inside the app, so Cloud still wakes it every minute just so the app can say "not now".
+The obvious fix is Laravel's `->between('7:00', '18:00')`. It doesn't help. That filter runs inside the app, so Cloud still wakes it every minute just so the app can say "not now".
 
 What works is putting the hours into the cron expression itself. I wrote a small `HostedSchedule` class that builds the cron strings:
 
@@ -137,7 +141,7 @@ The database was the bottleneck, not the app. A year of 20 busy clinics comes to
 
 Cold starts are real. The first dashboard after sign-in took 2.6 seconds locally with an empty database cache. On Cloud, that's what the first person in the morning sees while the app wakes up.
 
-The biggest one: my own polling was keeping the app awake. Every open tab pings `/pulse` every 20 seconds for notifications. With about six tabs open for ten hours, that's around 11,000 requests per clinic per day, far more than real page views. Scale to zero can't do much for you if your own frontend knocks on the door every few seconds.
+The biggest one: my own polling was keeping the app awake. Every open tab pings `/pulse` every 20 seconds for notifications. With about six tabs open for ten hours, that's around 11,000 requests per clinic per day, far more than real page views. Scale to zero can't save anything while your own frontend sends a request every few seconds.
 
 The fixes turned out to be small. Polling now drops to once a minute after five idle minutes, and speeds back up on the next click or keypress. I added five composite indexes, such as `(clinic_id, branch_id, created_at)` on payments. Totals for closed months are kept for up to 30 minutes instead of being recalculated every time, and the cash book shows one row per day for long periods.
 
