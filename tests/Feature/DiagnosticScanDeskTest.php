@@ -266,6 +266,40 @@ class DiagnosticScanDeskTest extends TestCase
         $this->assertNotNull($unbilled);
     }
 
+    /** Mark done (9 Dec 2026): ticked paid orders are scanned and reported in one go; others are skipped. */
+    public function test_ticked_paid_orders_are_marked_done_in_one_go(): void
+    {
+        $service = app(ScanOrderService::class);
+        $order = fn (string $name) => $service->create(['patient_id' => $this->patient($name)->id, 'source' => 'self', 'items' => [['diagnostic_scan_id' => $this->vft->id]]]);
+        $toScan = $order('ToScan Tom');
+        $toReport = $order('ToReport Rita');
+        $unbilled = $order('Unbilled Una');
+        $done = $order('Done Dan');
+        foreach ([$toScan, $toReport, $done] as $paid) $service->checkout($paid->fresh(), [['method' => 'cash', 'amount' => 200]]);
+        $service->markScanned($toReport->fresh());
+        $scannedAt = $toReport->fresh()->scanned_at;
+        $service->markDone($done->fresh());
+        $this->assertSame('reported', $done->fresh()->status);
+
+        // Only paid orders still open get a tick box.
+        $page = Livewire::test(ScanDeskComponent::class)->call('setStage', 'all')
+            ->assertSeeHtml('aria-label="Tick '.$toScan->order_number.'"')->assertSeeHtml('aria-label="Tick '.$toReport->order_number.'"')
+            ->assertDontSeeHtml('aria-label="Tick '.$unbilled->order_number.'"')->assertDontSeeHtml('aria-label="Tick '.$done->order_number.'"');
+
+        // A tick slipped onto an unbilled or finished order is skipped, not forced through.
+        $page->set('picked', [(string) $toScan->id, (string) $toReport->id, (string) $unbilled->id, (string) $done->id])
+            ->call('markPickedDone')->assertSet('picked', [])->assertSee('2 orders marked scanned and reported. 2 skipped: not paid yet, or already done.');
+
+        $this->assertSame(['reported', 'reported', 'registered'], [$toScan->fresh()->status, $toReport->fresh()->status, $unbilled->fresh()->status]);
+        $this->assertNotNull($toScan->fresh()->scanned_at);
+        $this->assertSame($this->user->id, $toScan->fresh()->reported_by);
+        $this->assertEquals($scannedAt, $toReport->fresh()->scanned_at, 'A step already done keeps its time.');
+
+        // Nothing left to tick: the bar goes.
+        $page->call('setStage', 'open')->assertDontSee('Tick all paid on this page');
+        $page->set('picked', [(string) $unbilled->id])->call('markPickedDone')->assertSee('Nothing marked: only paid orders');
+    }
+
     /** Receipt by WhatsApp (owner switch, 5 Dec 2026): any desk user sends a billed order's receipt. */
     public function test_a_billed_order_receipt_goes_by_whatsapp_when_the_owner_allows_it(): void
     {

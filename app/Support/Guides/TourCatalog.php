@@ -39,7 +39,7 @@ final class TourCatalog
         'clinic.claims' => 1,
         'clinic.receivables' => 2,
         'clinic.insurer-payments' => 1,
-        'clinic.scans' => 6,
+        'clinic.scans' => 7,
         'clinic.optical-sent' => 6,
         'clinic.spectacles' => 6,
         'clinic.optical-owed' => 1,
@@ -513,6 +513,7 @@ final class TourCatalog
             ['target' => 'scan-desk-tiles', 'title' => 'What needs doing', 'body' => 'Orders still to bill, scans still to do and reports still to write.'],
             ['target' => 'scan-new-order', 'title' => 'A new scan order', 'body' => 'Find the patient or register them (you are warned when the phone number is already on file), say who referred them, ask whether they agree to share their results with that clinic, and add the scans. Then take the payment: in full, or part now and the rest on Outstanding Balances. A discount can be given up to your clinic till limit; for a bigger one a Manager or the Owner takes the payment. An insured patient\'s insurer pays its share by its cover rules (Insurers → Cover rules), the patient pays the rest, and a claim goes to Insurance Claims.'],
             ['target' => 'scan-stages', 'title' => 'Work lists', 'body' => 'To bill, to scan and to report. Open an order to take its payment, add the result files, mark it scanned and reported, and send the results to the referring clinic when the patient agreed.'],
+            ['target' => 'scan-mark-done', 'title' => 'Mark done', 'body' => 'Scans already done and handed over? Tick the paid orders and Mark done: they are marked scanned and reported in one go, and leave the Needs attention list.'],
             ['target' => 'scan-tab-catalogue', 'title' => 'Scan catalogue', 'body' => $manager
                 ? 'The scans you offer, their price (per eye or per scan) and the commission a referrer earns on each.'
                 : 'The scans you offer and their price. A manager sets them.'],

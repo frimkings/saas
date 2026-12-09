@@ -68,6 +68,8 @@ class ScanDeskComponent extends Component
     public string $discountType = 'fixed';
     public string $discountValue = '';
     public string $cancelReason = '';
+    /** Orders ticked on the list for Mark done. */
+    public array $picked = [];
 
     public function updated($property): void
     {
@@ -96,6 +98,7 @@ class ScanDeskComponent extends Component
     {
         abort_unless(array_key_exists($stage, self::STAGES), 422);
         $this->stage = $stage;
+        $this->picked = [];
         $this->resetPage();
     }
 
@@ -313,6 +316,19 @@ class ScanDeskComponent extends Component
     public function markReported(): void
     {
         $this->step(fn ($service, $order) => $service->markReported($order));
+    }
+
+    /** Ticked paid orders: scanned and reported in one go. */
+    public function markPickedDone(): void
+    {
+        $this->writable();
+        if ($this->picked === []) return;
+        $result = app(ScanOrderService::class)->markDoneMany($this->picked);
+        $this->picked = [];
+        $this->dispatch('scan-order-step')->to(ScanResultsComponent::class);
+        session()->flash($result['done'] ? 'success' : 'error', $result['done']
+            ? $result['done'].' '.($result['done'] === 1 ? 'order' : 'orders').' marked scanned and reported.'.($result['skipped'] ? ' '.$result['skipped'].' skipped: not paid yet, or already done.' : '')
+            : 'Nothing marked: only paid orders still to scan or report can be marked done.');
     }
 
     public function undoStep(): void

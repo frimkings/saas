@@ -358,6 +358,8 @@ refund voiding, payroll totals), following the existing `tests/Feature` style.
   source); top referring doctors (partner doctors and ours); turnaround (paid → reported, reported →
   sent, average hours); partners with no referral in 60 days. CSV download `frontdesk.scans.report`.
   No PDF yet.
+- **Mark done** (2026-12-09): tick paid orders on the Scan Desk list and Mark done: `markDoneMany()` marks each
+  scanned and reported in one go (a step already done keeps its stamps); unbilled, cancelled or done orders are skipped.
 - **Needs Attention** (clinic list, add-on on): `scan_unreported` (paid 2+ days ago, not reported) and
   `scan_unsent` (reported 4+ hours ago, patient agreed, not sent). Subject type `scan_order`; done /
   snooze work as for other items. Commission still owed after month end is not an item: it is a
