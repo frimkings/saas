@@ -43,7 +43,7 @@ final class TourCatalog
         'clinic.optical-sent' => 6,
         'clinic.spectacles' => 6,
         'clinic.optical-owed' => 1,
-        'clinic.patient-history' => 6,
+        'clinic.patient-history' => 7,
         'clinic.consultation' => 3,
         'platform.dashboard' => 2,
         'platform.clinics' => 1,
@@ -107,10 +107,13 @@ final class TourCatalog
         return $tour + ['version' => self::version($tour['key']) ?? 1];
     }
 
-    /** The patient's file as the doctor opens it: the History summary, and the visit tabs worked left to right (28 Nov 2026). */
+    /** The patient's file as the doctor opens it: the History summary, and the visit tabs worked left to right (28 Nov 2026).
+     *  Redesigned Previous Visits (10 Dec 2026, 'redesign' in the context): last visit, key facts, one row per visit. */
     private static function clinicPatientHistory(array $c = []): array
     {
         $docs = (bool) ($c['documents'] ?? false);
+        $new = (bool) ($c['redesign'] ?? false);
+        $charts = (bool) ($c['charts'] ?? false);
         $flow = $docs ? 'Consultation, Refraction, Management, then Clinical Documents for scans' : 'Consultation, Refraction, then Management';
         return ['key' => 'clinic.patient-history', 'title' => 'Patient file', 'steps' => [
             ['title' => 'The patient\'s file', 'body' => 'Everything about this patient in one place: past visits, prescriptions, refractions and scans, and today\'s visit. Here is a quick look round.'],
@@ -120,8 +123,14 @@ final class TourCatalog
             ['target' => 'emr-tab-management', 'title' => 'Management: the plan', 'body' => 'Glasses and drugs for the cashier, the next appointment and routine eye exam, scans and referral letters, and the management note: what the patient was told, printed on the visit card. It stays open after the consultation locks, so a follow-up can still be booked days later. The note itself locks after 24 hours: then add a signed addendum under it.'],
             ($c['hidePrices'] ?? false) ? ['title' => 'No prices here', 'body' => 'Your clinic has chosen not to show prices to doctors. Choose the drugs and lenses as usual; the front desk sees the prices and takes the payment.'] : null,
             ($c['deskLens'] ?? false) ? ['title' => 'Glasses: name the lens type', 'body' => 'On the Refraction tab, tick Spectacle dispensing required, enter the P.D. and choose the lens type, for example just Bifocal under "Lens type only". The front desk then chooses the exact lens and its price with the patient at the till.'] : null,
-            ['target' => 'hx-summary', 'title' => 'At a glance', 'body' => 'General health, eye disease risks worth watching, the latest refraction and allergies, from the patient\'s past visits.'],
-            ['target' => 'hx-views', 'title' => 'More history', 'body' => 'Charts & Refraction History shows the eye pressure and vision trends'.($docs ? ', Diagnostic Scans the uploaded scans and documents,' : ',').' and Past Encounters & Records every earlier visit with its diagnoses: Open Consultation to read it or carry on with it.'],
+            $new ? ['target' => 'hx-last-visit', 'title' => 'Last visit first', 'body' => 'What happened last time: the complaint, diagnoses, eye pressure and vision with the change since the visit before'.($charts ? ' and a small trend line (click it for the full chart)' : '').', what was prescribed, the management note and the next appointment.'] : null,
+            $new
+                ? ['target' => 'hx-summary', 'title' => 'Key facts', 'body' => 'Eye disease risks, high eye pressure, allergies and other alerts, and general health, on one line. Only what applies to this patient is shown.']
+                : ['target' => 'hx-summary', 'title' => 'At a glance', 'body' => 'General health, eye disease risks worth watching, the latest refraction and allergies, from the patient\'s past visits.'],
+            $new
+                ? ['target' => 'hx-views', 'title' => 'More history', 'body' => 'Visits lists every earlier visit'.($charts ? ', Charts shows the eye pressure and vision trends (it opens first for patients with glaucoma or high eye pressure)' : '').', Glasses Rx each prescription with what changed'.($docs ? ', and Diagnostic Scans the uploaded scans and documents' : '').'.']
+                : ['target' => 'hx-views', 'title' => 'More history', 'body' => 'Charts & Refraction History shows the eye pressure and vision trends'.($docs ? ', Diagnostic Scans the uploaded scans and documents,' : ',').' and Past Encounters & Records every earlier visit with its diagnoses: Open Consultation to read it or carry on with it.'],
+            $new ? ['target' => 'hx-visits', 'title' => 'One row per visit', 'body' => 'Click a visit to open its findings, what was prescribed and the plan, with Open consultation and the prints. Eye pressure over 21 is in red. The filters narrow the list to glaucoma visits, high pressure, glasses prescriptions, or hide empty visits imported from other software.'] : null,
             ['target' => 'hx-search', 'title' => 'Find an old visit', 'body' => 'Search past visits by complaint or notes.'],
             ['target' => 'px-actions', 'title' => 'Print or follow over time', 'body' => 'Download the medical record as a PDF, or open the clinical timeline to see every visit in order.'],
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here. The Consultation tab has its own tour.'],

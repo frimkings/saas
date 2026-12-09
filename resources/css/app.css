@@ -3,6 +3,7 @@
 @import 'tailwindcss/utilities';
 @import './patient-records.css';
 @import './patient-alerts.css';
+@import './history-redesign.css';
 @import './clinic-ui.css';
 @import './sidebar.css';
 @import './ui-dark.css';

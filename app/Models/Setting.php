@@ -89,6 +89,7 @@ class Setting extends Model
         'patient_alerts_enabled',
         'patient_alerts_require_ack',
         'patient_alerts_front_desk',
+        'history_classic_layout',
         'whatsapp_phone_number_id',
         'whatsapp_access_token',
         'whatsapp_appt_template',
@@ -147,6 +148,7 @@ class Setting extends Model
         'patient_alerts_enabled'          => 'boolean',
         'patient_alerts_require_ack'      => 'boolean',
         'patient_alerts_front_desk'       => 'boolean',
+        'history_classic_layout'          => 'boolean',
         'trial_started_at'                => 'date',
     ];
 

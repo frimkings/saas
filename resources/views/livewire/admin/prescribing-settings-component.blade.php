@@ -66,6 +66,18 @@
                     </div>
                 </div>
 
+                <div class="mb-5" data-tour="settings-history-layout">
+                    <div class="flex items-center gap-2">
+                        <input type="checkbox" wire:model="history_classic_layout" id="historyClassicLayout" class="rounded border-slate-300 text-teal-700">
+                        <label for="historyClassicLayout" class="font-semibold">Use the classic Previous Visits layout</label>
+                    </div>
+                    <small class="mt-1 block text-xs text-slate-500">
+                        The Previous Visits tab opens on the last visit (complaint, diagnosis, IOP and VA with their trend, drugs, plan and review date),
+                        with one row per visit underneath. Tick this to go back to the earlier layout with the large visit cards and the charts first.
+                        Nothing recorded changes either way.
+                    </small>
+                </div>
+
                 <button type="submit" class="ui-button ui-button-primary ui-button-sm">
                     <i class="fas fa-save mr-1"></i> Save prescribing settings
                 </button>

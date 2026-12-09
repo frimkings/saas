@@ -54,6 +54,8 @@ class PatientRecordsComponent extends Component
 
     // Search
     public $searchTerm = null;
+    /** Previous Visits list filter (redesigned layout): '', 'glaucoma', 'high_iop', 'rx' or 'hide_empty'. */
+    public string $historyFilter = '';
 
     // Patient & Clearance
     public $patient;
@@ -1330,6 +1332,44 @@ public function deleteAppointment($appointmentId)
      * What the patient was prescribed before, newest first: earlier prescriptions here (cart items of other
      * consultations) and drugs from the clinic's previous software, matched to a product by name when one exists.
      */
+    public function updatedSearchTerm(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedHistoryFilter(): void
+    {
+        if (! in_array($this->historyFilter, ['', 'glaucoma', 'high_iop', 'rx', 'hide_empty'], true)) {
+            $this->historyFilter = '';
+        }
+        $this->resetPage();
+    }
+
+    /** Whether this clinic kept the Previous Visits layout from before the 10 Dec 2026 redesign. */
+    private function historyClassic(): bool
+    {
+        return (bool) (Setting::getSettings()?->history_classic_layout ?? false);
+    }
+
+    /** What each listed visit prescribed (drugs, lenses, outside drugs), by consultation id, in two queries. */
+    private function historyVisitItems(array $consultationIds): array
+    {
+        if ($consultationIds === []) return [];
+        $items = [];
+        Cart::withoutGlobalScope('branch')->whereIn('consultation_id', $consultationIds)->where('patient_id', $this->patient->id)
+            ->with('product:id,name')->orderBy('id')->get()
+            ->each(function ($cart) use (&$items) {
+                $items[$cart->consultation_id][] = ['name' => $cart->product?->name ?? 'Product no longer listed', 'directions' => DrugCourse::directions($cart)];
+            });
+        \App\Models\OutsidePrescription::withoutGlobalScope('branch')->whereIn('consultation_id', $consultationIds)->where('patient_id', $this->patient->id)
+            ->orderBy('id')->get()
+            ->each(function ($rx) use (&$items) {
+                $items[$rx->consultation_id][] = ['name' => $rx->name, 'directions' => DrugCourse::directions($rx), 'outside' => true];
+            });
+
+        return $items;
+    }
+
     public function getPreviousMedicationsProperty(): \Illuminate\Support\Collection
     {
         if (!$this->patient) return collect();
@@ -3725,9 +3765,20 @@ public function deleteAppointment($appointmentId)
             DB::flushQueryLog();
             DB::enableQueryLog();
         }
+        $historyClassic = $this->activeTab === 'history' && $this->historyClassic();
         $patientRecords = $this->activeTab === 'history'
             ? Consultations::chart($this->clearance->patient_id)
                 ->with(['diagnoses:id,name', 'user:id,name', 'refraction.lensOrder', 'branch:id,name'])
+                ->when(! $historyClassic && $this->historyFilter !== '', function ($query) {
+                    match ($this->historyFilter) {
+                        'glaucoma' => $query->whereHas('diagnoses', fn ($d) => $d->where('name', 'like', '%glaucoma%')),
+                        'high_iop' => $query->where(fn ($q) => $q->where('IOPOD', '>', 21)->orWhere('IOPOS', '>', 21)),
+                        'rx' => $query->whereHas('refraction'),
+                        'hide_empty' => $query->where(fn ($q) => $q->whereHas('diagnoses')->orWhereNotNull('IOPOD')->orWhereNotNull('IOPOS')
+                            ->orWhere(fn ($c) => $c->whereNotNull('chiefComplaint')->where('chiefComplaint', '!=', '')->where('chiefComplaint', 'not like', 'Not recorded%'))),
+                        default => null,
+                    };
+                })
                 ->when($this->searchTerm, fn($query) =>
                     $query->where(function ($searchQuery) {
                         $searchQuery->where('chiefComplaint', 'like', "%{$this->searchTerm}%")
@@ -3752,8 +3803,25 @@ public function deleteAppointment($appointmentId)
             ? \App\Models\PatientLegacyPayment::where('patient_id', $this->patient->id)->orderByDesc('paid_at')->get()
             : collect();
         $latestHistoryVisit = $this->activeTab === 'history'
-            ? Consultations::chart($this->patient->id)->latest()->first()
+            ? Consultations::chart($this->patient->id)->with(['diagnoses:id,name', 'user:id,name', 'branch:id,name'])->latest()->first()
             : null;
+        // Redesigned Previous Visits: the last visit's prescribed items and the visit before it (for the IOP change),
+        // and what each visit on this page prescribed.
+        $historyRedesign = $this->activeTab === 'history' && ! $historyClassic;
+        $lastVisitItems = [];
+        $visitItems = [];
+        $previousIopVisit = null;
+        if ($historyRedesign) {
+            $pageIds = $patientRecords->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $visitItems = $this->historyVisitItems(array_values(array_unique(array_merge($pageIds, $latestHistoryVisit ? [(int) $latestHistoryVisit->id] : []))));
+            $lastVisitItems = $latestHistoryVisit ? ($visitItems[$latestHistoryVisit->id] ?? []) : [];
+            $previousIopVisit = $latestHistoryVisit
+                ? Consultations::chart($this->patient->id)->where('id', '!=', $latestHistoryVisit->id)
+                    ->where('created_at', '<=', $latestHistoryVisit->created_at)
+                    ->where(fn ($q) => $q->whereNotNull('IOPOD')->orWhereNotNull('IOPOS'))
+                    ->latest()->first(['id', 'IOPOD', 'IOPOS', 'created_at'])
+                : null;
+        }
 
         // The visits a document can be filed under (the visit list above is only loaded on History).
         $documentVisits = $this->activeTab === 'bills'
@@ -3770,7 +3838,7 @@ public function deleteAppointment($appointmentId)
             ? AuditTrail::with('user:id,name')->where('patient_id', $this->patient->id)->latest()->limit($this->auditLimit)->get()
             : collect();
 
-        $upcomingAppointment = $this->activeTab === 'prescription'
+        $upcomingAppointment = in_array($this->activeTab, ['prescription', 'history'], true)
             ? Appointments::where('patient_id', $this->patient->id)
                 ->where('scheduled_at', '>=', now())
                 ->whereNotIn('status', ['Seen', 'Missed', 'Done', 'Cancelled', 'Canceled'])
@@ -3824,7 +3892,7 @@ public function deleteAppointment($appointmentId)
             DB::disableQueryLog();
         }
 
-        return view('livewire.doctor.patient-records-component', compact('patientRecords', 'documentVisits', 'searchResults', 'clinicalTrendData', 'eyeDiseaseRiskFlags', 'patientDocuments', 'auditTrails', 'upcomingAppointment', 'lensOptions', 'historyRefractions', 'historyDocuments', 'latestHistoryVisit', 'legacyPayments', 'previousMedications', 'canCharts', 'canClinicalPdfs', 'canDocuments', 'canAppointments', 'canReferrals', 'canVitals', 'latestVitals'))
+        return view('livewire.doctor.patient-records-component', compact('patientRecords', 'documentVisits', 'searchResults', 'clinicalTrendData', 'eyeDiseaseRiskFlags', 'patientDocuments', 'auditTrails', 'upcomingAppointment', 'lensOptions', 'historyRefractions', 'historyDocuments', 'latestHistoryVisit', 'legacyPayments', 'previousMedications', 'historyClassic', 'lastVisitItems', 'visitItems', 'previousIopVisit', 'canCharts', 'canClinicalPdfs', 'canDocuments', 'canAppointments', 'canReferrals', 'canVitals', 'latestVitals'))
             ->layout('layouts.clinic', ['menu' => 'doctor']);
     }
 }

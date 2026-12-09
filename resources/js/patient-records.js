@@ -83,6 +83,16 @@ function renderPatientClinicalTrendCharts() {
         return;
     }
 
+    // Redesigned Previous Visits (data-layout="new"): fewer date labels, Snellen-only VA axis, red IOP dots above 21.
+    const dataElement = document.getElementById('clinical-trend-data');
+    const tidy = !!(dataElement && dataElement.dataset.layout === 'new');
+    const xTicks = tidy
+        ? { font: { size: 10 }, color: '#94A3B8', autoSkip: true, maxTicksLimit: 8, maxRotation: 0 }
+        : { font: { size: 10 }, color: '#94A3B8' };
+    const iopDot = function (fallback) {
+        return tidy ? function (ctx) { return ctx.raw > 21 ? '#DC2626' : fallback; } : fallback;
+    };
+
     const vaCanvas = document.getElementById('visualAcuityTrendChart');
     const iopCanvas = document.getElementById('iopTrendChart');
 
@@ -156,7 +166,7 @@ function renderPatientClinicalTrendCharts() {
                 scales: {
                     x: {
                         grid: { color: '#F1F5F9' },
-                        ticks: { font: { size: 10 }, color: '#94A3B8' }
+                        ticks: xTicks
                     },
                     y: {
                         reverse: true,
@@ -174,10 +184,11 @@ function renderPatientClinicalTrendCharts() {
                                     '2.3': 'HM', '2.7': 'LP'
                                 };
                                 var key = parseFloat(val).toFixed(1).replace(/\.0$/, '');
+                                if (tidy) return map[key] !== undefined ? map[key] : '';
                                 return map[key] !== undefined ? map[key] + ' (' + val + ')' : val;
                             }
                         },
-                        title: { display: true, text: 'LogMAR  (↑ worse  ↓ better)', font: { size: 10 }, color: '#94A3B8' }
+                        title: { display: true, text: tidy ? 'Snellen (higher = better)' : 'LogMAR  (↑ worse  ↓ better)', font: { size: 10 }, color: '#94A3B8' }
                     }
                 }
             }
@@ -195,7 +206,7 @@ function renderPatientClinicalTrendCharts() {
                         data: trendData.iop.od,
                         borderColor: '#2563EB',
                         backgroundColor: 'rgba(37, 99, 235, 0.07)',
-                        pointBackgroundColor: '#EF4444',
+                        pointBackgroundColor: tidy ? iopDot('#2563EB') : '#EF4444',
                         pointRadius: 4,
                         pointHoverRadius: 6,
                         fill: false,
@@ -207,7 +218,7 @@ function renderPatientClinicalTrendCharts() {
                         data: trendData.iop.os,
                         borderColor: '#059669',
                         backgroundColor: 'rgba(5, 150, 105, 0.07)',
-                        pointBackgroundColor: '#22C55E',
+                        pointBackgroundColor: iopDot('#22C55E'),
                         pointRadius: 4,
                         pointHoverRadius: 6,
                         fill: false,
@@ -243,7 +254,7 @@ function renderPatientClinicalTrendCharts() {
                     }
                 },
                 scales: {
-                    x: { grid: { color: '#F1F5F9' }, ticks: { font: { size: 10 }, color: '#94A3B8' } },
+                    x: { grid: { color: '#F1F5F9' }, ticks: xTicks },
                     y: {
                         grid: { color: '#F1F5F9' },
                         ticks: { beginAtZero: true, suggestedMax: 30, font: { size: 10 }, color: '#94A3B8' },

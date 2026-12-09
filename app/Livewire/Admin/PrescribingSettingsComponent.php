@@ -20,6 +20,7 @@ class PrescribingSettingsComponent extends Component
     public bool $patient_alerts_enabled = false;
     public bool $patient_alerts_require_ack = true;
     public bool $patient_alerts_front_desk = false;
+    public bool $history_classic_layout = false;
 
     public function mount(): void
     {
@@ -31,19 +32,21 @@ class PrescribingSettingsComponent extends Component
     {
         abort_unless(Access::can('settings.manage'), 403);
         $this->validate(['doctors_see_prices' => 'boolean', 'desk_prices_lenses' => 'boolean', 'desk_adds_rx_items' => 'boolean',
-            'patient_alerts_enabled' => 'boolean', 'patient_alerts_require_ack' => 'boolean', 'patient_alerts_front_desk' => 'boolean']);
+            'patient_alerts_enabled' => 'boolean', 'patient_alerts_require_ack' => 'boolean', 'patient_alerts_front_desk' => 'boolean', 'history_classic_layout' => 'boolean']);
 
         $setting = Setting::getSettings();
         $before = ['doctors_see_prices' => (bool) $setting->doctors_see_prices, 'desk_prices_lenses' => (bool) $setting->desk_prices_lenses,
             'desk_adds_rx_items' => (bool) $setting->desk_adds_rx_items,
             'patient_alerts_enabled' => (bool) $setting->patient_alerts_enabled,
             'patient_alerts_require_ack' => (bool) ($setting->patient_alerts_require_ack ?? true),
-            'patient_alerts_front_desk' => (bool) $setting->patient_alerts_front_desk];
+            'patient_alerts_front_desk' => (bool) $setting->patient_alerts_front_desk,
+            'history_classic_layout' => (bool) $setting->history_classic_layout];
         $after = ['doctors_see_prices' => $this->doctors_see_prices, 'desk_prices_lenses' => $this->desk_prices_lenses,
             'desk_adds_rx_items' => $this->desk_adds_rx_items,
             'patient_alerts_enabled' => $this->patient_alerts_enabled,
             'patient_alerts_require_ack' => $this->patient_alerts_require_ack,
-            'patient_alerts_front_desk' => $this->patient_alerts_front_desk];
+            'patient_alerts_front_desk' => $this->patient_alerts_front_desk,
+            'history_classic_layout' => $this->history_classic_layout];
         // Only prescriptions saved from the moment it is turned on wait at the till for a lens.
         $since = $this->desk_prices_lenses
             ? ($before['desk_prices_lenses'] && $setting->desk_prices_lenses_since ? $setting->desk_prices_lenses_since : now())
@@ -65,6 +68,7 @@ class PrescribingSettingsComponent extends Component
         $this->patient_alerts_enabled = (bool) ($setting->patient_alerts_enabled ?? false);
         $this->patient_alerts_require_ack = (bool) ($setting->patient_alerts_require_ack ?? true);
         $this->patient_alerts_front_desk = (bool) ($setting->patient_alerts_front_desk ?? false);
+        $this->history_classic_layout = (bool) ($setting->history_classic_layout ?? false);
     }
 
     public function render()
