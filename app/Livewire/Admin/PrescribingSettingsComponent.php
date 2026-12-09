@@ -30,7 +30,11 @@ class PrescribingSettingsComponent extends Component
         $setting = Setting::getSettings();
         $before = ['doctors_see_prices' => (bool) $setting->doctors_see_prices, 'desk_prices_lenses' => (bool) $setting->desk_prices_lenses];
         $after = ['doctors_see_prices' => $this->doctors_see_prices, 'desk_prices_lenses' => $this->desk_prices_lenses];
-        $setting->update($after);
+        // Only prescriptions saved from the moment it is turned on wait at the till for a lens.
+        $since = $this->desk_prices_lenses
+            ? ($before['desk_prices_lenses'] && $setting->desk_prices_lenses_since ? $setting->desk_prices_lenses_since : now())
+            : null;
+        $setting->update($after + ['desk_prices_lenses_since' => $since]);
         if ($before !== $after) {
             AuditTrail::record('settings.prescribing_changed', 'Prescribing settings changed', $setting, $before, $after);
         }

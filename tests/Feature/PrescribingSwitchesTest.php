@@ -131,6 +131,37 @@ class PrescribingSwitchesTest extends TestCase
         $this->assertSame(0, Cart::where('patient_id', $patient->id)->count());
     }
 
+    public function test_only_prescriptions_saved_after_the_switch_was_turned_on_wait_for_a_lens(): void
+    {
+        $this->startOfflineTrial();
+        Role::firstOrCreate(['name' => 'Super Admin', 'guard_name' => 'web']);
+        $owner = User::factory()->create();
+        $owner->assignRole('Super Admin');
+        $this->actingAs($owner);
+        $glasses = function (string $name, $authorizedAt) use ($owner) {
+            $patient = Patient::factory()->create(['user_id' => $owner->id, 'name' => $name]);
+            $clearance = CashierPatientClearance::create(['user_id' => $owner->id, 'patient_id' => $patient->id, 'clearance_date' => now()->toDateString(), 'payment_status' => 'Paid']);
+            $consultation = Consultations::create(['user_id' => $owner->id, 'patient_id' => $patient->id, 'clearance_id' => $clearance->id, 'chiefComplaint' => 'Blur']);
+            Refractions::create(['user_id' => $owner->id, 'consultation_id' => $consultation->id, 'refractionOD' => '-1.00', 'refractionOS' => '-1.00', 'refractionOD_distance_va' => '6/6', 'refractionOS_distance_va' => '6/6',
+                'dispensing_required' => true, 'dispensing_authorized_at' => $authorizedAt, 'pd' => '62', 'lensType' => 'Bifocal']);
+        };
+        $glasses('Yaw Before Switch', now()->subDays(2));
+
+        Livewire::test(PrescribingSettingsComponent::class)->set('desk_prices_lenses', true)->call('save');
+        $since = Setting::getSettings()->fresh()->desk_prices_lenses_since;
+        $this->assertNotNull($since);
+        $glasses('Abena After Switch', now()->addMinute());
+
+        Livewire::test(POSComponent::class)->assertSee('Abena After Switch')->assertDontSee('Yaw Before Switch');
+
+        // Saving again keeps the date; turning it off clears it.
+        $this->travel(5)->minutes();
+        Livewire::test(PrescribingSettingsComponent::class)->call('save');
+        $this->assertEquals($since->toDateTimeString(), Setting::getSettings()->fresh()->desk_prices_lenses_since->toDateTimeString());
+        Livewire::test(PrescribingSettingsComponent::class)->set('desk_prices_lenses', false)->call('save');
+        $this->assertNull(Setting::getSettings()->fresh()->desk_prices_lenses_since);
+    }
+
     public function test_nothing_waits_for_a_lens_with_the_switch_off(): void
     {
         $this->startOfflineTrial();

@@ -82,6 +82,7 @@ class Setting extends Model
         'insured_receipt_sms',
         'doctors_see_prices',
         'desk_prices_lenses',
+        'desk_prices_lenses_since',
         'whatsapp_phone_number_id',
         'whatsapp_access_token',
         'whatsapp_appt_template',
@@ -133,6 +134,7 @@ class Setting extends Model
         'insured_receipt_sms'             => 'boolean',
         'doctors_see_prices'              => 'boolean',
         'desk_prices_lenses'              => 'boolean',
+        'desk_prices_lenses_since'        => 'datetime',
         'trial_started_at'                => 'date',
     ];
 

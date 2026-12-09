@@ -36,6 +36,14 @@ final class PrescribingRules
         return (bool) ($settings?->desk_prices_lenses ?? false);
     }
 
+    /** When "Front desk chooses the lens" was turned on; earlier prescriptions don't wait at the till. */
+    public static function deskPricesLensesSince(?Setting $settings = null): ?\Carbon\CarbonInterface
+    {
+        $settings ??= Setting::getSettings();
+
+        return self::deskPricesLenses($settings) ? $settings?->desk_prices_lenses_since : null;
+    }
+
     /** A lens product: its category is typed "lens" or named like it (same rule the till uses). */
     public static function isLens(Product $product): bool
     {

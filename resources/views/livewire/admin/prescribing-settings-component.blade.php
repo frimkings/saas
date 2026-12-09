@@ -25,7 +25,8 @@
                     <small class="mt-1 block text-xs text-slate-500">
                         The doctor ticks "Spectacle dispensing required", enters the P.D. and names the lens type, for example just <b>Bifocal</b>,
                         without choosing a priced lens. The patient then shows at the till under "Waiting to pay" with "Lens to price", and the cashier
-                        picks the lens and its price with the patient. One lens per prescription. Left unticked, the doctor chooses the lens product as before.
+                        picks the lens and its price with the patient. One lens per prescription. Only prescriptions saved after you turn this on go to the till this way;
+                        earlier ones are left as they were. Left unticked, the doctor chooses the lens product as before.
                     </small>
                 </div>
 

@@ -28,10 +28,17 @@ class DeskLensRequests
             return collect();
         }
 
+        // Only prescriptions saved since the switch was turned on: older glasses without a lens stay as they were.
+        $from = now()->subDays(self::DAYS);
+        $since = PrescribingRules::deskPricesLensesSince();
+        if ($since && $since->greaterThan($from)) {
+            $from = $since;
+        }
+
         $refractions = Refractions::with(['consultation.patient:id,name,pxnumber', 'dispensingAuthorizedBy:id,name'])
             ->awaitingSpectacleOrder()
             ->whereNotNull('dispensing_authorized_at')
-            ->where('dispensing_authorized_at', '>=', now()->subDays(self::DAYS))
+            ->where('dispensing_authorized_at', '>=', $from)
             ->when($consultationId, fn ($query) => $query->where('consultation_id', $consultationId))
             ->when($patientId, fn ($query) => $query->whereHas('consultation', fn ($c) => $c->where('patient_id', $patientId)))
             ->latest('dispensing_authorized_at')
