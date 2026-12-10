@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Models\PaymentTransaction;
 use App\Models\AuditTrail;
 use App\Models\Cart;
+use App\Models\LensOrder;
 use App\Models\Sales;
 use App\Services\Visits\PatientVisits;
 use App\Support\PaymentMethods;
@@ -159,6 +160,11 @@ class OutstandingBalancesComponent extends Component
         $this->ensurePaymentIdempotencyKey();
 
         $result = DB::transaction(function () use ($saleId, $amount) {
+            // A glasses order keeps its own paid amount: lock it first (same order as the optical
+            // desk takes its payments) so both screens show the same balance afterwards.
+            $lensOrder = LensOrder::withoutGlobalScope('branch')->where('sale_id', $saleId)
+                ->whereNotIn('status', ['Quotation', 'Cancelled'])->lockForUpdate()->first();
+
             // Serialize collections for the same sale. Once this lock is
             // acquired, re-read and validate against the latest committed
             // amount_paid value before recording another payment.
@@ -216,7 +222,13 @@ class OutstandingBalancesComponent extends Component
                 'profit' => $fullyPaid && $heldItems->isNotEmpty() ? $this->recalculateProfit($sale) : $sale->profit,
             ]);
 
-            if ($fullyPaid) {
+            if ($lensOrder) {
+                $lensOrder->paid_amount = round((float) $lensOrder->paid_amount + $amount, 2);
+                $lensOrder->save();
+            }
+
+            // Glasses bills have no clinic cart lines (their product ids are optical ones).
+            if ($fullyPaid && ! $lensOrder) {
                 foreach ($heldItems as $item) {
                     $item->update([
                         'dispensed_quantity' => $item->prescribed_quantity,
@@ -269,12 +281,18 @@ class OutstandingBalancesComponent extends Component
                     .(\App\Models\Branch::withoutGlobalScopes()->whereKey($sale->branch_id)->value('name') ?? 'another branch'), $sale, [], ['amount' => $amount], $sale->patient_id);
             }
 
+            if ($lensOrder) {
+                // Special-order lenses are reported to the owner once the job is paid for.
+                app(\App\Services\OpticalLensAvailabilityService::class)->reportSpecialOrder($lensOrder);
+            }
+
             return [
                 'sale_id' => $sale->id,
                 'fully_paid' => $fullyPaid,
                 'amount' => $amount,
                 'duplicate' => false,
                 'elsewhere' => $elsewhere,
+                'optical' => $sale->business_line === 'optical',
             ];
         });
 
@@ -286,7 +304,8 @@ class OutstandingBalancesComponent extends Component
         ]);
 
         // A bill of another branch: print its till receipt here (its visit receipt belongs to that branch).
-        if ($result['fully_paid'] && ! empty($result['elsewhere'])) {
+        // A glasses bill has no visit receipt (that is the clinic's), so it prints its own till receipt.
+        if ($result['fully_paid'] && (! empty($result['elsewhere']) || ! empty($result['optical']))) {
             $this->dispatch('print-released-receipt', ...['url' => route('cashier.receipt.show', $result['sale_id'])]);
         } elseif ($result['fully_paid']) {
             // With one receipt per visit, settling the balance prints the visit's final receipt.
