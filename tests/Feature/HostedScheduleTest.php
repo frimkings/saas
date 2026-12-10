@@ -154,8 +154,12 @@ class HostedScheduleTest extends TestCase
         $this->assertSame(['10 7 * * *'], $timings['logs:prune']);
         $this->assertSame(['15 8 * * *'], $timings['subscriptions:send-notifications']);
 
-        // Nothing wakes the app before 07:00 or after 18:59, any day.
-        $flat = collect($timings)->flatMap(fn ($crons, $command) => collect($crons)->map(fn ($cron) => [$command, $cron]));
+        // Owners may choose 7 PM for their sales emails (5 Dec 2026): one extra wake at 19:00 for that alone.
+        $this->assertContains('0 19 * * *', $timings['owner:send-summaries']);
+
+        // Nothing else wakes the app before 07:00 or after 18:59, any day.
+        $flat = collect($timings)->flatMap(fn ($crons, $command) => collect($crons)->map(fn ($cron) => [$command, $cron]))
+            ->reject(fn ($task) => $task === ['owner:send-summaries', '0 19 * * *'])->values();
         foreach (['2026-11-21', '2026-11-22'] as $day) { // a Saturday and a Sunday
             for ($minute = Carbon::parse("$day 19:00"); $minute->lt(Carbon::parse("$day 19:00")->addHours(12)); $minute->addMinute()) {
                 foreach ($flat as [$command, $cron]) {
