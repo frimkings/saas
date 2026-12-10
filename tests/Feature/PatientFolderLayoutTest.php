@@ -64,6 +64,29 @@ class PatientFolderLayoutTest extends TestCase
         $this->assertTrue(PlatformSetting::newPatientFolder());
     }
 
+    public function test_an_early_access_clinic_gets_it_before_everyone(): void
+    {
+        $this->ownerOn('clinic-starter');
+        $this->signIn($this->staff('Doctor'));
+        $clinicId = app(\App\Support\Tenancy\TenantContext::class)->clinicId();
+        $this->assertTrue($this->openFolder()->instance()->folderClassic());
+
+        $admin = User::factory()->create(['is_platform_admin' => true]);
+        $doctor = auth()->user();
+        $this->actingAs($admin);
+        Livewire::test(NewUiComponent::class)->call('addEarly', $clinicId)->assertSet('earlyClinics', [$clinicId]);
+        $this->assertTrue(PlatformSetting::newPatientFolder($clinicId));
+        $this->assertFalse(PlatformSetting::newPatientFolder($clinicId + 99999));
+        $this->assertFalse(PlatformSetting::newPatientFolderForEveryone());
+
+        $this->signIn($doctor);
+        $this->assertFalse($this->openFolder()->instance()->folderClassic());
+
+        $this->actingAs($admin);
+        Livewire::test(NewUiComponent::class)->call('removeEarly', $clinicId)->assertSet('earlyClinics', []);
+        $this->assertFalse(PlatformSetting::newPatientFolder($clinicId));
+    }
+
     public function test_new_layout_by_default_and_each_person_switches_for_themselves(): void
     {
         $this->platformSwitch('on');
@@ -72,7 +95,8 @@ class PatientFolderLayoutTest extends TestCase
 
         $folder = $this->openFolder();
         $this->assertFalse($folder->instance()->folderClassic());
-        $folder->assertSee('Classic layout')->call('switchTab', 'prescription')->assertSee('Note to the patient');
+        $folder->assertSee('Classic layout')->call('switchTab', 'prescription')->assertSee('Note to the patient')->assertSee('tour-replay-mg', false)
+            ->call('switchTab', 'refraction')->assertSee('tour-replay-rf', false)->call('switchTab', 'prescription');
 
         $folder->call('toggleClassicFolder');
         $this->assertTrue((bool) $doctor->fresh()->classic_patient_folder);

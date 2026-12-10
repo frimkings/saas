@@ -45,6 +45,9 @@ final class TourCatalog
         'clinic.optical-owed' => 1,
         'clinic.patient-history' => 8,
         'clinic.consultation' => 4,
+        'clinic.refraction' => 1,
+        'clinic.management' => 1,
+        'clinic.documents' => 1,
         'platform.dashboard' => 2,
         'platform.clinics' => 1,
         'platform.plans' => 1,
@@ -99,6 +102,9 @@ final class TourCatalog
             'clinic.optical-owed' => self::clinicOpticalOwed(),
             'clinic.patient-history' => self::clinicPatientHistory($context),
             'clinic.consultation' => self::clinicConsultation($context),
+            'clinic.refraction' => self::clinicRefraction($context),
+            'clinic.management' => self::clinicManagement($context),
+            'clinic.documents' => self::clinicDocuments($context),
             default => str_starts_with($page, 'platform.') && auth()->user()?->is_platform_admin ? self::platform($page) : null,
         };
         if (! $tour) return null;
@@ -162,6 +168,48 @@ final class TourCatalog
             ['target' => 'cx-review', 'title' => 'Review and save', 'body' => 'Check what is filled in, then save. Saving opens '.$next.', so the visit flows on without going back to Previous Visits.'],
             ['target' => 'visit-switch', 'title' => 'Which visit', 'body' => 'The visit you are working on, and whether you can still edit it. Click it to switch to another visit on any tab, without going back to Previous Visits.'],
             ['target' => 'tour-replay-consult', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
+        ]];
+    }
+
+    /** Redesigned Refraction tab (launch 1 Jan 2027): one worksheet in exam order, the Final Rx, dispensing beside it. */
+    private static function clinicRefraction(array $c = []): array
+    {
+        return ['key' => 'clinic.refraction', 'title' => 'Refraction', 'steps' => [
+            ['target' => 'rf-context', 'title' => 'Before you start', 'body' => 'Unaided and pinhole V/A and the complaint from the consultation, and whether glasses are on order from this refraction.'],
+            ['target' => 'rf-worksheet', 'title' => 'One worksheet', 'body' => 'Top to bottom in the order you examine: the current glasses (the last prescription, read only), the objective result, then the subjective, what the patient accepts. Start from these copies a row into the subjective as a starting point; OD→OS copies the right eye to the left.'],
+            ['target' => 'rf-add-age', 'title' => 'ADD for age', 'body' => 'For patients over 40, the usual near additions for their age. One click puts it on both eyes.'],
+            ['target' => 'rf-final', 'title' => 'Final Rx', 'body' => 'The prescription as it prints on the slip and goes to the optical order, with what changed since the current glasses. Switch between minus and plus cylinder to read it either way; nothing saved changes. Eyes that differ by 2 D or more are flagged.'],
+            ['target' => 'rf-dispensing', 'title' => 'Glasses', 'body' => 'Tick Glasses needed, enter the P.D. and choose the lens type. With an ADD, a hint suggests bifocal or progressive. The note buttons add common advice.'.(($c['deskLens'] ?? false) ? ' The front desk chooses the exact lens and price at the till.' : '')],
+            ['target' => 'rf-save', 'title' => 'Save', 'body' => 'This bar stays at the bottom of the screen. Save, or go on to Management. After 24 hours, a change is saved as a correction with a reason, and the earlier values are kept.'],
+            ['target' => 'tour-replay-rf', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
+        ]];
+    }
+
+    /** Redesigned Management tab (launch 1 Jan 2027): progress and Save bar, prescription pad, note | follow-up, visit card preview. */
+    private static function clinicManagement(array $c = []): array
+    {
+        return ['key' => 'clinic.management', 'title' => 'Management', 'steps' => [
+            ['target' => 'mg-bar', 'title' => 'The plan in three steps', 'body' => 'Prescription, note to the patient and follow-up, each ticked once done. Save & send to cashier and Finish stay here at the top.'],
+            ['target' => 'mg-rx', 'title' => 'Write it like a prescription', 'body' => 'Search your stock and click a drug. Each line reads as you would write it: name, form, which eye, how often, how long, then the quantity. Click a dashed word to change it; amber means it still needs filling in. Out of stock or not stocked? Type the name and it goes on the slip to buy at a pharmacy.'.(($c['hidePrices'] ?? false) ? ' Prices are hidden: the front desk sees them.' : '')],
+            ['target' => 'mg-repeat', 'title' => 'Repeat from last visit', 'body' => 'The drugs from the last visit, one click each to add again.'],
+            ['target' => 'mg-alert-check', 'title' => 'Allergy check', 'body' => 'A drug that matches one of the patient\'s allergies asks you for a reason before it is added.'],
+            ['target' => 'mg-note', 'title' => 'Note to the patient', 'body' => 'What the patient was told, printed on the visit card. The buttons add common advice. It locks after 24 hours; then add a signed addendum.'],
+            ['target' => 'mg-followup', 'title' => 'Follow-up', 'body' => 'Book the next appointment with a reminder, or set the routine eye exam date for the recall text.'],
+            ['target' => 'mg-referral', 'title' => 'Scans and referral', 'body' => 'Order scans for the Scan Desk, or write a referral letter filled in from this visit.'],
+            ['target' => 'mg-preview', 'title' => 'What the patient takes home', 'body' => 'The visit card as it will print, from what is saved: check it before you finish.'],
+            ['target' => 'tour-replay-mg', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
+        ]];
+    }
+
+    /** Redesigned Clinical Documents tab (launch 1 Jan 2027): visit checklist, prints, uploads with type and eye, picture gallery. */
+    private static function clinicDocuments(array $c = []): array
+    {
+        return ['key' => 'clinic.documents', 'title' => 'Clinical Documents', 'steps' => [
+            ['target' => 'doc-checklist', 'title' => 'Is the visit finished?', 'body' => 'Green is done, amber still open: click one to go to that tab. Scans ordered without results show here too. Finish visit takes you to the next patient.'],
+            ['target' => 'doc-prints', 'title' => 'Everything to print', 'body' => 'The visit card, spectacle and drug prescriptions, referral letter and the full medical record, in one place. Greyed-out ones have nothing to print for this visit.'],
+            ['target' => 'doc-upload', 'title' => 'Add images and reports', 'body' => 'Pick the type and the eye; the title writes itself, e.g. "OCT · OD · 10 Dec 2026". Choose several files at once, or take a photo on a tablet. They are filed under this visit unless you pick another.'],
+            ['target' => 'doc-gallery', 'title' => 'The patient\'s files', 'body' => 'Pictures grouped by visit, with the eye on each. Filter by type, click one to open it full size, and tick Compare on two images to see them side by side, for example this year\'s fundus beside last year\'s.'],
+            ['target' => 'tour-replay-doc', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];
     }
 

@@ -30,4 +30,35 @@
             <button type="submit" class="ui-button ui-button-primary" wire:loading.attr="disabled" wire:target="save">Save</button>
         </div>
     </form>
+
+    <section class="ui-card grid gap-3 mt-4" style="max-width: 760px" data-tour="newui-early">
+        <div class="ui-card-head" style="margin:0">
+            <div>
+                <h2>Early access</h2>
+                <p>Clinics that get the new patient folder now, before it is on for everyone. Use it for a pilot clinic.</p>
+            </div>
+        </div>
+        @if($liveNow)<small class="ui-hint">It is on for every clinic, so this list makes no difference now.</small>@endif
+        <div class="flex flex-wrap gap-2">
+            @forelse($early as $clinic)
+                <span class="ui-button ui-button-sm" style="cursor:default;background:#16304a;color:#bae6fd">{{ $clinic->name }}
+                    <button type="button" wire:click="removeEarly({{ $clinic->id }})" title="Remove early access" style="margin-left:6px;color:#fb7185">×</button></span>
+            @empty
+                <small class="ui-hint">No clinic has early access.</small>
+            @endforelse
+        </div>
+        <label class="ui-field"><span>Add a clinic</span>
+            <input class="ui-input" type="search" wire:model.live.debounce.300ms="clinicSearch" placeholder="Type at least 2 letters of the clinic name">
+        </label>
+        @if($matches->isNotEmpty())
+            <div class="grid gap-1">
+                @foreach($matches as $clinic)
+                    <button type="button" wire:click="addEarly({{ $clinic->id }})" class="ui-button ui-button-sm" style="justify-content:flex-start">+ {{ $clinic->name }}</button>
+                @endforeach
+            </div>
+        @elseif(mb_strlen(trim($clinicSearch)) >= 2)
+            <small class="ui-hint">No clinic found.</small>
+        @endif
+        <small class="ui-hint">Their staff get the new layout at once; each person can still switch to the classic one from the ••• menu.</small>
+    </section>
 </x-platform.page>

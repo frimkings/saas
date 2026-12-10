@@ -127,6 +127,7 @@
             <div class="ui-section-heading">
                 <h6 class="mb-0 font-semibold"><i class="fas fa-folder-open text-teal-700 mr-1"></i> Patient files <span class="fx-tag">{{ $patientDocumentCount }}</span></h6>
                 <div class="fx-doc-filters">
+                    <x-guide-tour page="clinic.documents" replay="tour-replay-doc" class="ui-button-sm mr-2" />
                     @foreach(['' => 'All', 'fundus_photo' => 'Fundus', 'oct' => 'OCT', 'visual_field' => 'Visual field', 'doc' => 'Letters & reports'] as $value => $label)
                         <button type="button" class="fx-chip" :class="filter === '{{ $value }}' && 'is-on'" @click="filter = '{{ $value }}'">{{ $label }}</button>
                     @endforeach
