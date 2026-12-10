@@ -19,8 +19,31 @@ class PlatformSetting extends Model
 
     protected $fillable = ['key', 'value'];
 
-    /** Whether clinics get the redesigned patient folder: switched on, or its start date has come. Off until set. */
-    public static function newPatientFolder(): bool
+    /** Clinics given the redesigned patient folder before it is on for everyone (early access), comma-separated ids. */
+    public const NEW_PATIENT_FOLDER_EARLY_KEY = 'new_patient_folder_early';
+
+    /**
+     * Whether this clinic (default: the current one) gets the redesigned patient folder: it is on for everyone,
+     * or the clinic has early access.
+     */
+    public static function newPatientFolder(?int $clinicId = null): bool
+    {
+        if (static::newPatientFolderForEveryone()) {
+            return true;
+        }
+        $clinicId ??= app(\App\Support\Tenancy\TenantContext::class)->clinicId();
+
+        return $clinicId !== null && in_array((int) $clinicId, static::newPatientFolderEarlyClinics(), true);
+    }
+
+    /** @return int[] */
+    public static function newPatientFolderEarlyClinics(): array
+    {
+        return array_values(array_filter(array_map('intval', explode(',', (string) static::get(self::NEW_PATIENT_FOLDER_EARLY_KEY, '')))));
+    }
+
+    /** On for every clinic: switched on, or its start date has come. Off until set. */
+    public static function newPatientFolderForEveryone(): bool
     {
         $value = (string) static::get(self::NEW_PATIENT_FOLDER_KEY, 'off');
         if ($value === 'on') {

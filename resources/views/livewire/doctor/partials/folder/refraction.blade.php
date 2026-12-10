@@ -45,7 +45,7 @@
                                 </ul>
                             </div>
                         @endif
-                        <div class="fx-sticky-bar">
+                        <div class="fx-sticky-bar" data-tour="rf-save">
                             @if($consultationID)
                                 <span class="fx-sticky-bar__info">{{ ($refractionMode ?? null) === 'correction' ? 'Saving makes a correction' : (($refractionMode ?? null) === 'new' ? 'Not saved yet' : 'Saved') }}</span>
                                 <button type="button" wire:click="resetRefractionChanges"

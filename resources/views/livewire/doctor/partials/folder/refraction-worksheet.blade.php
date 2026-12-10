@@ -87,6 +87,7 @@
     <div class="ui-section-heading">
         <h6 class="mb-0 font-semibold"><i class="fas fa-table mr-1 text-teal-700"></i> Refraction worksheet</h6>
         <div class="fx-ws-ticks">
+            <x-guide-tour page="clinic.refraction" :context="['deskLens' => \App\Support\Clinical\PrescribingRules::deskPricesLenses()]" replay="tour-replay-rf" class="ui-button-sm" />
             <span class="fx-tick {{ $completeness['objective'] ? 'is-ok' : '' }}">Objective {{ $completeness['objective'] ? '✓' : '○' }}</span>
             <span class="fx-tick {{ $completeness['subjective'] ? 'is-ok' : '' }}">Subjective {{ $completeness['subjective'] ? '✓' : '○' }}</span>
             <span class="fx-tick {{ $completeness['dispensing'] ? 'is-ok' : 'is-warn' }}">Dispensing {{ ($state['dispensing_required'] ?? false) ? ($completeness['dispensing'] ? '✓' : 'needed') : 'optional' }}</span>

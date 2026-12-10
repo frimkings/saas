@@ -48,6 +48,7 @@
         <i class="fas fa-chevron-right fx-mg-sep" aria-hidden="true"></i>
         <span class="fx-mg-step {{ $followSet ? 'is-done' : 'is-need' }}"><b>3</b><span>Follow-up<small>{{ $upcomingAppointment ? $upcomingAppointment->scheduled_at->format('j M Y') : ($patient->next_exam_due_on ? 'Recall '.$patient->next_exam_due_on->format('M Y') : 'Not set') }}</small></span></span>
         <span class="fx-mg-bar__actions">
+            <x-guide-tour page="clinic.management" :context="['hidePrices' => ! $showPrices]" replay="tour-replay-mg" class="ui-button-sm" />
             @if($consultationID && collect($outsideDrugs)->contains(fn ($d) => !empty($d['id'])))
                 <a href="{{ route('doctor.prescription.print', $consultationID) }}" target="_blank" rel="noopener" class="ui-button ui-button-sm ui-button-secondary"><i class="fas fa-print mr-1"></i> Print slip</a>
             @endif
