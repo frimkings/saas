@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Platform;
 
+use App\Models\Clinic;
 use App\Models\PlatformSetting;
 use App\Services\PlatformAuditService;
 use Livewire\Component;
@@ -15,9 +16,13 @@ class NewUiComponent extends Component
 {
     public string $mode = 'off';   // off | on | date
     public string $startsOn = '2027-01-01';
+    /** Clinics that get it before everyone else (early access). */
+    public array $earlyClinics = [];
+    public string $clinicSearch = '';
 
     public function mount(): void
     {
+        $this->earlyClinics = PlatformSetting::newPatientFolderEarlyClinics();
         $value = (string) PlatformSetting::get(PlatformSetting::NEW_PATIENT_FOLDER_KEY, 'off');
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
             [$this->mode, $this->startsOn] = ['date', $value];
@@ -45,8 +50,38 @@ class NewUiComponent extends Component
         });
     }
 
+    public function addEarly(int $clinicId, PlatformAuditService $audit): void
+    {
+        if (! Clinic::whereKey($clinicId)->exists() || in_array($clinicId, $this->earlyClinics, true)) {
+            return;
+        }
+        $this->saveEarly([...$this->earlyClinics, $clinicId], $audit);
+        $this->clinicSearch = '';
+    }
+
+    public function removeEarly(int $clinicId, PlatformAuditService $audit): void
+    {
+        $this->saveEarly(array_values(array_diff($this->earlyClinics, [$clinicId])), $audit);
+    }
+
+    private function saveEarly(array $ids, PlatformAuditService $audit): void
+    {
+        $old = $this->earlyClinics;
+        $this->earlyClinics = array_values(array_unique(array_map('intval', $ids)));
+        PlatformSetting::put([PlatformSetting::NEW_PATIENT_FOLDER_EARLY_KEY => implode(',', $this->earlyClinics)]);
+        $audit->record('PLATFORM_NEW_UI_EARLY_ACCESS', null, ['clinics' => $old], ['clinics' => $this->earlyClinics]);
+    }
+
     public function render()
     {
-        return view('livewire.platform.new-ui-component', ['liveNow' => PlatformSetting::newPatientFolder()])->layout('layouts.platform');
+        $term = trim($this->clinicSearch);
+
+        return view('livewire.platform.new-ui-component', [
+            'liveNow' => PlatformSetting::newPatientFolderForEveryone(),
+            'early' => Clinic::whereIn('id', $this->earlyClinics)->orderBy('name')->get(['id', 'name']),
+            'matches' => mb_strlen($term) >= 2
+                ? Clinic::where('name', 'like', '%'.$term.'%')->whereNotIn('id', $this->earlyClinics)->orderBy('name')->limit(8)->get(['id', 'name'])
+                : collect(),
+        ])->layout('layouts.platform');
     }
 }
