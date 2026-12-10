@@ -111,6 +111,8 @@ class PatientRecordsComponent extends Component
     // Patient document uploads
     public $documentFiles = [];
     public $documentType = 'fundus_photo';
+    /** OD, OS, OU or '' (not about one eye): redesigned Clinical Documents tab. */
+    public $documentEye = '';
     public $documentTitle = '';
     public $documentNotes = '';
     public $documentConsultationId = '';
@@ -610,6 +612,10 @@ public $isEditingAppointment = false;
         if ($tab === 'prescription') {
             $this->loadManagementNote();
         }
+        // Redesigned Clinical Documents: uploads go with the open visit unless another is picked.
+        if ($tab === 'bills' && blank($this->documentConsultationId) && $this->consultationID && ! $this->folderClassic()) {
+            $this->documentConsultationId = (string) $this->consultationID;
+        }
         
         $this->activeTab = $tab;
         $this->resetPage();
@@ -683,7 +689,8 @@ public $isEditingAppointment = false;
         $this->validate([
             'documentFiles' => 'required|array|min:1|max:10',
             'documentFiles.*' => 'file|'.\App\Support\UploadLimits::rule().'|mimes:jpg,jpeg,png,pdf,doc,docx',
-            'documentType' => 'required|in:fundus_photo,oct,visual_field,referral_letter,other',
+            'documentType' => 'required|in:fundus_photo,oct,visual_field,topography,referral_letter,lab_result,other',
+            'documentEye' => 'nullable|in:OD,OS,OU',
             'documentTitle' => 'nullable|string|max:150',
             'documentNotes' => 'nullable|string|max:1000',
             'documentConsultationId' => 'nullable|exists:consultations,id',
@@ -705,7 +712,10 @@ public $isEditingAppointment = false;
                 $failedNames[] = $file->getClientOriginalName();
                 continue;
             }
-            $baseTitle = $this->documentTitle ?: $this->documentTypeLabel($this->documentType);
+            // No title typed: "OCT · OD · 10 Dec 2026" (type, eye, date).
+            $baseTitle = $this->documentTitle ?: implode(' · ', array_filter([
+                $this->documentTypeLabel($this->documentType), $this->documentEye ?: null, now()->format('j M Y'),
+            ]));
             $title = count($this->documentFiles) > 1
                 ? $baseTitle . ' ' . ($index + 1)
                 : $baseTitle;
@@ -715,6 +725,7 @@ public $isEditingAppointment = false;
                 'consultation_id' => $this->documentConsultationId ?: null,
                 'uploaded_by' => Auth::id(),
                 'document_type' => $this->documentType,
+                'eye' => $this->documentEye ?: null,
                 'title' => $title,
                 'notes' => $this->documentNotes ?: null,
                 'file_path' => $path,
@@ -737,7 +748,11 @@ public $isEditingAppointment = false;
         }
         $this->patientDocumentCount += $uploadedCount;
 
-        $this->reset(['documentFiles', 'documentTitle', 'documentNotes', 'documentConsultationId']);
+        $this->reset(['documentFiles', 'documentTitle', 'documentNotes', 'documentConsultationId', 'documentEye']);
+        // The redesigned tab files the next upload under the open visit again; the classic one starts at "General".
+        if (! $this->folderClassic() && $this->consultationID) {
+            $this->documentConsultationId = (string) $this->consultationID;
+        }
         $this->documentType = 'fundus_photo';
         $this->documentUploadKey++;
         $this->resetValidation(['documentFiles', 'documentFiles.*', 'documentType', 'documentTitle', 'documentNotes', 'documentConsultationId']);
@@ -780,7 +795,9 @@ public $isEditingAppointment = false;
             'fundus_photo' => 'Fundus Photo',
             'oct' => 'OCT',
             'visual_field' => 'Visual Field',
+            'topography' => 'Topography',
             'referral_letter' => 'Referral Letter',
+            'lab_result' => 'Lab Result',
             'other' => 'Other Document',
         ][$type] ?? 'Document';
     }
@@ -1345,10 +1362,57 @@ public function deleteAppointment($appointmentId)
         $this->resetPage();
     }
 
-    /** Whether this clinic kept the Previous Visits layout from before the 10 Dec 2026 redesign. */
+    /**
+     * The whole patient folder in its layout from before the Dec 2026 redesign: the person's own choice from the
+     * folder's menu, else the clinic default (Settings → Prescribing).
+     */
+    public function folderClassic(): bool
+    {
+        $mine = auth()->user()?->classic_patient_folder;
+
+        return $mine !== null ? (bool) $mine : (bool) (Setting::getSettings()?->classic_patient_folder ?? false);
+    }
+
     private function historyClassic(): bool
     {
-        return (bool) (Setting::getSettings()?->history_classic_layout ?? false);
+        return $this->folderClassic();
+    }
+
+    /**
+     * What the redesigned folder header and tab bar show: the main diagnosis (the latest visit that has one), the last
+     * visit before the open one, and how far today's visit has got (consultation, refraction, Management items).
+     */
+    private function folderFacts(): array
+    {
+        $patientId = $this->patient->id;
+        $withDiagnosis = Consultations::chart($patientId)->whereHas('diagnoses')->with('diagnoses:id,name')
+            ->latest('created_at')->latest('id')->first(['id', 'created_at']);
+        $lastVisit = $this->previousVisit;
+        $refractionSaved = $this->consultationID
+            ? Refractions::where('consultation_id', $this->consultationID)->exists()
+            : false;
+
+        return [
+            'diagnoses' => $withDiagnosis ? $withDiagnosis->diagnoses->pluck('name')->take(2)->all() : [],
+            'moreDiagnoses' => $withDiagnosis ? max(0, $withDiagnosis->diagnoses->count() - 2) : 0,
+            'lastVisit' => $lastVisit,
+            'consultationSaved' => (bool) $this->consultationID,
+            'refractionSaved' => $refractionSaved,
+            'managementItems' => count($this->productsList) + count($this->outsideDrugs),
+        ];
+    }
+
+    /** "Classic layout" in the folder's menu: this person's own choice, kept for next time. */
+    public function toggleClassicFolder(): void
+    {
+        $user = auth()->user();
+        if (! $user) {
+            return;
+        }
+        $user->forceFill(['classic_patient_folder' => ! $this->folderClassic()])->save();
+        $this->dispatch('notify', ...['type' => 'success', 'message' => $user->classic_patient_folder
+            ? 'Classic layout on. Switch back any time from the ••• menu.'
+            : 'New layout on. The classic one is still in the ••• menu.']);
     }
 
     /** What each listed visit prescribed (drugs, lenses, outside drugs), by consultation id, in two queries. */
@@ -1812,6 +1876,17 @@ public function deleteAppointment($appointmentId)
     public function copyOdNearVaToOs(): void
     {
         $this->state['refractionOS_near_va'] = $this->state['refractionOD_near_va'] ?? null;
+    }
+
+    /** "ADD for age" chips on the redesigned Refraction worksheet: the same near addition for both eyes. */
+    public function setAddBoth(string $value): void
+    {
+        if (! is_numeric($value) || (float) $value < 0.25 || (float) $value > 4) {
+            return;
+        }
+        $add = sprintf('%.2f', (float) $value);
+        $this->state['subjective_od_add'] = $add;
+        $this->state['subjective_os_add'] = $add;
     }
 
     public function applyRefractionPreset(string $preset): void
@@ -3838,7 +3913,10 @@ public function deleteAppointment($appointmentId)
             ? AuditTrail::with('user:id,name')->where('patient_id', $this->patient->id)->latest()->limit($this->auditLimit)->get()
             : collect();
 
-        $upcomingAppointment = in_array($this->activeTab, ['prescription', 'history'], true)
+        $folderClassic = $this->folderClassic();
+        $folderFacts = $folderClassic ? [] : $this->folderFacts();
+
+        $upcomingAppointment = (! $folderClassic || in_array($this->activeTab, ['prescription', 'history'], true))
             ? Appointments::where('patient_id', $this->patient->id)
                 ->where('scheduled_at', '>=', now())
                 ->whereNotIn('status', ['Seen', 'Missed', 'Done', 'Cancelled', 'Canceled'])
@@ -3892,7 +3970,7 @@ public function deleteAppointment($appointmentId)
             DB::disableQueryLog();
         }
 
-        return view('livewire.doctor.patient-records-component', compact('patientRecords', 'documentVisits', 'searchResults', 'clinicalTrendData', 'eyeDiseaseRiskFlags', 'patientDocuments', 'auditTrails', 'upcomingAppointment', 'lensOptions', 'historyRefractions', 'historyDocuments', 'latestHistoryVisit', 'legacyPayments', 'previousMedications', 'historyClassic', 'lastVisitItems', 'visitItems', 'previousIopVisit', 'canCharts', 'canClinicalPdfs', 'canDocuments', 'canAppointments', 'canReferrals', 'canVitals', 'latestVitals'))
+        return view('livewire.doctor.patient-records-component', compact('patientRecords', 'documentVisits', 'searchResults', 'clinicalTrendData', 'eyeDiseaseRiskFlags', 'patientDocuments', 'auditTrails', 'upcomingAppointment', 'lensOptions', 'historyRefractions', 'historyDocuments', 'latestHistoryVisit', 'legacyPayments', 'previousMedications', 'historyClassic', 'lastVisitItems', 'visitItems', 'previousIopVisit', 'canCharts', 'canClinicalPdfs', 'canDocuments', 'canAppointments', 'canReferrals', 'canVitals', 'latestVitals', 'folderClassic', 'folderFacts'))
             ->layout('layouts.clinic', ['menu' => 'doctor']);
     }
 }

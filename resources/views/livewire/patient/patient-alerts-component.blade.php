@@ -22,6 +22,35 @@
         </div>
     @endif
 
+    @if($mode === 'bar')
+        {{-- Redesigned patient folder: a blinking red bar while there are alerts, one quiet line when there are none.
+             "Seen" stops the blinking for this patient on this computer for the rest of the day. --}}
+        @if($alerts->isNotEmpty())
+            @php $hasCritical = $alerts->contains(fn ($a) => $a->isCritical()); @endphp
+            <div class="pa-bar {{ $hasCritical ? 'pa-bar--critical' : 'pa-bar--info' }}" role="alert" data-tour="px-alerts"
+                x-data="{ key: 'pa-seen-{{ $patientId }}-{{ now()->toDateString() }}', seen: false, init(){ try { this.seen = localStorage.getItem(this.key) === '1' } catch (e) {} }, markSeen(){ this.seen = true; try { localStorage.setItem(this.key, '1') } catch (e) {} } }"
+                :class="{ 'pa-bar--seen': seen }">
+                <i class="fas fa-exclamation-triangle pa-bar__icon" aria-hidden="true"></i>
+                <div class="pa-bar__items">
+                    @foreach($alerts as $alert)
+                        <span class="pa-bar__item {{ $alert->isCritical() ? 'is-critical' : 'is-info' }}" title="{{ $alert->typeLabel() }}{{ $alert->details ? ' — '.$alert->details : '' }}">
+                            <strong>{{ $alert->typeLabel() }}: {{ $alert->title }}</strong>@if($alert->details) <small>({{ Str::limit($alert->details, 60) }})</small>@endif
+                        </span>
+                    @endforeach
+                </div>
+                <span class="pa-bar__actions">
+                    <button type="button" x-show="!seen" @click="markSeen()" class="pa-bar__link">Seen, stop blinking</button>
+                    @if($canAdd)<button type="button" wire:click="openManage" class="pa-bar__link">Edit alerts</button>@endif
+                </span>
+            </div>
+        @else
+            <div class="pa-bar-none" data-tour="px-alerts">
+                <i class="fas fa-shield-alt" aria-hidden="true"></i> No allergies or conditions recorded
+                @if($canAdd) · <button type="button" wire:click="openManage" class="pa-bar__link">Add</button>@endif
+            </div>
+        @endif
+    @endif
+
     @if($mode === 'banner')
         @if($alerts->isNotEmpty())
             <div class="pa-banner" role="alert">
@@ -37,7 +66,7 @@
     @endif
 
     {{-- Pop-up on opening the record: once per visit per person, again if alerts change. --}}
-    @if($mode === 'header' && $showPopup && $alerts->isNotEmpty())
+    @if(in_array($mode, ['header', 'bar'], true) && $showPopup && $alerts->isNotEmpty())
         @teleport('body')
         <div class="pa-overlay" role="dialog" aria-modal="true" aria-labelledby="pa-popup-title" data-tour="px-alerts-popup">
             <div class="pa-dialog">
@@ -68,7 +97,7 @@
     @endif
 
     {{-- Add / resolve: a dialog from the header (teleported to <body> so no sticky bar covers it), inline at the front desk. --}}
-    @if($mode === 'header' && $showManage)
+    @if(in_array($mode, ['header', 'bar'], true) && $showManage)
         @teleport('body')
             <div class="pa-overlay" role="dialog" aria-modal="true" aria-labelledby="pa-manage-title" wire:click.self="closeManage">
                 <div class="pa-dialog pa-dialog--wide">

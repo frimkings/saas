@@ -38,3 +38,22 @@
 @keyframes pa-blink { 0%, 100% { background: #dc2626; box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); } 50% { background: #fca5a5; color: #7f1d1d; box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); } }
 @media (prefers-reduced-motion: reduce) { .pa-alert-btn--blink { animation: none; } }
 .pa-overlay { z-index: 1000; }
+
+/* Redesigned patient folder (Dec 2026): the alerts bar under the header. Blinks until someone presses "Seen". */
+.pa-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-radius: 10px; padding: 8px 14px; margin-top: 8px; border: 1px solid #fecaca; background: #fef2f2; color: #7f1d1d; animation: pa-bar-blink 1.2s ease-in-out infinite; }
+.pa-bar--info { border-color: #fde68a; background: #fffbeb; color: #78350f; animation-name: pa-bar-blink-info; }
+.pa-bar__icon { color: #dc2626; font-size: 15px; animation: pa-icon-blink 1.2s step-end infinite; }
+.pa-bar--info .pa-bar__icon { color: #d97706; }
+.pa-bar__items { display: flex; flex-wrap: wrap; gap: 4px 14px; min-width: 0; }
+.pa-bar__item.is-critical strong { color: #b91c1c; }
+.pa-bar__item.is-info strong { color: #92400e; }
+.pa-bar__item small { color: inherit; opacity: .8; }
+.pa-bar__actions { margin-left: auto; display: flex; gap: 12px; }
+.pa-bar__link { background: none; border: 0; padding: 0; font-size: 12px; text-decoration: underline; color: inherit; cursor: pointer; }
+.pa-bar--seen, .pa-bar--seen .pa-bar__icon { animation: none; }
+.pa-bar-none { font-size: 12px; color: #94a3b8; padding: 6px 2px 0; }
+.pa-bar-none .pa-bar__link { color: #2563eb; text-decoration: none; }
+@keyframes pa-bar-blink { 0%, 100% { background: #fef2f2; border-color: #fecaca; box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); } 50% { background: #fee2e2; border-color: #dc2626; box-shadow: 0 0 0 4px rgba(220, 38, 38, .18); } }
+@keyframes pa-bar-blink-info { 0%, 100% { border-color: #fde68a; box-shadow: 0 0 0 0 rgba(217, 119, 6, 0); } 50% { border-color: #d97706; box-shadow: 0 0 0 4px rgba(217, 119, 6, .15); } }
+@keyframes pa-icon-blink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
+@media (prefers-reduced-motion: reduce) { .pa-bar, .pa-bar__icon { animation: none; } }

@@ -6,9 +6,41 @@ use PHPUnit\Framework\TestCase;
 
 class ConsultationInterfaceRegressionTest extends TestCase
 {
+    /** The patient folder view with one layout's tab partials (10 Dec 2026: classic and redesigned layouts in partials). */
+    private static function folderView(string $layout): string
+    {
+        $root = dirname(__DIR__, 2).'/resources/views/livewire/doctor';
+        $view = file_get_contents($root.'/patient-records-component.blade.php');
+        $history = $root.'/partials/'.($layout === 'folder' ? 'history-redesign' : 'history-classic').'.blade.php';
+        foreach ([...glob($root.'/partials/'.$layout.'/*.blade.php'), $history] as $file) {
+            $view .= "
+".file_get_contents($file);
+        }
+
+        return $view;
+    }
+
+    public function test_the_redesigned_folder_keeps_the_same_bindings(): void
+    {
+        $view = self::folderView('folder');
+        $component = file_get_contents(dirname(__DIR__, 2).'/app/Livewire/Doctor/PatientRecordsComponent.php');
+
+        $this->assertStringContainsString("'livewire.doctor.partials.folder.", $view);
+        $this->assertStringContainsString('wire:model.live.debounce.400ms="diagnosisSearch"', $view);
+        $this->assertStringContainsString('wire:model.live.debounce.400ms="productSearch"', $view);
+        $this->assertStringContainsString('wire:click="resetRefractionChanges"', $view);
+        $this->assertStringContainsString("@include('livewire.doctor.partials.folder.refraction-worksheet')", $view);
+        $this->assertStringContainsString('wire:click="savePrescription"', $view);
+        $this->assertStringContainsString('wire:submit="uploadPatientDocument"', $view);
+        $this->assertStringContainsString('wire:click="toggleClassicFolder"', $view);
+        $this->assertStringContainsString('consultation-step-nav', $view);
+        $this->assertStringContainsString('consultation-error-toast', $view);
+        $this->assertStringContainsString('public function folderClassic(): bool', $component);
+    }
+
     public function test_the_structured_consultation_interface_does_not_revert_to_legacy_controls(): void
     {
-        $view = file_get_contents(dirname(__DIR__, 2).'/resources/views/livewire/doctor/patient-records-component.blade.php');
+        $view = self::folderView('folder-classic');
 
         $this->assertStringContainsString('consultation-step-nav', $view);
         $this->assertStringContainsString('odq-chip-picker', $view);
@@ -41,7 +73,7 @@ class ConsultationInterfaceRegressionTest extends TestCase
     public function test_patient_record_assets_and_searches_remain_optimized(): void
     {
         $root = dirname(__DIR__, 2);
-        $view = file_get_contents($root.'/resources/views/livewire/doctor/patient-records-component.blade.php');
+        $view = self::folderView('folder-classic');
         $component = file_get_contents($root.'/app/Livewire/Doctor/PatientRecordsComponent.php');
         $cssEntry = file_get_contents($root.'/resources/css/app.css');
         $jsEntry = file_get_contents($root.'/resources/js/app.js');
@@ -72,7 +104,7 @@ class ConsultationInterfaceRegressionTest extends TestCase
     public function test_the_structured_refraction_interface_is_complete_and_legacy_markup_is_removed(): void
     {
         $root = dirname(__DIR__, 2);
-        $view = file_get_contents($root.'/resources/views/livewire/doctor/patient-records-component.blade.php');
+        $view = self::folderView('folder-classic');
         $partial = file_get_contents($root.'/resources/views/livewire/doctor/partials/structured-refraction-fields.blade.php');
         $component = file_get_contents($root.'/app/Livewire/Doctor/PatientRecordsComponent.php');
 

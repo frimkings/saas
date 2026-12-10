@@ -42,7 +42,7 @@ class PatientAlertsComponent extends Component
         // Only a patient of this clinic (Patient is clinic-scoped).
         $this->patientId = Patient::findOrFail($patientId)->id;
         $this->mode = $mode;
-        if ($mode === 'header' && PatientAlerts::needsPopup($patientId)) {
+        if (in_array($mode, ['header', 'bar'], true) && PatientAlerts::needsPopup($patientId)) {
             $this->showPopup = true;
         }
     }

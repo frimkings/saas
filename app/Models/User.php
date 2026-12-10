@@ -60,6 +60,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'must_change_password'       => 'boolean',
         'sidebar_collapsed'          => 'boolean',
         'sidebar_hint_seen_at'       => 'datetime',
+        'classic_patient_folder'     => 'boolean',
     ];
 
     /**

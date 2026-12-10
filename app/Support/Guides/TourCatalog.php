@@ -43,8 +43,8 @@ final class TourCatalog
         'clinic.optical-sent' => 6,
         'clinic.spectacles' => 6,
         'clinic.optical-owed' => 1,
-        'clinic.patient-history' => 7,
-        'clinic.consultation' => 3,
+        'clinic.patient-history' => 8,
+        'clinic.consultation' => 4,
         'platform.dashboard' => 2,
         'platform.clinics' => 1,
         'platform.plans' => 1,
@@ -108,7 +108,8 @@ final class TourCatalog
     }
 
     /** The patient's file as the doctor opens it: the History summary, and the visit tabs worked left to right (28 Nov 2026).
-     *  Redesigned Previous Visits (10 Dec 2026, 'redesign' in the context): last visit, key facts, one row per visit. */
+     *  Redesigned Previous Visits (10 Dec 2026, 'redesign' in the context): last visit, key facts, one row per visit.
+     *  The redesigned folder came with it: header facts, a blinking alerts bar, ticks on the tabs, the ••• menu with Classic layout. */
     private static function clinicPatientHistory(array $c = []): array
     {
         $docs = (bool) ($c['documents'] ?? false);
@@ -117,9 +118,13 @@ final class TourCatalog
         $flow = $docs ? 'Consultation, Refraction, Management, then Clinical Documents for scans' : 'Consultation, Refraction, then Management';
         return ['key' => 'clinic.patient-history', 'title' => 'Patient file', 'steps' => [
             ['title' => 'The patient\'s file', 'body' => 'Everything about this patient in one place: past visits, prescriptions, refractions and scans, and today\'s visit. Here is a quick look round.'],
-            ['target' => 'px-header', 'title' => 'Who you are seeing', 'body' => 'Name, patient number, age, total visits and, on plans with insurance, whether the patient is insured or pays cash. Ready means today\'s visit is paid and waiting for you.'],
-            ($c['alerts'] ?? false) ? ['target' => 'px-alerts', 'title' => 'Patient alerts', 'body' => 'Allergies and drug resistance in red, chronic conditions and notes in amber. They pop up once per visit when you open the record and stay here on every tab. Click one to add or resolve alerts. Prescribing a drug that matches an allergy asks you for a reason first.'] : null,
-            ['target' => 'emr-tabs', 'title' => 'Work left to right', 'body' => 'A visit goes '.$flow.'. Each Save takes you on to the next tab, so you don\'t come back here in between. No refraction today? Press No refraction today on the Refraction tab. Going back works too: Consultation reopens the visit you just saved.'],
+            $new
+                ? ['target' => 'px-header', 'title' => 'Who you are seeing', 'body' => 'Name, patient number, age and, on plans with insurance, insured or cash. Beside it: the main diagnosis, the last visit, how many visits and the next appointment. The green or amber pill says whether today\'s visit is paid.']
+                : ['target' => 'px-header', 'title' => 'Who you are seeing', 'body' => 'Name, patient number, age, total visits and, on plans with insurance, whether the patient is insured or pays cash. Ready means today\'s visit is paid and waiting for you.'],
+            ($c['alerts'] ?? false) ? ($new
+                ? ['target' => 'px-alerts', 'title' => 'Patient alerts', 'body' => 'Allergies and drug resistance blink in red, chronic conditions and notes in amber, on every tab. Press Seen, stop blinking once you have read them: they stay still for this patient on this computer for the rest of the day. Edit alerts adds or resolves one. Prescribing a drug that matches an allergy asks you for a reason first.']
+                : ['target' => 'px-alerts', 'title' => 'Patient alerts', 'body' => 'Allergies and drug resistance in red, chronic conditions and notes in amber. They pop up once per visit when you open the record and stay here on every tab. Click one to add or resolve alerts. Prescribing a drug that matches an allergy asks you for a reason first.']) : null,
+            ['target' => 'emr-tabs', 'title' => 'Work left to right', 'body' => 'A visit goes '.$flow.'. Each Save takes you on to the next tab, so you don\'t come back here in between. No refraction today? Press No refraction today on the Refraction tab. Going back works too: Consultation reopens the visit you just saved.'.($new ? ' A green tick on a tab means it is saved for this visit, an empty circle that it is not done yet, an orange number how many items are on the prescription.' : '')],
             ['target' => 'emr-tab-management', 'title' => 'Management: the plan', 'body' => 'Glasses and drugs for the cashier, the next appointment and routine eye exam, scans and referral letters, and the management note: what the patient was told, printed on the visit card. It stays open after the consultation locks, so a follow-up can still be booked days later. The note itself locks after 24 hours: then add a signed addendum under it.'],
             ($c['hidePrices'] ?? false) ? ['title' => 'No prices here', 'body' => 'Your clinic has chosen not to show prices to doctors. Choose the drugs and lenses as usual; the front desk sees the prices and takes the payment.'] : null,
             ($c['deskLens'] ?? false) ? ['title' => 'Glasses: name the lens type', 'body' => 'On the Refraction tab, tick Spectacle dispensing required, enter the P.D. and choose the lens type, for example just Bifocal under "Lens type only". The front desk then chooses the exact lens and its price with the patient at the till.'] : null,
@@ -132,7 +137,9 @@ final class TourCatalog
                 : ['target' => 'hx-views', 'title' => 'More history', 'body' => 'Charts & Refraction History shows the eye pressure and vision trends'.($docs ? ', Diagnostic Scans the uploaded scans and documents,' : ',').' and Past Encounters & Records every earlier visit with its diagnoses: Open Consultation to read it or carry on with it.'],
             $new ? ['target' => 'hx-visits', 'title' => 'One row per visit', 'body' => 'Click a visit to open its findings, what was prescribed and the plan, with Open consultation and the prints. Eye pressure over 21 is in red. The filters narrow the list to glaucoma visits, high pressure, glasses prescriptions, or hide empty visits imported from other software.'] : null,
             ['target' => 'hx-search', 'title' => 'Find an old visit', 'body' => 'Search past visits by complaint or notes.'],
-            ['target' => 'px-actions', 'title' => 'Print or follow over time', 'body' => 'Download the medical record as a PDF, or open the clinical timeline to see every visit in order.'],
+            $new
+                ? ['target' => 'folder-menu', 'title' => 'More, and the classic layout', 'body' => 'The ••• button has the medical record PDF and the clinical timeline. Classic layout switches you back to the earlier screens; it is your own choice, and the same menu brings you back to this layout.']
+                : ['target' => 'px-actions', 'title' => 'Print or follow over time', 'body' => 'Download the medical record as a PDF, or open the clinical timeline to see every visit in order.'],
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here. The Consultation tab has its own tour.'],
         ]];
     }
@@ -140,13 +147,17 @@ final class TourCatalog
     /** The Consultation tab: history, examination, diagnosis, then save on to Refraction and Management (9 Dec 2026); Switch visit header and Copy last visit (1 Dec 2026). */
     private static function clinicConsultation(array $c = []): array
     {
+        $new = (bool) ($c['redesign'] ?? false); // redesigned layout (10 Dec 2026): complaints beside V/A, anterior | posterior with IOP
         $next = ($c['documents'] ?? false) ? 'Refraction, then Management, then Clinical Documents' : 'Refraction, then Management';
         return ['key' => 'clinic.consultation', 'title' => 'Consultation', 'steps' => [
-            ['target' => 'cx-steps', 'title' => 'Four parts', 'body' => 'Complaints, Examination, Diagnosis, then Review. The plan (prescription, follow-up, referral) is on the Management tab. Jump to a part here; a red mark shows a part with something missing.'],
+            ['target' => 'cx-steps', 'title' => $new ? 'Five parts' : 'Four parts', 'body' => ($new ? 'Complaints, V/A, Examination, Diagnosis, then Review.' : 'Complaints, Examination, Diagnosis, then Review.').' The plan (prescription, follow-up, referral) is on the Management tab. Jump to a part here; a red mark shows a part with something missing.'],
             ['target' => 'cx-history', 'title' => 'Why they came', 'body' => 'The chief complaint is needed. Tick the symptoms the patient mentions and add how bad and which eye.'],
-            ['target' => 'consultation-va-grid', 'title' => 'Visual acuity', 'body' => 'Unaided, pinhole and with their glasses, for each eye.'],
+            ['target' => $new ? 'cx-va' : 'consultation-va-grid', 'title' => 'Visual acuity', 'body' => $new ? 'Beside the complaint: unaided, pinhole and with their glasses, for each eye, with last visit\'s unaided V/A to compare.' : 'Unaided, pinhole and with their glasses, for each eye.'],
             ['target' => 'cx-copy-last', 'title' => 'Seen before?', 'body' => "Copy last visit fills the empty examination fields with the findings from the patient's last visit, for you to check eye by eye. V/A and eye pressure are not copied: measure them again. Under Diagnoses, Add these brings back the last visit's diagnoses."],
-            ['target' => 'cx-exam', 'title' => 'Examination', 'body' => 'Findings for each eye, lids to fundus, and eye pressure. Eye pressure taken at check-in is already filled in for you to confirm.'],
+            $new
+                ? ['target' => 'cx-exam', 'title' => 'Examination', 'body' => 'Anterior segment on the left, posterior on the right, OD and OS side by side. Under an empty field, the grey "← value" is last visit\'s finding: click it to copy just that one. Fill Normal fills both eyes, or only OD or OS.']
+                : ['target' => 'cx-exam', 'title' => 'Examination', 'body' => 'Findings for each eye, lids to fundus, and eye pressure. Eye pressure taken at check-in is already filled in for you to confirm.'],
+            $new ? ['target' => 'cx-iop', 'title' => 'Eye pressure', 'body' => 'With the posterior segment. Pressure taken at check-in is already filled in for you to confirm; above 21 mmHg turns red, and last visit\'s readings are underneath.'] : null,
             ['target' => 'cx-diagnosis', 'title' => 'Diagnosis', 'body' => 'Search and pick at least one diagnosis. One that is not on the list can be added right here.'],
             ['target' => 'cx-review', 'title' => 'Review and save', 'body' => 'Check what is filled in, then save. Saving opens '.$next.', so the visit flows on without going back to Previous Visits.'],
             ['target' => 'visit-switch', 'title' => 'Which visit', 'body' => 'The visit you are working on, and whether you can still edit it. Click it to switch to another visit on any tab, without going back to Previous Visits.'],
