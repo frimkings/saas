@@ -312,7 +312,7 @@ class ClinicPlanTiersTest extends TestCase
         $clearance = \App\Models\CashierPatientClearance::create(['user_id' => $owner->id, 'patient_id' => $patient->id, 'payment_status' => 'Paid', 'doctor_status' => false, 'clearance_date' => now()->toDateString()]);
         Livewire::test(\App\Livewire\Doctor\PatientRecordsComponent::class, ['clearance' => $clearance])
             ->assertSee('Clinical Documents')->call('switchTab', 'bills')->assertSet('activeTab', 'bills')
-            ->assertSee('Patient files', false)->assertDontSee('Add images or reports');
+            ->assertSee('Attached Images & Documents', false)->assertDontSee('Attach Clinical Document');
     }
 
     public function test_a_paid_yearly_renewal_brings_the_plans_free_sms_once(): void

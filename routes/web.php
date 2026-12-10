@@ -126,6 +126,7 @@ Route::middleware(['auth', 'platform.admin'])->group(function () {
     Route::get('/platform/deployment-readiness', \App\Livewire\Platform\DeploymentReadinessComponent::class)->name('platform.deployment-readiness');
     Route::get('/platform/sms', \App\Livewire\Platform\SmsMessagingComponent::class)->name('platform.sms');
     Route::get('/platform/support', \App\Livewire\Platform\SupportSettingsComponent::class)->name('platform.support');
+    Route::get('/platform/new-ui', \App\Livewire\Platform\NewUiComponent::class)->name('platform.new-ui');
     Route::get('/platform/pricing', \App\Livewire\Platform\PricingRequestsComponent::class)->name('platform.pricing');
     Route::get('/platform/quotes', \App\Livewire\Platform\ProspectQuotesComponent::class)->name('platform.quotes');
     Route::get('/platform/quotes/{quote}.pdf', [\App\Http\Controllers\ProspectQuoteDocumentController::class, 'platform'])->name('platform.quote.pdf');

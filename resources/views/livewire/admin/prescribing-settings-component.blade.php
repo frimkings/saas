@@ -66,6 +66,8 @@
                     </div>
                 </div>
 
+                {{-- Shown once the platform switches the new patient folder on (Platform Admin → New UI). --}}
+                @if(\App\Models\PlatformSetting::newPatientFolder())
                 <div class="mb-5" data-tour="settings-history-layout">
                     <div class="flex items-center gap-2">
                         <input type="checkbox" wire:model="classic_patient_folder" id="historyClassicLayout" class="rounded border-slate-300 text-teal-700">
@@ -78,6 +80,7 @@
                         Each person can switch with "Classic layout" in the folder's ••• menu. Nothing recorded changes either way.
                     </small>
                 </div>
+                @endif
 
                 <button type="submit" class="ui-button ui-button-primary ui-button-sm">
                     <i class="fas fa-save mr-1"></i> Save prescribing settings

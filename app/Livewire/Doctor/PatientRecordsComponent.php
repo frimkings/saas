@@ -1368,6 +1368,10 @@ public function deleteAppointment($appointmentId)
      */
     public function folderClassic(): bool
     {
+        // Until the platform switches the new folder on (Platform Admin → New UI), everyone keeps the classic one.
+        if (! \App\Models\PlatformSetting::newPatientFolder()) {
+            return true;
+        }
         $mine = auth()->user()?->classic_patient_folder;
 
         return $mine !== null ? (bool) $mine : (bool) (Setting::getSettings()?->classic_patient_folder ?? false);
@@ -1406,7 +1410,7 @@ public function deleteAppointment($appointmentId)
     public function toggleClassicFolder(): void
     {
         $user = auth()->user();
-        if (! $user) {
+        if (! $user || ! \App\Models\PlatformSetting::newPatientFolder()) {
             return;
         }
         $user->forceFill(['classic_patient_folder' => ! $this->folderClassic()])->save();
