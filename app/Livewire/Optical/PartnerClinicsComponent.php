@@ -31,7 +31,7 @@ class PartnerClinicsComponent extends Component
     public ?int $disputingPaymentId = null;
     public string $disputeReason = '';
     /** Agreed terms on a link: trade % (lens, frame, service) and credit limit, as typed. */
-    public array $terms = ['lens' => '', 'frame' => '', 'service' => '', 'credit' => ''];
+    public array $terms = ['lens' => '', 'frame' => '', 'service' => '', 'credit' => '', 'agreed' => false];
     /** Ordering page for a partner not on Nexus: a PIN typed by the manager (blank: one is made up), and the PIN just set, shown once. */
     public string $pagePin = '';
     public string $shownPin = '';
@@ -67,6 +67,7 @@ class PartnerClinicsComponent extends Component
         $this->terms = [
             'lens' => $show($partner?->trade_lens_pct), 'frame' => $show($partner?->trade_frame_pct),
             'service' => $show($partner?->trade_service_pct), 'credit' => $partner?->credit_limit === null ? '' : number_format((float) $partner->credit_limit, 2, '.', ''),
+            'agreed' => (bool) $partner?->price_agreed,
         ];
     }
 

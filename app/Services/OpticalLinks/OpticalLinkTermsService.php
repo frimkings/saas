@@ -18,6 +18,8 @@ use Illuminate\Validation\ValidationException;
  *  - Credit limit: what the clinic may owe the optical centre. At or over it, the clinic can't send
  *    new jobs (remakes and jobs already sent carry on) until it pays down.
  *  - Auto-approve: the clinic names an amount; quotes up to it are approved at once and the job starts.
+ *  - Prices agreed (10 Dec 2026): the optical centre switches it on and every quote is approved at once, unless the
+ *    clinic opts out on its Optical Centres page. The credit limit still stops a quote that would go over it.
  *  - The platform can pause or end a link with a reason; only the platform lifts its own pause.
  *
  * The terms live on the link (the optical centre's partner row): the optical centre sets trade % and
@@ -42,6 +44,7 @@ class OpticalLinkTermsService
             if (! is_numeric($value) || (float) $value < 0 || (float) $value > 90) { $errors['terms.'.$kind] = 'Enter a % from 0 to 90, or leave it blank.'; continue; }
             $fill[$column] = (float) $value > 0 ? round((float) $value, 2) : null;
         }
+        if (array_key_exists('agreed', $terms)) $fill['price_agreed'] = (bool) $terms['agreed'];
         $credit = trim((string) ($terms['credit'] ?? ''));
         if ($credit === '') $fill['credit_limit'] = null;
         elseif (! is_numeric($credit) || (float) $credit < 0 || (float) $credit > 10000000) $errors['terms.credit'] = 'Enter an amount, or leave it blank for no limit.';
@@ -51,7 +54,8 @@ class OpticalLinkTermsService
         $old = $partner->only(array_keys($fill));
         $partner->forceFill($fill + ['terms_updated_at' => now()])->save();
         AuditTrail::record('optical.link_terms', 'Agreed terms for '.$partner->name.': trade '.$partner->tradeSummary().', credit limit '
-            .($partner->credit_limit !== null ? currency().' '.number_format($partner->credit_limit, 2) : 'none'), $partner, $old, $fill);
+            .($partner->credit_limit !== null ? currency().' '.number_format($partner->credit_limit, 2) : 'none')
+            .($partner->price_agreed ? ', prices agreed (quotes approved at once)' : ''), $partner, $old, $fill);
     }
 
     /* ---------------------------------------------------------------- clinic side */
@@ -71,6 +75,23 @@ class OpticalLinkTermsService
         $partner->forceFill(['auto_approve_limit' => $value])->save();
         AuditTrail::record('optical.link_auto_approve', 'Quotes from '.$partner->clinic?->name.' approved automatically '
             .($value !== null ? 'up to '.currency().' '.number_format($value, 2) : ': off'), null, ['auto_approve_limit' => $old], ['auto_approve_limit' => $value, 'partner_id' => $partner->id]);
+    }
+
+    /** The clinic's answer to "prices agreed": opt out and approve each quote again, or go along with it. */
+    public function setPriceAgreedOptOut(int $partnerId, bool $optOut, User $by): void
+    {
+        abort_unless(\App\Support\Access\Access::allows($by, 'optical.manage'), 403);
+        app(ClinicAccessService::class)->assertWritable();
+        $partner = OpticalPartnerClinic::withoutGlobalScopes()->where('linked_clinic_id', $this->clinicId())->findOrFail($partnerId);
+        $partner->forceFill(['price_agreed_opt_out' => $optOut])->save();
+        AuditTrail::record('optical.link_price_agreed', ($optOut ? 'Approving each quote from ' : 'Quotes approved at once from ').$partner->clinic?->name
+            .($optOut ? ' (opted out of agreed prices)' : ' (agreed prices)'), null, [], ['price_agreed_opt_out' => $optOut, 'partner_id' => $partner->id]);
+    }
+
+    /** Quotes on this link are approved at once at the optical centre's prices: on, and the clinic hasn't opted out. */
+    public static function pricesAgreed(OpticalPartnerClinic $link): bool
+    {
+        return $link->price_agreed && ! $link->price_agreed_opt_out;
     }
 
     /* ---------------------------------------------------------------- credit (either side reads) */
@@ -102,7 +123,8 @@ class OpticalLinkTermsService
      */
     public static function autoApproves(OpticalPartnerClinic $link, float $quoteTotal): bool
     {
-        if ($link->auto_approve_limit === null || $quoteTotal > (float) $link->auto_approve_limit) return false;
+        $withinLimit = $link->auto_approve_limit !== null && $quoteTotal <= (float) $link->auto_approve_limit;
+        if (! self::pricesAgreed($link) && ! $withinLimit) return false;
         if ($link->credit_limit !== null && self::owed($link) + $quoteTotal > (float) $link->credit_limit) return false;
 
         return true;

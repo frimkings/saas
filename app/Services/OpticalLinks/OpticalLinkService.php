@@ -232,8 +232,15 @@ class OpticalLinkService
             $choice = filled($options['lens_choice'] ?? null)
                 ? app(OpticalOrderPageService::class)->pick($partner, OpticalOrderPageService::dataFromRx($rx), (string) $options['lens_choice'])
                 : null;
+            // The lens line (10 Dec 2026): the one the clinic chose, or the one fitting the doctor's wording when the
+            // sender didn't say (bulk send); a blank choice means "the centre chooses".
+            $chosenLine = array_key_exists('lens_line', $options) ? (filled($options['lens_line']) ? (string) $options['lens_line'] : '') : null;
+            [$line, $lineLabel, $lineStock] = $chosenLine === ''
+                ? [null, null, null]
+                : app(OpticalOrderPageService::class)->resolveLine($partner, $chosenLine, $refraction->lensType, $rx, $choice);
 
             $request = OpticalOrderRequest::create([
+                'lens_line' => $line, 'lens_line_label' => $lineLabel, 'lens_line_stock' => $lineStock,
                 'sender_clinic_id' => $clinicId,
                 'sender_branch_id' => app(TenantContext::class)->branchId(),
                 'sent_by' => $by->id,
@@ -687,7 +694,8 @@ class OpticalLinkService
             if (! $link || ! OpticalLinkTermsService::autoApproves($link, (float) $quotation->total)) return false;
             $request->forceFill(['status' => 'approved', 'approved_at' => now(), 'auto_approved' => true, 'status_updated_at' => now()])->save();
             AuditTrail::record('optical.quote_auto_approved', 'Quote of '.currency().' '.number_format((float) $quotation->total, 2).' for '.$request->patient_name
-                .' approved automatically (within '.$request->senderClinic?->name.' limit of '.currency().' '.number_format((float) $link->auto_approve_limit, 2).')', $quotation, [], ['request_id' => $request->id]);
+                .' approved automatically ('.(OpticalLinkTermsService::pricesAgreed($link) ? 'prices agreed with '.$request->senderClinic?->name
+                    : 'within '.$request->senderClinic?->name.' limit of '.currency().' '.number_format((float) $link->auto_approve_limit, 2)).')', $quotation, [], ['request_id' => $request->id]);
             $this->startJob($request);
 
             return true;

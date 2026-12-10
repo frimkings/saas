@@ -35,6 +35,7 @@
         <div class="divider"></div>
         <div class="label">Prescription</div>
         @include('optical.thermal.rx', ['rx' => $rx])
+        @if($order->needsFittingHeights())<div class="status-box" style="font-size:12px">Measure fitting heights with the patient's frame</div>@endif
     @endif
 
     @if($order->serviceLines->isNotEmpty())

@@ -39,6 +39,11 @@ class OpticalOrderCreateComponent extends Component
     public array $linkQueue = [];
     #[\Livewire\Attributes\Locked]
     public int $linkQueueDone = 0;
+    /**
+     * One screen instead of the 7 steps (10 Dec 2026): an order from a linked clinic whose patient brings the frame
+     * needs only the lens and its price checked. "Edit in full form" turns it off.
+     */
+    public bool $quickReview = false;
     /** Patient lookup at a linked clinic whose owner allows it (21 Nov 2026): the clinic, the number typed, what was found. */
     public $lookupPartnerId = '';
     public string $lookupQuery = '';
@@ -331,17 +336,30 @@ class OpticalOrderCreateComponent extends Component
         $this->reference = (string) $request->sender_reference;
         $this->fillMeasurements((array) $request->rx);
         if ($request->lens_type) $this->lens_type = $request->lens_type;
-        if (in_array($request->frame_choice, \App\Models\OpticalOrderRequest::BRINGS_FRAME, true)) $this->frame_source = 'customer';
-        // The lens the clinic picked on its ordering page is the wanted lens: Check availability selects it.
+        if (in_array($request->frame_choice, \App\Models\OpticalOrderRequest::BRINGS_FRAME, true)) {
+            $this->frame_source = 'customer';
+            $this->frame_model_number = trim((string) $request->frame_notes) !== '' ? mb_substr(trim((string) $request->frame_notes), 0, 255) : 'Customer-supplied frame';
+            $this->quickReview = $this->work_type === 'prescription';
+        }
+        // The lens wanted (10 Dec 2026): the line the clinic chose, else the lens it held, else the line that fits the
+        // doctor's wording. Never a default the clinic didn't ask for: with none, the choice is left to staff.
         $pick = (array) ($request->lens_choice ?? []);
-        if ($pick) {
-            $wanted = implode('|', array_filter([(string) ($pick['lens_type'] ?? ''), (string) ($pick['coating'] ?? ''), (string) ($pick['form'] ?? '')], fn ($part) => $part !== ''));
-            if (array_key_exists($wanted, $this->wantedLensChoices())) $this->wantedLens = $wanted;
-            $this->pickedLensKey = app(OpticalLensAvailabilityService::class)->normalizeKey((string) ($pick['key'] ?? ''));
-            // 8 Dec 2026: check stock straight away, so the lens held for this order is already selected.
-            if ($this->lens_fulfilment_source === 'stock' && $this->wantedLens !== '') {
-                try { $this->checkLensAvailability(); } catch (ValidationException) { $this->resetErrorBag(); }
-            }
+        $lines = $this->wantedLensChoices();
+        $wanted = $request->lens_line && isset($lines[$request->lens_line]) ? $request->lens_line
+            : ($pick ? \App\Support\Optical\LensLines::keyOf($pick) : \App\Support\Optical\LensLines::match($lines, $request->lens_type, (array) $request->rx));
+        $this->wantedLens = $wanted && isset($lines[$wanted]) ? $wanted : '';
+        if ($pick) $this->pickedLensKey = app(OpticalLensAvailabilityService::class)->normalizeKey((string) ($pick['key'] ?? ''));
+        if ($this->wantedLens !== '') {
+            [$design, $coating, $form] = array_pad(explode('|', $this->wantedLens, 3), 3, '');
+            [$this->lens_type, $this->stock_coating, $this->stock_form] = [$design, $coating, $form];
+        }
+        if (! $pick && $request->lens_line_stock === 'order_in' && $this->wantedLens !== '') {
+            // Not in stock for these powers when the clinic sent it: a special order, priced here.
+            $this->lens_fulfilment_source = 'external';
+            $this->specialOrderLens = $lines[$this->wantedLens];
+        } elseif ($this->lens_fulfilment_source === 'stock' && $this->wantedLens !== '') {
+            // 8 Dec 2026: check stock straight away, so the lens held for this order (or the only one of its line) is selected.
+            try { $this->checkLensAvailability(); } catch (ValidationException) { $this->resetErrorBag(); }
         }
         $this->notes = collect([
             $request->urgency === 'urgent' ? 'URGENT' : null,
@@ -874,6 +892,12 @@ class OpticalOrderCreateComponent extends Component
         if ($property === 'lens_fulfilment_source' && $this->lens_fulfilment_source === 'customer') $this->lens_price = 0;
     }
 
+    /** The prescription as typed, for the one-screen review. */
+    public function currentMeasurementsForView(): array
+    {
+        return $this->currentMeasurements();
+    }
+
     private function currentMeasurements(): array
     {
         return [
@@ -950,15 +974,7 @@ class OpticalOrderCreateComponent extends Component
      */
     public function wantedLensChoices(): array
     {
-        $designs = ['Single Vision', 'Progressive', 'Bifocal'];
-        return OpticalProduct::whereNotNull('lens_specs')->where('is_active', true)->pluck('lens_specs')
-            ->filter(fn ($specs) => data_get($specs, 'sphere') !== null && in_array(data_get($specs, 'design'), $designs, true) && (string) data_get($specs, 'coating') !== '')
-            // "design|coating", plus "|form" for a form other than Standard.
-            ->map(fn ($specs) => array_filter([data_get($specs, 'design'), (string) data_get($specs, 'coating'), (string) data_get($specs, 'form')], fn ($part) => $part !== ''))
-            ->unique(fn ($line) => implode('|', $line))
-            ->sortBy([fn ($a, $b) => array_search($a[0], $designs) <=> array_search($b[0], $designs), fn ($a, $b) => strcasecmp($a[2] ?? '', $b[2] ?? ''), fn ($a, $b) => strcasecmp($a[1], $b[1])])
-            ->mapWithKeys(fn ($line) => [implode('|', $line) => \App\Support\Optical\LensOptions::label('design', $line[0])
-                .(isset($line[2]) ? ' '.\App\Support\Optical\LensOptions::label('form', $line[2]) : '').' – '.\App\Support\Optical\LensOptions::label('treatment', $line[1])])->all();
+        return \App\Support\Optical\LensLines::choices();
     }
 
     /** Flags the options that are the wanted lens and lists them first; with nothing wanted, every option matches. */
@@ -1278,13 +1294,58 @@ class OpticalOrderCreateComponent extends Component
         $this->saveOrder($quoted ? 'Quotation' : 'Pending');
         $clinic = $request?->senderLabel() ?? 'the clinic';
         session()->flash('success', match (true) {
-            $quoted && $this->linkAutoStarted => "Within {$clinic}'s approval limit, so the quote was approved at once and the job has started.",
+            $quoted && $this->linkAutoStarted => "The quote was approved at once (agreed prices or {$clinic}'s approval limit), so the job has started.",
             $quoted => "Quote sent to {$clinic}. Start the job here once they approve it.",
             default => "Job placed for {$clinic}.",
         });
 
         [$this->linkQueue, $this->linkQueueDone] = [$queue, $done];
         return $this->nextQueued() ?? redirect()->route('optical.requests');
+    }
+
+    /** The one-screen review's lens: from stock (checked again) or a special order priced here. */
+    public function quickLensSource(string $source): void
+    {
+        abort_unless(in_array($source, ['stock', 'external'], true) && $this->linkRequestId, 422);
+        $this->resetErrorBag();
+        $this->lens_fulfilment_source = $source;
+        if ($source === 'stock') {
+            $this->checkLensAvailability();
+            return;
+        }
+        $this->stock_lens_key = '';
+        $this->lensAvailability = [];
+        $this->specialOrderLens = $this->wantedLensChoices()[$this->wantedLens] ?? trim($this->lens_type.' '.$this->stock_coating);
+    }
+
+    /** A quote at this total would be approved at once (prices agreed, or within the clinic's own limit). */
+    public function startsAtOnce(): bool
+    {
+        if (! $this->linkRequestId || ! $this->partner_id) return false;
+        $link = OpticalPartnerClinic::find((int) $this->partner_id);
+
+        return $link && $link->linked_clinic_id && \App\Services\OpticalLinks\OpticalLinkTermsService::autoApproves($link, (float) $this->priceBreakdown()['total']);
+    }
+
+    /** Leave the one-screen review for the 7 steps, keeping everything filled in. */
+    public function fullForm(): void
+    {
+        $this->quickReview = false;
+        $this->currentStep = 1;
+        $this->resetErrorBag();
+    }
+
+    /** Accept & send quote from the one-screen review: every step's checks, then the same save as the full form. */
+    public function acceptQuick()
+    {
+        abort_unless($this->quickReview && $this->linkRequestId, 422);
+        if ($this->work_type === 'prescription' && $this->lens_fulfilment_source === 'external') {
+            $this->validate(['lens_price' => 'required|numeric|gt:0|max:1000000'], ['lens_price.*' => 'Enter the price of the special-order lenses (per pair).']);
+        }
+        $this->currentStep = 1;
+        for ($guard = 0; $guard < 8 && $this->currentStep < 7; $guard++) $this->nextStep();
+
+        return $this->sendLinkedJob();
     }
 
     /** Leave this ticked order in New and open the next one. */

@@ -290,6 +290,25 @@ class LensOrder extends Model
         return $refraction ? \App\Services\OpticalLinks\OpticalLinkService::rxFromRefraction($refraction) : [];
     }
 
+    /**
+     * Progressive and bifocal lenses fitted to a frame the patient brings need fitting heights measured with that
+     * frame (10 Dec 2026). Until both are entered (or a segment height), the bench can't start the job.
+     */
+    public static function heightsMissing(?string $design, ?string $frameSource, array $rx, mixed $segmentHeight = null): bool
+    {
+        if (! preg_match('/prog|bif/i', (string) $design) || $frameSource !== 'customer' || filled($segmentHeight)) return false;
+
+        return blank(data_get($rx, 'od.hgt')) || blank(data_get($rx, 'os.hgt'));
+    }
+
+    public function needsFittingHeights(): bool
+    {
+        if ($this->work_type === 'service' || ! in_array($this->status, ['Pending', 'Sent to Lab', 'Quotation'], true)) return false;
+        $docket = $this->docketDetails();
+
+        return self::heightsMissing(data_get($docket, 'lens_details.type'), data_get($docket, 'frame_source'), $this->rx(), data_get($docket, 'fitting.segment_height'));
+    }
+
     public function docketDetails(): array
     {
         $details = json_decode($this->notes ?? '', true);
