@@ -74,8 +74,9 @@ class ClinicAccessService
         }
 
         $window = (int) config('subscriptions.expiry_warning_days', 5);
-        if ($stage->stage === AccessStage::ACTIVE && $stage->expiresAt->gt(now()->addDays($window))) return null;
-        if ($stage->stage === AccessStage::ACTIVE && !$forAdmin) return null;
+        // Counted in whole days, like the "expires in N days" it shows: the reminder starts on the morning of
+        // day N, not at the same minute of the day as the expiry (which hid it until then).
+        if ($stage->stage === AccessStage::ACTIVE && $stage->expiresAt->copy()->startOfDay()->gt(now()->startOfDay()->addDays($window))) return null;
 
         return ['stage' => $stage->stage, 'read_only' => $this->access()['read_only'], 'hosted' => $stage->hosted,
             'cutoff' => $stage->expiresAt->format('d M Y H:i:s T'), 'cutoff_date' => $stage->expiresAt->format('d M Y'), 'locks' => $stage->lockedAt?->format('d M Y H:i T'),
