@@ -14,7 +14,21 @@ class PlatformSetting extends Model
     public const PAYMENT_CODE_KEY = 'payment_ussd_code';
     public const DEFAULT_PAYMENT_CODE = '*713*62#';
 
+    /** Redesigned patient folder (launch 1 Jan 2027): 'on', 'off' (default) or a start date 'YYYY-MM-DD'. */
+    public const NEW_PATIENT_FOLDER_KEY = 'new_patient_folder';
+
     protected $fillable = ['key', 'value'];
+
+    /** Whether clinics get the redesigned patient folder: switched on, or its start date has come. Off until set. */
+    public static function newPatientFolder(): bool
+    {
+        $value = (string) static::get(self::NEW_PATIENT_FOLDER_KEY, 'off');
+        if ($value === 'on') {
+            return true;
+        }
+
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1 && ! today()->lt(\Carbon\Carbon::parse($value));
+    }
 
     public static function get(string $key, ?string $default = null): ?string
     {
