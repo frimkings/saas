@@ -298,7 +298,7 @@ class PrescribingSwitchesTest extends TestCase
         $open = fn () => Livewire::test(PatientRecordsComponent::class, ['clearance' => $clearance])->call('switchTab', 'prescription')
             ->call('selectProduct', $drops->id);
 
-        $open()->assertSee('Pricey Drops')->assertSee('987.65')->assertSee('New Prescription Total');
+        $open()->assertSee('Pricey Drops')->assertSee('987.65')->assertSee('New prescription total');
 
         $this->switches(false, false);
         $open()->assertSee('Pricey Drops')->assertDontSee('987.65')->assertDontSee('New Prescription Total')->assertSee('To pay at the front desk');

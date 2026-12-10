@@ -68,13 +68,14 @@
 
                 <div class="mb-5" data-tour="settings-history-layout">
                     <div class="flex items-center gap-2">
-                        <input type="checkbox" wire:model="history_classic_layout" id="historyClassicLayout" class="rounded border-slate-300 text-teal-700">
-                        <label for="historyClassicLayout" class="font-semibold">Use the classic Previous Visits layout</label>
+                        <input type="checkbox" wire:model="classic_patient_folder" id="historyClassicLayout" class="rounded border-slate-300 text-teal-700">
+                        <label for="historyClassicLayout" class="font-semibold">Open the patient folder in the classic layout</label>
                     </div>
                     <small class="mt-1 block text-xs text-slate-500">
-                        The Previous Visits tab opens on the last visit (complaint, diagnosis, IOP and VA with their trend, drugs, plan and review date),
-                        with one row per visit underneath. Tick this to go back to the earlier layout with the large visit cards and the charts first.
-                        Nothing recorded changes either way.
+                        The patient folder was redesigned in December 2026: a clearer header with blinking alerts, Previous Visits opening on the last visit,
+                        Consultation with V/A beside the complaint, a Refraction worksheet, a prescription pad on Management and a Clinical Documents
+                        page with everything to print. Tick this to open it in the earlier layout for everyone who has not chosen for themselves.
+                        Each person can switch with "Classic layout" in the folder's ••• menu. Nothing recorded changes either way.
                     </small>
                 </div>
 

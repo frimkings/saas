@@ -16,6 +16,7 @@ class PatientDocument extends Model
         'scan_order_id',
         'uploaded_by',
         'document_type',
+        'eye',
         'title',
         'notes',
         'file_path',

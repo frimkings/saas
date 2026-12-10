@@ -2,7 +2,7 @@
         <div class="pa-manage">
             <div class="flex items-center justify-between mb-2">
                 <h2 id="pa-manage-title" class="pa-dialog__title pa-dialog__title--plain"><i class="fas fa-notes-medical" aria-hidden="true"></i> Patient alerts</h2>
-                @if($mode === 'header')<button type="button" wire:click="closeManage" class="ui-button ui-button-secondary ui-button-sm">Close</button>@endif
+                @if(in_array($mode, ['header', 'bar'], true))<button type="button" wire:click="closeManage" class="ui-button ui-button-secondary ui-button-sm">Close</button>@endif
             </div>
 
             @forelse($alerts as $alert)
