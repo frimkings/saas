@@ -268,7 +268,8 @@ Route::redirect('/cart', '/cashier/seller-desk')->name('cart');
 // FIXED: Changed from /receipt/{saleId} to /cashier/receipt/{saleId}
 Route::get('/cashier/receipt/{saleId}', function (int $saleId, \Illuminate\Http\Request $request) {
     // Any branch of the clinic: a bill can be paid at another branch, which prints its receipt (21 Nov 2026).
-    \App\Models\Sales::withoutGlobalScope('branch')->clinicSales()->findOrFail($saleId);
+    // A glasses bill too: its balance can be taken on Outstanding Balances, which prints it here (10 Dec 2026).
+    \App\Models\Sales::withoutGlobalScope('branch')->whereIn('business_line', ['clinic', 'optical'])->findOrFail($saleId);
     return app(ReceiptController::class)->show($saleId, $request);
 })
     ->name('cashier.receipt.show');

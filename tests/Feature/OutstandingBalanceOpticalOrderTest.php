@@ -47,5 +47,6 @@ class OutstandingBalanceOpticalOrderTest extends TestCase
 
         $this->assertSame('paid', $sale->fresh()->payment_status);
         $this->assertEquals(1360, (float) $order->fresh()->paid_amount);
+        $this->get(route('cashier.receipt.show', $sale->id))->assertOk()->assertSee($sale->transaction_id);
     }
 }
