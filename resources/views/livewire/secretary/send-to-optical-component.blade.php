@@ -26,27 +26,52 @@
                     @if($frameChoice === 'clinic_frame')<p class="!mb-0 -mt-1 text-xs text-emerald-700">Chosen because the frame is on the patient's paid POS bill. The optical centre fits it and does not charge for a frame.</p>@endif
                 @endif
 
-                {{-- Check lenses (8 Dec 2026): the centre's stock for this Rx; a picked lens is held until the centre accepts. --}}
+                {{-- Lens wanted (10 Dec 2026): one of the centre's own lens lines, chosen from the doctor's lens type; its stock is
+                     checked at once. A stock lens of that line is held until the centre accepts; none in stock means a special order. --}}
                 <div class="rounded-lg border border-slate-200 p-3" data-tour="send-check-lenses">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <p class="!mb-0 text-sm font-semibold">Lenses at the optical centre</p>
-                            <p class="!mb-0 text-xs text-slate-500">Optional. Pick a stock lens and it is held for this patient until the centre accepts the order.</p>
-                        </div>
-                        <x-ui.button wire:click="checkLenses" wire:loading.attr="disabled" wire:target="checkLenses,partnerId">
-                            <i class="fas fa-search mr-1" wire:loading.remove wire:target="checkLenses"></i><i class="fas fa-spinner fa-spin mr-1" wire:loading wire:target="checkLenses"></i>{{ $lensChecked ? 'Check again' : 'Check lenses' }}
-                        </x-ui.button>
+                    <div class="flex flex-wrap items-end gap-2">
+                        @if($lensLines)
+                            <div class="min-w-[16rem] flex-1">
+                                <label for="send-lens-line" class="mb-1 block text-xs font-semibold text-slate-700">Lens wanted</label>
+                                <select id="send-lens-line" wire:model.live="lensLine" class="ui-input w-full text-sm">
+                                    <option value="">Not sure: the optical centre chooses</option>
+                                    @foreach(collect($lensLines)->groupBy(fn ($label, $key) => explode('|', $key)[0], true) as $design => $lines)
+                                        <optgroup label="{{ $design }}">
+                                            @foreach($lines as $key => $label)<option value="{{ $key }}">{{ $label }}</option>@endforeach
+                                        </optgroup>
+                                    @endforeach
+                                </select>
+                                @if($refraction->lensType)<p class="!mb-0 mt-1 text-[11px] text-slate-500">The doctor wrote: {{ $refraction->lensType }}</p>@endif
+                            </div>
+                        @else
+                            <div class="flex-1">
+                                <p class="!mb-0 text-sm font-semibold">Lenses at the optical centre</p>
+                                <p class="!mb-0 text-xs text-slate-500">{{ $partnerId ? 'Pick a stock lens and it is held for this patient until the centre accepts the order.' : 'Choose the optical centre to see its lenses.' }}</p>
+                            </div>
+                        @endif
+                        @if($partnerId)
+                            <x-ui.button wire:click="checkLenses" wire:loading.attr="disabled" wire:target="checkLenses,partnerId,lensLine">
+                                <i class="fas fa-search mr-1" wire:loading.remove wire:target="checkLenses,lensLine"></i><i class="fas fa-spinner fa-spin mr-1" wire:loading wire:target="checkLenses,lensLine"></i>{{ $lensChecked ? 'Check again' : 'Check lenses' }}
+                            </x-ui.button>
+                        @endif
                     </div>
                     @if($lensChecked)
-                        @if($lensOptions === [])
+                        @php
+                            $lineOptions = $this->lineOptions();
+                            $lineLabel = $lensLines[$lensLine] ?? null;
+                        @endphp
+                        @if($lineLabel && $lineOptions === [])
+                            <p class="!mb-0 mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800" data-lens-stock="order_in"><i class="fas fa-truck mr-1"></i><b>{{ $lineLabel }}</b> is not in stock at this centre for this prescription. Send anyway: it is a special order, and the centre quotes the price and the days it takes.</p>
+                        @elseif($lineOptions === [])
                             <p class="!mb-0 mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">No stock lens fits this prescription at this centre. Send anyway: the centre orders the lenses in and quotes them.</p>
                         @else
+                            @if($lineLabel)<p class="!mb-0 mt-2 text-xs font-semibold text-emerald-700" data-lens-stock="in_stock"><i class="fas fa-check mr-1"></i>{{ $lineLabel }} is in stock at this centre.</p>@endif
                             <div class="mt-2 max-h-56 space-y-1 overflow-y-auto">
                                 <label class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm {{ $lensKey === '' ? 'border-blue-300 bg-blue-50' : 'border-slate-200' }}">
                                     <input type="radio" wire:model.live="lensKey" value="" class="!m-0">
-                                    <span class="flex-1">No pick: the centre chooses</span>
+                                    <span class="flex-1">Don't hold a lens: the centre chooses</span>
                                 </label>
-                                @foreach($lensOptions as $option)
+                                @foreach($lineOptions as $option)
                                     <label class="flex cursor-pointer flex-wrap items-center gap-2 rounded-md border px-3 py-1.5 text-sm {{ $lensKey === $option['key'] ? 'border-blue-300 bg-blue-50' : 'border-slate-200' }}" wire:key="lens-{{ md5($option['key']) }}">
                                         <input type="radio" wire:model.live="lensKey" value="{{ $option['key'] }}" class="!m-0">
                                         <span class="min-w-0 flex-1">{{ $option['label'] }}</span>
@@ -57,7 +82,7 @@
                                     </label>
                                 @endforeach
                             </div>
-                            @if($lensKey !== '')<p class="!mb-0 mt-2 text-xs text-emerald-700"><i class="fas fa-lock mr-1"></i>Held on Send: {{ collect($lensOptions)->firstWhere('key', $lensKey)['label'] ?? '' }}. Prices are per pair, after your trade terms.</p>@endif
+                            @if($lensKey !== '')<p class="!mb-0 mt-2 text-xs text-emerald-700"><i class="fas fa-lock mr-1"></i>Held on Send: {{ collect($lineOptions)->firstWhere('key', $lensKey)['label'] ?? '' }}. Prices are per pair, after your trade terms.</p>@endif
                         @endif
                     @endif
                     @error('lens_choice')<p class="!mb-0 mt-2 text-xs text-red-600">{{ $message }}</p>@enderror

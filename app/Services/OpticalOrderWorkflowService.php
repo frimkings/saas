@@ -53,6 +53,10 @@ class OpticalOrderWorkflowService
                 $order->branch_lab_status = 'returned';
                 $order->branch_lab_returned_at ??= now();
             }
+            // Fitting heights are measured with the patient's own frame before the lenses are cut (10 Dec 2026).
+            if (in_array($status, ['Sent to Lab', 'In Production'], true) && $order->needsFittingHeights()) {
+                throw ValidationException::withMessages(['status' => 'Enter the fitting heights first: measure them with the frame the patient brought.']);
+            }
             $lenses = app(OpticalLensAvailabilityService::class);
             // A whole pair that was special-ordered and sent to an outside lab comes back glazed: the lab had the lenses.
             if ($status === 'Ready for Collection' && $order->status === 'Sent to Lab' && $order->lens_supply_source === 'outside') {
@@ -109,6 +113,29 @@ class OpticalOrderWorkflowService
             $this->lastReadySms = app(OpticalCollectionNotifier::class)->notifyReady($order);
         }
         return $order;
+    }
+
+    /** Fitting heights measured when the patient brings the frame: on the prescription and the lab docket. */
+    public function recordFittingHeights(int $id, mixed $right, mixed $left): LensOrder
+    {
+        app(ClinicAccessService::class)->assertWritable('optical');
+        validator(['right' => $right, 'left' => $left], ['right' => 'required|numeric|between:5,60', 'left' => 'required|numeric|between:5,60'], [
+            'right.*' => 'Enter the right-eye fitting height in mm (5 to 60).', 'left.*' => 'Enter the left-eye fitting height in mm (5 to 60).',
+        ])->validate();
+
+        return DB::transaction(function () use ($id, $right, $left) {
+            $order = LensOrder::lockForUpdate()->findOrFail($id);
+            abort_if(in_array($order->status, ['Cancelled', 'Collected'], true), 422);
+            $rx = $order->rx();
+            $rx['od']['hgt'] = (string) round((float) $right, 1);
+            $rx['os']['hgt'] = (string) round((float) $left, 1);
+            $docket = $order->docketDetails();
+            $docket['fitting'] = array_merge((array) ($docket['fitting'] ?? []), ['hgt_right' => $rx['od']['hgt'], 'hgt_left' => $rx['os']['hgt']]);
+            $order->forceFill(['prescription_snapshot' => $rx, 'notes' => json_encode($docket)])->save();
+            \App\Models\AuditTrail::record('optical.fitting_heights', 'Fitting heights R '.$rx['od']['hgt'].' L '.$rx['os']['hgt'].' mm for order '.$order->order_id, $order);
+
+            return $order;
+        });
     }
 
     public function receiveSpecialOrderLens(int $id, string $eye): LensOrder

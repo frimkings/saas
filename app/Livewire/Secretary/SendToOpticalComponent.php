@@ -36,6 +36,10 @@ class SendToOpticalComponent extends Component
     #[Locked]
     public bool $lensChecked = false;
     public string $lensKey = '';
+    /** The centre's lens lines (10 Dec 2026), "design|coating[|form]" => label, and the one wanted ('' = the centre chooses). */
+    #[Locked]
+    public array $lensLines = [];
+    public string $lensLine = '';
 
     #[On('send-to-optical')]
     public function start(int $refractionId): void
@@ -47,7 +51,7 @@ class SendToOpticalComponent extends Component
             $this->dispatch('notify', type: 'error', message: self::UNPAID);
             return;
         }
-        $this->reset(['frameNotes', 'lensNotes', 'notes', 'lensOptions', 'lensChecked', 'lensKey']);
+        $this->reset(['frameNotes', 'lensNotes', 'notes', 'lensOptions', 'lensChecked', 'lensKey', 'lensLines', 'lensLine']);
         // A frame already paid for at POS goes with the patient: say so, and which one.
         $this->paidFrame = ClinicSpectacleBilling::paidFrame($refraction, $summary);
         $this->frameChoice = $this->paidFrame !== null ? 'clinic_frame' : 'patient_chooses';
@@ -58,12 +62,55 @@ class SendToOpticalComponent extends Component
         $this->partnerId = $targets->count() === 1 ? $targets->first()->id : null;
         $this->resetErrorBag();
         $this->open = true;
+        $this->loadLensLines();
     }
 
     /** A new centre has its own stock: the last check no longer applies. */
     public function updatedPartnerId(): void
     {
-        $this->reset(['lensOptions', 'lensChecked', 'lensKey']);
+        $this->reset(['lensOptions', 'lensChecked', 'lensKey', 'lensLines', 'lensLine']);
+        $this->loadLensLines();
+    }
+
+    /**
+     * The chosen centre's lens lines, with the one that fits the doctor's lens type already chosen, and its stock
+     * checked straight away (10 Dec 2026): the clinic sees at once whether the centre has it or orders it in.
+     */
+    private function loadLensLines(): void
+    {
+        $partner = $this->partnerId ? app(OpticalLinkService::class)->sendTargets()->firstWhere('id', (int) $this->partnerId) : null;
+        $refraction = $this->refractionId ? Refractions::find($this->refractionId) : null;
+        if (! $partner || ! $refraction) return;
+        $this->lensLines = app(OpticalOrderPageService::class)->lensLines($partner);
+        $this->lensLine = (string) \App\Support\Optical\LensLines::match($this->lensLines, $refraction->lensType, OpticalLinkService::rxFromRefraction($refraction));
+        if ($this->lensLine !== '') $this->checkLenses();
+    }
+
+    /** Another line: the lens held for the last one no longer fits. */
+    public function updatedLensLine(): void
+    {
+        if (! array_key_exists($this->lensLine, $this->lensLines)) $this->lensLine = '';
+        if ($this->lensChecked) $this->pickInLine();
+        elseif ($this->lensLine !== '') $this->checkLenses();
+    }
+
+    /** The stock options of the wanted line (all of them when the centre chooses). */
+    public function lineOptions(): array
+    {
+        return $this->lensLine === '' ? $this->lensOptions : array_values(array_filter($this->lensOptions, fn ($o) => ($o['line'] ?? '') === $this->lensLine));
+    }
+
+    /** Holds the best lens of the wanted line: both eyes in stock first, then the cheapest. */
+    private function pickInLine(): void
+    {
+        $options = $this->lineOptions();
+        if (collect($options)->contains('key', $this->lensKey)) return;
+        if ($this->lensLine === '') { $this->lensKey = ''; return; }
+        $best = collect($options)->sortBy([
+            fn ($a, $b) => (($b['od'] === 'In stock') + ($b['os'] === 'In stock')) <=> (($a['od'] === 'In stock') + ($a['os'] === 'In stock')),
+            fn ($a, $b) => ($a['price'] ?? 0) <=> ($b['price'] ?? 0),
+        ])->first();
+        $this->lensKey = $best['key'] ?? '';
     }
 
     /** The chosen centre's stock lenses for this prescription, with the trade price if the centre shows prices. */
@@ -76,9 +123,10 @@ class SendToOpticalComponent extends Component
         $partner = app(OpticalLinkService::class)->sendTargets()->firstWhere('id', (int) $this->partnerId);
         $refraction = $this->refractionId ? Refractions::find($this->refractionId) : null;
         abort_unless($partner && $refraction, 404);
-        $this->lensOptions = app(OpticalOrderPageService::class)->lensOptions($partner, OpticalOrderPageService::dataFromRx(OpticalLinkService::rxFromRefraction($refraction)));
+        $this->lensOptions = app(OpticalOrderPageService::class)->lensOptionsWithLine($partner, OpticalOrderPageService::dataFromRx(OpticalLinkService::rxFromRefraction($refraction)));
         $this->lensChecked = true;
         if (! collect($this->lensOptions)->contains('key', $this->lensKey)) $this->lensKey = '';
+        $this->pickInLine();
     }
 
     public function send(): void
@@ -101,7 +149,8 @@ class SendToOpticalComponent extends Component
         $request = app(OpticalLinkService::class)->send($refraction, (int) $this->partnerId, [
             'frame_choice' => $this->frameChoice, 'frame_notes' => $this->frameNotes, 'lens_notes' => $this->lensNotes,
             'urgency' => $this->urgency, 'notes' => $this->notes,
-            'lens_choice' => $this->lensKey !== '' && collect($this->lensOptions)->contains('key', $this->lensKey) ? $this->lensKey : null,
+            'lens_choice' => $this->lensKey !== '' && collect($this->lineOptions())->contains('key', $this->lensKey) ? $this->lensKey : null,
+            'lens_line' => array_key_exists($this->lensLine, $this->lensLines) ? $this->lensLine : '',
         ], auth()->user());
         $this->open = false;
         $this->dispatch('optical-request-sent');

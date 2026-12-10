@@ -61,6 +61,13 @@ class OpticalCentresComponent extends Component
         session()->flash('success', $status === 'ended' ? 'Unlinked. Orders already sent stay in Sent to Optical.' : ($status === 'paused' ? 'Link paused.' : 'Link resumed.'));
     }
 
+    /** The optical centre set "prices agreed": opt out to approve each quote again, or go back to it. */
+    public function setPriceAgreedOptOut(int $partnerId, bool $optOut): void
+    {
+        app(\App\Services\OpticalLinks\OpticalLinkTermsService::class)->setPriceAgreedOptOut($partnerId, $optOut, auth()->user());
+        session()->flash('success', $optOut ? 'You will approve each quote from this optical centre again (or up to your own amount).' : 'Quotes from this optical centre are approved at once again, at their agreed prices.');
+    }
+
     public function saveAutoApprove(int $partnerId): void
     {
         $this->resetErrorBag();

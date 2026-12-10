@@ -26,7 +26,10 @@
             @endif
         </div>
         <div class="flex flex-wrap items-center gap-2">
-            <x-guide-tour page="optical.order-create" class="!py-1 !text-xs" :auto="$currentStep === 1" />
+            <x-guide-tour page="optical.order-create" class="!py-1 !text-xs" :auto="$currentStep === 1 && ! $quickReview" />
+            @if($quickReview)
+            <span class="px-3 py-1 rounded-full text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 shadow-sm">Quick review</span>
+            @else
             <span class="px-3 py-1 rounded-full text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 shadow-sm">
                 Step {{ $currentStep }} of 7: 
                 @if($currentStep === 1) Job Source
@@ -38,8 +41,12 @@
                 @else Review & Confirm
                 @endif
             </span>
+            @endif
         </div>
     </div>
+    @if($quickReview)
+        @include('livewire.optical.partials.order-quick-review')
+    @else
     {{-- Step 1 shows its message beside the fields. --}}
     @if($errors->any() && $currentStep !== 1)
         <div class="ui-panel p-3 text-red-700" role="alert">{{ $errors->first() }}</div>
@@ -404,7 +411,7 @@
                         <div class="min-w-[14rem] flex-1 sm:max-w-sm">
                             <label for="wanted-lens" class="block text-xs font-bold text-slate-700 mb-1">Lens wanted</label>
                             {{-- Read with the Rx when stock is checked; changing it after a check checks again. --}}
-                            <select id="wanted-lens" class="ui-input w-full !py-2 text-xs" onchange="if (document.getElementById('stock-lens-options')) document.getElementById('check-lens-stock')?.click()">
+                            <select id="wanted-lens" wire:key="wanted-lens-{{ md5($wantedLens) }}" class="ui-input w-full !py-2 text-xs" onchange="if (document.getElementById('stock-lens-options')) document.getElementById('check-lens-stock')?.click()">
                                 <option value="">Any stocked lens</option>
                                 @foreach(collect($wantedChoices)->groupBy(fn ($label, $key) => explode('|', $key)[0], true) as $design => $lines)
                                     <optgroup label="{{ \App\Support\Optical\LensOptions::label('design', $design) }}">
@@ -499,7 +506,7 @@
                     @error('stock_lens_key')<p class="text-xs text-red-600">Select one stocked lens option.</p>@enderror
                     @error('measurements')<p class="text-xs text-red-600">{{ $message }}</p>@enderror
                 </div>
-                <div x-show="fulfilment === 'external'" x-cloak class="max-w-sm space-y-2">@if($specialOrderLens !== '')<p class="rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-900">Both eyes will be special-ordered as <strong>{{ $specialOrderLens }}</strong>. The stock lens stays on the shelf.</p>@endif<div data-tour="opt-so-price"><label for="special-order-lens-price" class="block text-xs font-bold text-slate-700 mb-1">Special-order price for both lenses ({{ currency() }})</label><input autocomplete="off" id="special-order-lens-price" type="number" min="0" step="0.01" value="{{ $lens_price }}" class="ui-input w-full !py-2 text-xs font-mono"></div>
+                <div x-show="fulfilment === 'external'" x-cloak class="max-w-sm space-y-2">@if($specialOrderLens !== '')<p class="rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-900">Both eyes will be special-ordered as <strong>{{ $specialOrderLens }}</strong>.@if($stock_lens_key !== '') The stock lens stays on the shelf. @endif</p>@endif<div data-tour="opt-so-price"><label for="special-order-lens-price" class="block text-xs font-bold text-slate-700 mb-1">Special-order price for both lenses ({{ currency() }})</label><input autocomplete="off" id="special-order-lens-price" type="number" min="0" step="0.01" value="{{ $lens_price }}" class="ui-input w-full !py-2 text-xs font-mono"></div>
                     <div class="flex flex-wrap items-start gap-2"><div class="min-w-0 flex-1 space-y-1 text-xs" data-tour="opt-so-wait"><p class="text-slate-500">Both lenses are bought from a supplier. Glazing waits until they arrive and are marked received.</p>@if($leadTimeNote !== '')<p class="font-semibold text-slate-700"><i class="fas fa-calendar-day mr-1 text-slate-400" aria-hidden="true"></i>{{ $leadTimeNote }}</p>@endif</div><x-guide-tour page="optical.special-order" :context="$specialTourContext" label="Special orders" replay="opt-so-replay" :when-shown="true" class="!py-1 !text-xs" /></div></div>
                 <p x-show="fulfilment === 'customer'" x-cloak class="text-xs text-slate-600">No lens charge. Fitting or glazing fees can be added in Pricing.</p>
                 @error('lens_stock')<p class="text-xs text-red-600" role="alert">{{ $message }}</p>@enderror
@@ -787,7 +794,7 @@
                     <button type="button" wire:click="createOrder" wire:loading.attr="disabled" wire:loading.class="opacity-60 cursor-wait"
                         class="ui-button bg-teal-800 hover:bg-teal-900 text-white font-bold text-xs px-6 py-2 rounded-lg shadow font-mono">
                         @if($linkRequestId && $runningTotal > 0 && ! \App\Models\OpticalOrderRequest::find($linkRequestId)?->fromPage())
-                            <span wire:loading.remove wire:target="createOrder">Send quote to clinic ✓</span>
+                            <span wire:loading.remove wire:target="createOrder">{{ $this->startsAtOnce() ? 'Start job for clinic ✓' : 'Send quote to clinic ✓' }}</span>
                             <span wire:loading wire:target="createOrder">Sending quote…</span>
                         @else
                             <span wire:loading.remove wire:target="createOrder">Place Optical Order ✓</span>
@@ -799,5 +806,6 @@
         </div>
 
     </div>
+@endif
 </div>
 

@@ -194,6 +194,41 @@ class OpticalOrderPageService
         return array_map(fn ($option) => array_intersect_key($option, array_flip(['key', 'label', 'od', 'os', 'price'])), $this->options($partner, $data));
     }
 
+    /** lensOptions() with each option's lens line, for the Send dialog of a linked clinic (not the public ordering page). */
+    public function lensOptionsWithLine(OpticalPartnerClinic $partner, array $data): array
+    {
+        return array_map(fn ($option) => array_intersect_key($option, array_flip(['key', 'label', 'od', 'os', 'price', 'line'])), $this->options($partner, $data));
+    }
+
+    /**
+     * The optical centre's lens lines (LensLines::choices) for a clinic sending it glasses (10 Dec 2026).
+     *
+     * @return array<string, string>
+     */
+    public function lensLines(OpticalPartnerClinic $partner): array
+    {
+        return $this->asOptical($partner, fn () => \App\Support\Optical\LensLines::choices());
+    }
+
+    /**
+     * The lens line a clinic sends, worked out on the server: the one chosen if the centre stocks it, else the one
+     * that fits the doctor's wording; and whether the centre had it in stock for the prescription. A held lens is
+     * always "in_stock". Returns [line, label, stock] or three nulls.
+     *
+     * @return array{0: ?string, 1: ?string, 2: ?string}
+     */
+    public function resolveLine(OpticalPartnerClinic $partner, ?string $chosen, ?string $lensType, array $rx, ?array $held = null): array
+    {
+        $lines = $this->lensLines($partner);
+        $line = $held ? \App\Support\Optical\LensLines::keyOf($held) : null;
+        if (! $line || ! isset($lines[$line])) $line = $chosen !== null && isset($lines[$chosen]) ? $chosen : null;
+        if ($chosen === null && ! $line) $line = \App\Support\Optical\LensLines::match($lines, $lensType, $rx);
+        if (! $line) return [null, null, null];
+        $stock = $held || collect($this->options($partner, self::dataFromRx($rx)))->contains('line', $line) ? 'in_stock' : 'order_in';
+
+        return [$line, $lines[$line], $stock];
+    }
+
     /** The optical centre's currency sign, for prices on the page. */
     public function currency(OpticalPartnerClinic $partner): string
     {
@@ -289,6 +324,7 @@ class OpticalOrderPageService
                     'price' => $partner->page_show_prices ? $tradePrice : null,
                     'trade_price' => $tradePrice,
                     'lens_type' => (string) ($option['lens_type'] ?? ''), 'coating' => (string) ($option['coating'] ?? ''), 'form' => (string) ($option['form'] ?? ''),
+                    'line' => \App\Support\Optical\LensLines::keyOf($option),
                     'eyes' => $eyes,
                 ];
             })->values()->all());

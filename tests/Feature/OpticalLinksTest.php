@@ -218,6 +218,93 @@ class OpticalLinksTest extends TestCase
         $this->assertNull(\App\Services\OpticalLinks\OpticalOrderPageService::autoPick($dialog->get('lensOptions'), 'Progressive'));
     }
 
+    /**
+     * 10 Dec 2026: the clinic sends one of the centre's lens lines (matched from the doctor's wording) with its stock
+     * checked; the centre's form follows it on one screen; heights are taken when the patient brings the frame.
+     */
+    public function test_the_clinic_sends_a_lens_line_and_the_centre_accepts_it_on_one_screen(): void
+    {
+        $lines = ['Single Vision|BlueCut' => 'SV BlueCut', 'Progressive|Photo Gray BlueCut' => 'P PG Blue', 'Progressive|Photo Gray' => 'P PG'];
+        $this->assertSame('Progressive|Photo Gray BlueCut', \App\Support\Optical\LensLines::match($lines, 'Progressive Blue Block Photo'));
+        $this->assertSame('Single Vision|BlueCut', \App\Support\Optical\LensLines::match($lines, 'SV blue cut'));
+        $this->assertNull(\App\Support\Optical\LensLines::match($lines, 'Photo', ['od' => ['add' => 2]]), 'an ADD and no design word: no guess');
+
+        $partner = $this->linked();
+        $this->as('optical');
+        $this->pageLensStock();
+        // A progressive line the centre stocks, but not in these powers.
+        app(\App\Services\OpticalLensReceivingService::class)->receive(['range' => 'Vario', 'design' => 'Progressive', 'index' => '1.56', 'coating' => 'Photo AR',
+            'diameter' => 70, 'sphere' => '+3.00', 'power' => '2.00', 'eye' => 'R'], 1, ['unit_cost' => 50, 'unit_price' => 200]);
+
+        // The doctor wrote "Progressive photo": the dialog chooses the centre's Progressive – Photo AR and says it is ordered in.
+        $refraction = $this->refraction();
+        $refraction->forceFill(['lensType' => 'Progressive photo'])->save();
+        $this->frameOnBill($refraction);
+        $dialog = Livewire::test(SendToOpticalComponent::class)->call('start', $refraction->id)
+            ->assertSet('lensLine', 'Progressive|Photo AR')->assertSet('lensChecked', true)->assertSet('lensKey', '')
+            ->assertSee('is not in stock at this centre for this prescription')->assertSee('The doctor wrote: Progressive photo');
+        $this->assertArrayHasKey('Single Vision|AR', $dialog->get('lensLines'));
+        $dialog->call('send')->assertHasNoErrors();
+        $request = OpticalOrderRequest::where('refraction_id', $refraction->id)->sole();
+        $this->assertSame(['Progressive|Photo AR', 'order_in'], [$request->lens_line, $request->lens_line_stock]);
+        $this->assertStringContainsString('Progressive', $request->lens_line_label);
+
+        // The centre: one screen, a special order of that line, priced here; the full form keeps everything.
+        $this->as('optical');
+        $this->get(route('optical.requests'))->assertOk();
+        Livewire::test(IncomingRequestsComponent::class)->call('open', $request->id)->assertSee('Order in')->assertSee('Doctor wrote: Progressive photo');
+        $form = Livewire::withQueryParams(['request_id' => $request->id])->test(OpticalOrderCreateComponent::class)
+            ->assertSet('quickReview', true)->assertSet('wantedLens', 'Progressive|Photo AR')->assertSet('lens_fulfilment_source', 'external')
+            ->assertSet('frame_source', 'customer')->assertSee('Accept & send quote')->assertSee('Fitting heights are measured when the patient brings the frame')
+            ->call('acceptQuick')->assertHasErrors('lens_price');
+        $form->call('fullForm')->assertSet('quickReview', false)->assertSet('currentStep', 1)->assertSet('lens_fulfilment_source', 'external');
+        $form->set('quickReview', true)->set('lens_price', 450)->call('acceptQuick')->assertHasNoErrors()->assertRedirect(route('optical.requests'));
+        $request->refresh();
+        $order = LensOrder::findOrFail($request->lens_order_id);
+        $this->assertSame(['Quotation', 450.0, 'Progressive'], [$order->status, (float) $order->total, data_get($order->docketDetails(), 'lens_details.type')]);
+        $this->assertTrue($order->needsFittingHeights());
+
+        // Heights on arrival: the job can't start until they are entered.
+        $this->as('clinic');
+        app(OpticalLinkService::class)->approveQuote($request->fresh(), auth()->user());
+        $this->as('optical');
+        app(OpticalLinkService::class)->startJob($request->fresh());
+        $order->refresh();
+        $workflow = app(OpticalOrderWorkflowService::class);
+        try {
+            $workflow->transition($order->id, 'In Production');
+            $this->fail('Glazing started without fitting heights.');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('fitting heights', $e->getMessage());
+        }
+        Livewire::test(\App\Livewire\Optical\OpticalOrdersComponent::class)->call('openOrder', $order->id)->assertSee('Measure fitting heights on arrival')
+            ->set('fittingHeights', ['od' => '18', 'os' => ''])->call('saveFittingHeights', $order->id)->assertHasErrors('left')
+            ->set('fittingHeights', ['od' => '18', 'os' => '18.5'])->call('saveFittingHeights', $order->id)->assertHasNoErrors()->assertDontSee('Measure fitting heights on arrival');
+        $order->refresh();
+        $this->assertSame(['18', '18.5', '18.5'], [data_get($order->rx(), 'od.hgt'), data_get($order->rx(), 'os.hgt'), data_get($order->docketDetails(), 'fitting.hgt_left')]);
+        $this->assertFalse($order->needsFittingHeights());
+
+        // With the line in stock it is held on Send and the form opens with it chosen; "centre chooses" sends no line.
+        $this->as('clinic');
+        $single = $this->refraction();
+        $single->forceFill(['subjective_os_add' => null, 'lensType' => 'single vision'])->save();
+        Livewire::test(SendToOpticalComponent::class)->call('start', $single->id)->assertSet('lensLine', 'Single Vision|AR')
+            ->assertSee('is in stock at this centre')->assertSet('lensKey', fn ($key) => $key !== '')->call('send')->assertHasNoErrors();
+        $held = OpticalOrderRequest::where('refraction_id', $single->id)->sole();
+        $this->assertSame(['Single Vision|AR', 'in_stock', 'stock'], [$held->lens_line, $held->lens_line_stock, $held->lens_choice['eyes']['od']['source']]);
+        $other = $this->refraction();
+        $other->forceFill(['subjective_os_add' => null, 'lensType' => 'single vision'])->save();
+        Livewire::test(SendToOpticalComponent::class)->call('start', $other->id)->set('lensLine', '')->set('lensKey', '')->call('send')->assertHasNoErrors();
+        $this->assertNull(OpticalOrderRequest::where('refraction_id', $other->id)->sole()->lens_line);
+        // A patient choosing the frame at the centre still gets the 7 steps.
+        $this->as('optical');
+        app()->forgetInstance(\App\Services\OpticalLensAvailabilityService::IGNORE_REQUEST_HOLD);
+        $choosing = $this->send($this->refraction(), $partner->id);
+        $choosing->forceFill(['frame_choice' => 'patient_chooses'])->save();
+        $this->as('optical');
+        Livewire::withQueryParams(['request_id' => $choosing->id])->test(OpticalOrderCreateComponent::class)->assertSet('quickReview', false);
+    }
+
     /** 8 Dec 2026: Incoming Orders tick boxes on New, Cancel asked and Quotes, each with its bulk actions. */
     public function test_incoming_orders_are_ticked_and_handled_in_bulk(): void
     {
@@ -981,6 +1068,46 @@ class OpticalLinksTest extends TestCase
         $this->as('clinic', $this->staff($clinic, $branch, 'Secretary', 'Desk'));
         $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
         app(\App\Services\OpticalLinks\OpticalLinkTermsService::class)->setAutoApprove($partner->id, '1000', auth()->user());
+    }
+
+    public function test_with_prices_agreed_every_quote_starts_at_once_unless_the_clinic_opts_out(): void
+    {
+        $partner = $this->linked();
+        $this->as('optical');
+        Livewire::test(PartnerClinicsComponent::class)->call('openPartner', $partner->id)
+            ->set('terms.agreed', true)->call('saveTerms')->assertHasNoErrors();
+        $this->assertTrue($partner->fresh()->price_agreed);
+
+        // The clinic set no amount: any quote, however large, starts at once.
+        $this->as('clinic');
+        Livewire::test(OpticalCentresComponent::class)->assertSee('Prices agreed:')->assertSee('Opt out');
+        $job = $this->send($this->refraction(), $partner->id);
+        $this->priceInForm($job, 900)->assertHasNoErrors()->assertSessionHas('success', fn ($m) => str_contains($m, 'approved at once'));
+        $this->assertSame(['accepted', true], [$job->fresh()->status, $job->fresh()->auto_approved]);
+
+        // The credit limit still holds a quote that would go over it.
+        $this->as('optical');
+        app(\App\Services\OpticalLinks\OpticalLinkTermsService::class)->setTerms($partner->fresh(), ['credit' => '1500'], auth()->user());
+        $this->assertTrue($partner->fresh()->price_agreed, 'Saving other terms keeps prices agreed.');
+        $over = $this->send($this->refraction(), $partner->id);
+        $this->priceInForm($over, 700)->assertHasNoErrors();
+        $this->assertSame('quoted', $over->fresh()->status);
+
+        // The clinic opts out: quotes wait for it again; back in, they start again.
+        $this->as('clinic');
+        Livewire::test(OpticalCentresComponent::class)->call('setPriceAgreedOptOut', $partner->id, true)->assertSee('you approve each quote');
+        $this->assertFalse(\App\Services\OpticalLinks\OpticalLinkTermsService::pricesAgreed($partner->fresh()));
+        $waits = $this->send($this->refraction(), $partner->id);
+        $this->priceInForm($waits, 100)->assertHasNoErrors();
+        $this->assertSame('quoted', $waits->fresh()->status);
+        $this->as('clinic');
+        Livewire::test(OpticalCentresComponent::class)->call('setPriceAgreedOptOut', $partner->id, false);
+        $this->assertTrue(\App\Services\OpticalLinks\OpticalLinkTermsService::pricesAgreed($partner->fresh()));
+
+        // The optical centre switches it off.
+        $this->as('optical');
+        Livewire::test(PartnerClinicsComponent::class)->call('openPartner', $partner->id)->set('terms.agreed', false)->call('saveTerms');
+        $this->assertFalse($partner->fresh()->price_agreed);
     }
 
     public function test_at_the_credit_limit_the_clinic_cannot_send_new_jobs_until_it_pays(): void

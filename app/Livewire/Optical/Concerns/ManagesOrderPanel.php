@@ -66,6 +66,18 @@ trait ManagesOrderPanel
     }
     public string $convertPricing = '';
 
+    /** Fitting heights typed in the panel when the patient brings the frame (10 Dec 2026). */
+    public array $fittingHeights = ['od' => '', 'os' => ''];
+
+    public function saveFittingHeights(int $id): void
+    {
+        abort_unless(OpticalAccess::bench(auth()->user()) || OpticalAccess::desk(auth()->user()), 403);
+        app(OpticalOrderWorkflowService::class)->recordFittingHeights($id, $this->fittingHeights['od'] ?? null, $this->fittingHeights['os'] ?? null);
+        $this->fittingHeights = ['od' => '', 'os' => ''];
+        $this->resetErrorBag();
+        $this->dispatch('notify', type: 'success', message: 'Fitting heights saved. The job can start.');
+    }
+
     public function openOrder(int $id): void
     {
         $this->viewOrderId = LensOrder::findOrFail($id)->id;

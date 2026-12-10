@@ -64,6 +64,16 @@
                                 </form>
                                 @error('autoApprove.'.$link->id)<p class="ui-error !mb-0 text-xs" role="alert">{{ $message }}</p>@enderror
                                 <p class="!mb-0 text-xs text-slate-500">{{ $link->auto_approve_limit !== null ? 'Quotes up to this start at once.' : 'You approve each quote.' }}</p>
+                                {{-- 10 Dec 2026: the optical centre agreed its prices with you: quotes start at once unless you opt out. --}}
+                                @if($link->price_agreed)
+                                    <div class="mt-1 rounded-md bg-sky-50 px-2 py-1 text-xs text-sky-900" data-tour="centre-price-agreed">
+                                        @if($link->price_agreed_opt_out)
+                                            Prices agreed by {{ $link->clinic?->name }}, but you approve each quote. <button type="button" class="font-semibold underline" wire:click="setPriceAgreedOptOut({{ $link->id }}, false)">Approve at once instead</button>
+                                        @else
+                                            <b>Prices agreed:</b> {{ $link->clinic?->name }}'s quotes are approved at once and the job starts (within your credit limit). <button type="button" class="font-semibold underline" wire:click="setPriceAgreedOptOut({{ $link->id }}, true)" wire:confirm="Approve each quote from {{ $link->clinic?->name }} yourself again?">Opt out</button>
+                                        @endif
+                                    </div>
+                                @endif
                             </td>
                             <td class="text-xs">
                                 @if($link->patient_lookup_at)

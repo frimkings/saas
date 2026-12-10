@@ -127,6 +127,21 @@
                     </dl>
                 </section>
 
+                {{-- 10 Dec 2026: progressive/bifocal in the patient's own frame: heights are measured with that frame before cutting. --}}
+                @if($o->needsFittingHeights() && ($benchOk || $deskOk))
+                    <section class="oo-section" data-tour="order-fitting-heights">
+                        <div class="oo-note amber" role="note"><b>Measure fitting heights on arrival.</b> {{ data_get($docket, 'lens_details.type') }} lenses go into the frame the patient brings: measure the heights with that frame. The job can't start until they are entered.</div>
+                        <form wire:submit="saveFittingHeights({{ $o->id }})" class="mt-2 flex flex-wrap items-end gap-2 text-xs">
+                            @foreach(['od' => 'Right height (mm)', 'os' => 'Left height (mm)'] as $eye => $label)
+                                <label class="flex flex-col gap-1"><span class="font-semibold">{{ $label }}</span>
+                                    <input type="number" step="0.5" min="5" max="60" wire:model="fittingHeights.{{ $eye }}" class="ui-input !w-28 !py-1 text-xs" required>
+                                </label>
+                            @endforeach
+                            <button type="submit" class="oo-btn primary" wire:loading.attr="disabled" wire:target="saveFittingHeights">Save heights</button>
+                        </form>
+                    </section>
+                @endif
+
                 @if($hasRx)
                     <section class="oo-section">
                         <h3>Prescription</h3>
