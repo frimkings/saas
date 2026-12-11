@@ -62,6 +62,12 @@ class POSComponent extends Component
     public ?string $changingDeskLens = null;
     #[Locked]
     public $visitClearanceUuid = null;
+    /**
+     * Services the patient already paid at registration that the desk chose to charge again,
+     * as "patientId:cartKey". Until a repeated service is answered (charge again, or take it off),
+     * the bill is not taken.
+     */
+    public array $chargeAgain = [];
     public $frameSearchTerm            = '';
     public $frameSearchResults         = [];
 
@@ -833,6 +839,11 @@ class POSComponent extends Component
         $this->calculateTotal();
         $this->persistCart($productId);
 
+        if ($currentQty === 0 && ($receipt = $this->servicesPaidAtRegistration()[(int) $productId] ?? null)) {
+            $this->dispatch('notify', ...['type' => 'warning', 'message' => $product->name." was already paid at registration today ({$receipt}). Confirm on the bill whether to charge it again."]);
+            return;
+        }
+
         // The owner sees every drug or lens the desk put on a patient's bill (Settings → Prescribing).
         if ($deskRxAdded && $currentQty === 0) {
             AuditTrail::record('pos.desk_rx_item_added', 'Added '.$product->name.' at the till (not from the doctor)', $product, [],
@@ -875,6 +886,90 @@ class POSComponent extends Component
         $this->resetDiscountApprovalForCartChange();
         $this->calculateTotal();
         $this->persistCart($cartKey);
+    }
+
+    /**
+     * Services paid at registration for this patient's visit (today's registrations, and the
+     * registration of the visit being billed), not refunded: product id => receipt number.
+     */
+    private function servicesPaidAtRegistration(): array
+    {
+        if (!$this->patientId) return [];
+        $saleIds = \App\Models\CashierPatientClearance::where('patient_id', $this->patientId)
+            ->where('payment_status', 'Paid')->whereNotNull('sale_id')
+            ->where(fn ($q) => $q->whereDate('clearance_date', today())
+                ->when($this->visitClearanceUuid, fn ($v) => $v->orWhere('uuid', $this->visitClearanceUuid)))
+            ->pluck('sale_id');
+        if ($saleIds->isEmpty()) return [];
+
+        return SaleItem::join('sales', 'sales.id', '=', 'sale_items.sale_id')
+            ->whereIn('sale_items.sale_id', $saleIds)
+            ->where('sales.is_refunded', false)
+            ->where('sale_items.notes', \App\Models\CashierPatientClearance::SERVICE_LINE)
+            ->whereColumn('sale_items.refunded_quantity', '<', 'sale_items.dispensed_quantity')
+            ->pluck('sales.transaction_id', 'sale_items.product_id')->all();
+    }
+
+    /**
+     * Bill lines for a service the patient already paid at registration (added at the desk, or by
+     * the doctor on the prescription) that nobody has answered yet: cart key => receipt number.
+     */
+    public function repeatServices(): array
+    {
+        $paid = $this->servicesPaidAtRegistration();
+        if (!$paid) return [];
+
+        $repeats = [];
+        foreach ($this->cart as $cartKey => $cartItem) {
+            $productId = (int) $this->getCartItemProductId($cartKey, $cartItem);
+            if (isset($paid[$productId]) && !in_array($this->patientId.':'.$cartKey, $this->chargeAgain, true)) {
+                $repeats[$cartKey] = $paid[$productId];
+            }
+        }
+
+        return $repeats;
+    }
+
+    /** The desk confirms the patient is paying for this service again (a second one, say). */
+    public function confirmChargeAgain($cartKey): void
+    {
+        $receipt = $this->repeatServices()[$cartKey] ?? null;
+        if (!isset($this->cart[$cartKey]) || !$receipt) return;
+        $this->chargeAgain[] = $this->patientId.':'.$cartKey;
+        $product = Product::find($this->getCartItemProductId($cartKey, $this->cart[$cartKey]));
+        AuditTrail::record('pos.paid_service_charged_again', 'Charged '.($product->name ?? 'a service').' again at the till: already paid at registration ('.$receipt.')',
+            $product, [], ['receipt' => $receipt, 'consultation_id' => $this->prescriptionConsultationId], (int) $this->patientId);
+    }
+
+    /**
+     * Take a service already paid at registration off this bill. A desk line is removed; the doctor's
+     * line (which the desk can't remove) is settled by the registration payment, so it no longer waits here.
+     */
+    public function leaveOffPaidService($cartKey): void
+    {
+        $cartItem = $this->cart[$cartKey] ?? null;
+        $receipt = $this->repeatServices()[$cartKey] ?? null;
+        if (!$cartItem || !$receipt) return;
+
+        $fromDoctor = is_array($cartItem) && ($cartItem['from_prescription'] ?? false);
+        if (!$fromDoctor) {
+            $this->removeFromCart($cartKey);
+            return;
+        }
+
+        $productId = $this->getCartItemProductId($cartKey, $cartItem);
+        unset($this->cart[$cartKey]);
+        if (!empty($cartItem['cart_id'])) {
+            Cart::where('id', $cartItem['cart_id'])->where('patient_id', $this->patientId)->where('purchased', false)
+                ->update(['purchased' => true, 'status' => 'completed', 'is_dispensed' => true, 'dispensed_at' => now()]);
+        }
+        $this->hasPrescriptionCart = collect($this->cart)->contains(fn ($item) => is_array($item) && ($item['from_prescription'] ?? false));
+        $this->resetDiscountApprovalForCartChange();
+        $this->calculateTotal();
+        $product = Product::find($productId);
+        AuditTrail::record('pos.paid_service_left_off', 'Left '.($product->name ?? 'a service').' off the bill: the doctor\'s line was already paid at registration ('.$receipt.')',
+            $product, [], ['receipt' => $receipt, 'cart_id' => $cartItem['cart_id'] ?? null, 'consultation_id' => $this->prescriptionConsultationId], (int) $this->patientId);
+        $this->dispatch('notify', ...['type' => 'success', 'message' => ($product->name ?? 'The service').' left off: it was paid at registration ('.$receipt.').']);
     }
 
     public function removeFromCart($cartKey)
@@ -2439,6 +2534,14 @@ class POSComponent extends Component
         if (empty($this->cart)) {
             $this->checkoutProcessing = false;
             $this->dispatch('notify', ...['type' => 'error', 'message' => 'Cart is empty']);
+            return;
+        }
+
+        // A service the patient already paid at registration: the desk answers first (charge again or take it off).
+        if ($repeats = $this->repeatServices()) {
+            $this->checkoutProcessing = false;
+            $names = Product::whereIn('id', collect($repeats)->keys()->map(fn ($key) => $this->getCartItemProductId($key, $this->cart[$key]))->all())->pluck('name')->implode(', ');
+            $this->dispatch('notify', ...['type' => 'warning', 'message' => "{$names}: already paid at registration today. On the bill, choose Charge again or take it off."]);
             return;
         }
 
