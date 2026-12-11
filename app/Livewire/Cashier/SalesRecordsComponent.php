@@ -445,6 +445,7 @@ class SalesRecordsComponent extends Component
             'why' => in_array((int) $item->id, $locked, true)
                 ? 'Consultation saved by the doctor: this fee is earned and can\'t be refunded.'
                 : ($item->refundable_quantity > 0 ? null : 'Already refunded.'),
+            'short' => in_array((int) $item->id, $locked, true) ? 'locked, consultation saved' : 'already refunded',
         ])->all();
 
         return ['lines' => $lines, 'money' => $sale->refundSummary($sale->items->whereIn('id', $ticked->all()))];

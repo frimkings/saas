@@ -169,13 +169,13 @@
 
     {{-- Sale details (filled by viewSaleDetails) --}}
     <div id="viewSaleModal" wire:ignore.self class="fixed inset-0 z-[1060] hidden items-center justify-center bg-slate-900/50 px-6 py-6" onclick="if (event.target === this) closeSaleDetails()">
-        <div class="ui-panel w-full max-w-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-labelledby="sale-details-title">
-            <div class="ui-panel-heading">
+        <div class="ui-panel flex max-h-[90vh] w-full max-w-lg flex-col bg-white shadow-xl" role="dialog" aria-modal="true" aria-labelledby="sale-details-title">
+            <div class="ui-panel-heading shrink-0">
                 <h2 id="sale-details-title">Sale details</h2>
                 <button type="button" class="ui-button ui-button-secondary" onclick="closeSaleDetails()" aria-label="Close dialog">Close</button>
             </div>
-            <div class="px-6 py-6" id="modalContent"></div>
-            <div class="flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-2">
+            <div class="min-h-0 flex-1 overflow-y-auto px-6 py-4" id="modalContent"></div>
+            <div class="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-2">
                 <button type="button" class="ui-button ui-button-secondary" onclick="closeSaleDetails()">Close</button>
                 @if($businessLine === 'clinic' && \App\Services\Visits\PatientVisits::enabled())
                     <button type="button" onclick="printVisitReceipt()" class="ui-button ui-button-secondary"><i class="fas fa-file-invoice" aria-hidden="true"></i>Visit receipt</button>
@@ -190,38 +190,32 @@
 
     {{-- Request refund --}}
     <div id="initiateRefundModal" wire:ignore.self class="fixed inset-0 z-[1060] hidden items-center justify-center bg-slate-900/50 px-6 py-6">
-        <div class="ui-panel w-full max-w-lg bg-white shadow-xl" role="dialog" aria-modal="true" aria-labelledby="refund-dialog-title">
-            <div class="ui-panel-heading bg-amber-50">
+        {{-- Fits a laptop screen: header and buttons stay put, only the middle scrolls. --}}
+        <div class="ui-panel flex max-h-[90vh] w-full max-w-lg flex-col bg-white shadow-xl" role="dialog" aria-modal="true" aria-labelledby="refund-dialog-title">
+            <div class="ui-panel-heading shrink-0 bg-amber-50">
                 <h2 id="refund-dialog-title"><i class="fas fa-undo mr-2 text-amber-700" aria-hidden="true"></i>Request refund</h2>
                 <button type="button" class="ui-button ui-button-secondary" wire:click="cancelRefundInitiation" aria-label="Close dialog">Close</button>
             </div>
-            <div class="space-y-4 px-6 py-6">
+            <div class="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
                 @if($initiatingRefundSale)
-                    <p class="rounded-md bg-sky-50 px-2 py-2 text-sm text-sky-900">
-                        Submitting a refund request for <strong>#{{ $initiatingRefundSale->transaction_id }}</strong>
-                        ({{ currency() }} {{ number_format($initiatingRefundSale->total_amount, 2) }}).
-                        A manager must approve before the refund is processed.
+                    <p class="rounded-md bg-sky-50 px-2 py-1 text-xs text-sky-900">
+                        <strong>#{{ $initiatingRefundSale->transaction_id }}</strong> ({{ currency() }} {{ number_format($initiatingRefundSale->total_amount, 2) }}) · a manager approves it first.@if($refundFeeExcluded)
+                        <span class="text-amber-800"><i class="fas fa-lock" aria-hidden="true"></i> The consultation fee is not included (consultation saved).</span>@endif
                     </p>
-                    @if($refundFeeExcluded)
-                        <p class="rounded-md bg-amber-50 px-2 py-2 text-sm text-amber-900">
-                            <i class="fas fa-user-md mr-1" aria-hidden="true"></i>
-                            The consultation fee is not included: the doctor has already saved a consultation for this visit. The other items can still be refunded.
-                        </p>
-                    @endif
                     @php($preview = $this->refundPreview())
                     <fieldset data-tour="sales-refund-lines">
                         <legend class="{{ $label }}">Items to refund</legend>
-                        <ul class="divide-y divide-slate-200 rounded-md border border-slate-200 text-sm">
+                        <ul class="max-h-40 divide-y divide-slate-200 overflow-y-auto rounded-md border border-slate-200 text-sm">
                             @foreach($preview['lines'] as $line)
-                                <li class="flex items-start gap-2 px-2 py-2 {{ $line['refundable'] ? '' : 'bg-slate-50 text-slate-500' }}" wire:key="refund-line-{{ $line['id'] }}">
+                                <li class="flex items-center gap-2 px-2 py-1 {{ $line['refundable'] ? '' : 'bg-slate-50 text-slate-500' }}" wire:key="refund-line-{{ $line['id'] }}">
                                     @if($line['refundable'])
-                                        <input type="checkbox" id="refund-line-{{ $line['id'] }}" value="{{ $line['id'] }}" wire:model.live="initiateRefundItemIds" class="mt-1">
+                                        <input type="checkbox" id="refund-line-{{ $line['id'] }}" value="{{ $line['id'] }}" wire:model.live="initiateRefundItemIds">
                                     @else
-                                        <i class="fas fa-lock mt-1 w-[13px] text-slate-400" aria-hidden="true"></i>
+                                        <i class="fas fa-lock w-[13px] text-slate-400" aria-hidden="true"></i>
                                     @endif
-                                    <label for="refund-line-{{ $line['id'] }}" class="flex-1">
-                                        <span class="block">{{ $line['name'] }} &times; {{ $line['quantity'] }}@if($line['held'])<span class="ml-1 text-xs text-amber-700">(on hold until paid)</span>@endif</span>
-                                        @if($line['why'])<span class="block text-xs">{{ $line['why'] }}</span>@endif
+                                    <label for="refund-line-{{ $line['id'] }}" class="min-w-0 flex-1 truncate" @if($line['why']) title="{{ $line['why'] }}" @endif>
+                                        {{ $line['name'] }} &times; {{ $line['quantity'] }}@if($line['held'])<span class="ml-1 text-xs text-amber-700">(on hold)</span>@endif
+                                        @if($line['why'])<span class="ml-1 text-xs">· {{ $line['short'] }}</span>@endif
                                     </label>
                                     <span class="ui-number whitespace-nowrap">{{ currency() }} {{ number_format($line['amount'], 2) }}</span>
                                 </li>
@@ -231,28 +225,26 @@
                     </fieldset>
                     @if($preview['money'] && $initiateRefundItemIds)
                         @php($money = $preview['money'])
-                        <div class="rounded-md border border-slate-200 px-2 py-2 text-sm" data-tour="sales-refund-money">
-                            <p class="flex justify-between"><span>Value of the ticked items</span><span class="ui-number">{{ currency() }} {{ number_format($money['value'], 2) }}</span></p>
+                        <div class="rounded-md border border-slate-200 px-2 py-1 text-sm" data-tour="sales-refund-money">
+                            <p class="flex justify-between gap-2"><span>Value of the ticked items</span><span class="ui-number">{{ currency() }} {{ number_format($money['value'], 2) }}</span></p>
                             @if($money['insurer'] > 0)
-                                <p class="flex justify-between text-slate-600"><span>Of which the insurer's share (comes off its claim)</span><span class="ui-number">{{ currency() }} {{ number_format($money['insurer'], 2) }}</span></p>
+                                <p class="flex justify-between gap-2 text-slate-600"><span>Insurer's share (off its claim)</span><span class="ui-number">{{ currency() }} {{ number_format($money['insurer'], 2) }}</span></p>
                             @endif
-                            <p class="flex justify-between font-semibold"><span>Money back to the patient</span><span class="ui-number">{{ currency() }} {{ number_format($money['cash'], 2) }}</span></p>
+                            <p class="flex justify-between gap-2 font-semibold"><span>Money back to the patient</span><span class="ui-number">{{ currency() }} {{ number_format($money['cash'], 2) }}</span></p>
                             @if($money['reduces_bill'])
-                                <p class="mt-1 text-xs text-slate-600">
-                                    This bill is part paid ({{ currency() }} {{ number_format($money['owing'], 2) }} still owed). The ticked items come off the bill, and only what was paid above the new bill goes back.
-                                    Balance owed afterwards: <strong>{{ currency() }} {{ number_format($money['balance_after'], 2) }}</strong>.
+                                <p class="text-xs text-slate-600" title="The ticked items come off the bill, and only what was paid above the new bill goes back.">
+                                    Part paid: {{ currency() }} {{ number_format($money['owing'], 2) }} still owed; the items come off the bill. Owed afterwards: <strong>{{ currency() }} {{ number_format($money['balance_after'], 2) }}</strong>.
                                 </p>
                             @endif
                         </div>
                     @endif
-                    <div class="grid gap-2 sm:grid-cols-[5fr_7fr]">
+                    <div class="grid gap-2 sm:grid-cols-2">
                         <div>
                             <label for="refund-type" class="{{ $label }}">Request type</label>
-                            <select id="refund-type" wire:model="initiateRefundType" class="ui-input" aria-invalid="{{ $errors->has('initiateRefundType') ? 'true' : 'false' }}">
+                            <select id="refund-type" wire:model="initiateRefundType" class="ui-input" title="A void cancels a sale entered by mistake today, before the day is closed. The owner approves it." aria-invalid="{{ $errors->has('initiateRefundType') ? 'true' : 'false' }}">
                                 <option value="refund">Refund</option>
                                 <option value="void">Void (today's mistake)</option>
                             </select>
-                            <p class="mt-1 text-xs text-slate-500">A void cancels a sale entered by mistake today, before the day is closed. The owner approves it.</p>
                             @error('initiateRefundType')<p class="ui-error" role="alert">{{ $message }}</p>@enderror
                         </div>
                         <div>
@@ -267,15 +259,14 @@
                         </div>
                     </div>
                     <div>
-                        <label for="refund-reason" class="{{ $label }}">Reason <span class="text-red-600">*</span></label>
-                        <textarea id="refund-reason" wire:model="initiateRefundReason" class="ui-input" rows="4" placeholder="Describe why the customer is requesting a refund…"
+                        <label for="refund-reason" class="{{ $label }}">Reason <span class="text-red-600">*</span> <span class="font-normal normal-case tracking-normal" id="refund-reason-hint">(at least 10 characters)</span></label>
+                        <textarea id="refund-reason" wire:model="initiateRefundReason" class="ui-input" rows="2" placeholder="Describe why the customer is requesting a refund…"
                                   aria-invalid="{{ $errors->has('initiateRefundReason') ? 'true' : 'false' }}" aria-describedby="refund-reason-hint"></textarea>
                         @error('initiateRefundReason')<p class="ui-error" role="alert">{{ $message }}</p>@enderror
-                        <p id="refund-reason-hint" class="mt-1 text-xs text-slate-500">Minimum 10 characters</p>
                     </div>
                 @endif
             </div>
-            <div class="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-2">
+            <div class="flex shrink-0 justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-2">
                 <button type="button" class="ui-button ui-button-secondary" wire:click="cancelRefundInitiation">Cancel</button>
                 <button type="button" class="ui-button ui-button-primary" wire:click="submitRefundRequest"><i class="fas fa-paper-plane" aria-hidden="true"></i>Submit request</button>
             </div>
