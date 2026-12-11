@@ -104,42 +104,38 @@ class NewVisitNeedsTodaysRequestTest extends TestCase
             'quantity' => 20, 'cost_price' => 10, 'selling_price' => 30]);
     }
 
-    public function test_any_doctor_adds_to_a_prescription_at_any_time_but_only_the_adder_removes_a_line(): void
+    public function test_any_doctor_changes_an_undispensed_line_but_a_dispensed_one_stays_locked(): void
     {
         $this->ownerOn('clinic-pro');
-        $first = $this->signIn($this->staff('Doctor'));
+        $this->signIn($this->staff('Doctor'));
         $today = $this->request(today()->toDateString());
         $this->fillAndSave(Livewire::test(PatientRecordsComponent::class, ['clearance' => $today]))->assertHasNoErrors();
         $visit = Consultations::sole();
         $drops = $this->drug('Timolol drops');
+        $gel = $this->drug('Carbomer gel');
         Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('switchTab', 'prescription')
             ->call('selectProduct', $drops->id)->set('productsList.0.frequency', 'Twice Daily')->set('productsList.0.duration_value', 7)
+            ->call('selectProduct', $gel->id)->set('productsList.1.frequency', 'Twice Daily')->set('productsList.1.duration_value', 7)
             ->call('savePrescription')->assertHasNoErrors();
-        $this->assertSame(1, \App\Models\Cart::where('consultation_id', $visit->id)->count());
+        \App\Models\Cart::where('consultation_id', $visit->id)->where('product_id', $gel->id)->update(['is_dispensed' => true]);
 
-        // Two days later another doctor adds a drug: allowed, even though the consultation itself is locked.
+        // Two days later another doctor opens the visit: the undispensed line is open to them, the dispensed one is not.
         $this->travel(2)->days();
-        $second = $this->signIn($this->staff('Doctor'));
-        $tears = $this->drug('Artificial tears');
+        $this->signIn($this->staff('Doctor'));
         $page = Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('switchTab', 'prescription')
-            ->assertSee("Another doctor's", false)
-            ->call('selectProduct', $tears->id)->set('productsList.1.frequency', 'Four Times Daily')->set('productsList.1.duration_value', 14)
-            ->call('savePrescription')->assertHasNoErrors();
-        $this->assertSame(2, \App\Models\Cart::where('consultation_id', $visit->id)->count());
+            ->assertDontSee("Another doctor's", false);
+        $lines = collect($page->get('productsList'));
+        $dropsIndex = $lines->search(fn ($item) => (int) $item['product_id'] === $drops->id);
+        $this->assertFalse($lines[$dropsIndex]['others_line']);
 
-        // They cannot remove the first doctor's line, by the button or by clearing and saving.
-        $page->call('removeProduct', 0)->call('clearPrescription')->call('savePrescription');
-        $this->assertTrue(\App\Models\Cart::where('consultation_id', $visit->id)->where('product_id', $drops->id)->exists());
-        $this->assertFalse(\App\Models\Cart::where('consultation_id', $visit->id)->where('product_id', $tears->id)->exists(), 'their own line is removed');
+        // Meanwhile a colleague adds a line from another screen: this page never loaded it, so its save leaves it alone.
+        $later = \App\Models\Cart::create(['patient_id' => $this->patient->id, 'dispensed_by' => auth()->id(), 'consultation_id' => $visit->id,
+            'product_id' => $this->drug('Artificial tears')->id, 'quantity' => 1, 'price' => 30, 'total' => 30, 'status' => 'pending']);
 
-        // The first doctor still removes their own line.
-        $this->signIn($first);
-        $mine = Livewire::test(PatientRecordsComponent::class, ['clearance' => $today->fresh()])->call('switchTab', 'prescription');
-        $index = collect($mine->get('productsList'))->search(fn ($item) => (int) $item['product_id'] === $drops->id);
-        $vitamins = $this->drug('Vitamin A');
-        $mine->call('removeProduct', $index)->call('selectProduct', $vitamins->id)
-            ->set('productsList.0.frequency', 'Once Daily')->set('productsList.0.duration_value', 30)->call('savePrescription')->assertHasNoErrors();
-        $this->assertSame([$vitamins->id], \App\Models\Cart::where('consultation_id', $visit->id)->pluck('product_id')->map(fn ($id) => (int) $id)->all());
+        $page->call('clearPrescription')->call('savePrescription');
+        $this->assertFalse(\App\Models\Cart::where('consultation_id', $visit->id)->where('product_id', $drops->id)->exists(), 'the first doctor\'s undispensed line is removed');
+        $this->assertTrue(\App\Models\Cart::where('consultation_id', $visit->id)->where('product_id', $gel->id)->exists(), 'a dispensed line stays');
+        $this->assertNotNull(\App\Models\Cart::find($later->id), 'a line added after the page loaded stays');
     }
 
     public function test_lines_the_desk_added_are_open_to_the_doctor_and_the_desk_cannot_add_drugs(): void

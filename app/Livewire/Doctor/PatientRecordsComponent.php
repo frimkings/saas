@@ -98,6 +98,9 @@ class PatientRecordsComponent extends Component
     public $productsList = [];
     /** Drugs for the patient to buy at a pharmacy (OutsidePrescription): never billed or taken from stock. */
     public $outsideDrugs = [];
+    /** Cart lines and outside drugs this screen loaded: a save only removes lines it knew about, never one a colleague added since. */
+    public array $loadedCartIds = [];
+    public array $loadedOutsideIds = [];
 
     // Product search (INLINE SEARCH)
     public $productSearch = '';
@@ -1218,10 +1221,6 @@ public function deleteAppointment($appointmentId)
 
     public function removeOutsideDrug(int $index): void
     {
-        if (! self::addedByMe($this->outsideDrugs[$index]['prescribed_by'] ?? null)) {
-            $this->dispatch('notify', ...['type' => 'error', 'message' => 'Only the doctor who prescribed this drug can remove it.']);
-            return;
-        }
         unset($this->outsideDrugs[$index]);
         $this->outsideDrugs = array_values($this->outsideDrugs);
     }
@@ -1234,6 +1233,7 @@ public function deleteAppointment($appointmentId)
                 ->map(fn ($rx) => $rx->only(['id', 'product_id', 'name', 'eye', 'frequency', 'duration_value', 'duration_unit', 'instructions', 'taper', 'dosage_form', 'dose', 'meal_timing', 'prescribed_by']))
                 ->all()
             : [];
+        $this->loadedOutsideIds = array_values(array_filter(array_column($this->outsideDrugs, 'id')));
     }
 
     /** Writes the outside drugs to the consultation: updates kept rows, adds new ones, deletes the removed. */
@@ -1254,7 +1254,7 @@ public function deleteAppointment($appointmentId)
             ] + $this->formFields($drug);
             $row = !empty($drug['id']) ? $existing->get($drug['id']) : null;
             if ($row) {
-                if (self::addedByMe($row->prescribed_by)) $row->update($values);   // another doctor's line stays as they wrote it
+                $row->update($values);
             } else {
                 $row = \App\Models\OutsidePrescription::create($values + [
                     'patient_id' => $consultation->patient_id, 'consultation_id' => $consultation->id,
@@ -1266,7 +1266,8 @@ public function deleteAppointment($appointmentId)
         }
 
         \App\Models\OutsidePrescription::withoutGlobalScope('branch')->where('consultation_id', $consultation->id)
-            ->whereNotIn('id', $kept)->where(fn ($q) => $q->where('prescribed_by', Auth::id())->orWhereNull('prescribed_by'))->delete();
+            ->whereNotIn('id', $kept)->whereIn('id', $this->loadedOutsideIds)->delete();
+        $this->loadedOutsideIds = array_values(array_unique($kept));
     }
 
     public function selectProduct($productId)
@@ -2252,14 +2253,14 @@ public function deleteAppointment($appointmentId)
 
     public function clearPrescription()
     {
-        // Lines that are sold, dispensed or another doctor's stay.
+        // Lines that are sold or dispensed stay.
         $this->productsList = array_values(
             array_filter($this->productsList, fn($item) => $this->isLockedPrescriptionItem($item))
         );
-        $this->outsideDrugs = array_values(array_filter($this->outsideDrugs, fn ($drug) => ! self::addedByMe($drug['prescribed_by'] ?? null)));
+        $this->outsideDrugs = [];
 
         $this->resetProductForm();
-        $this->dispatch('notify', ...['type' => 'success', 'message' => 'Prescription cleared (dispensed items and other doctors\' lines kept)']);
+        $this->dispatch('notify', ...['type' => 'success', 'message' => 'Prescription cleared (dispensed items kept)']);
     }
 
     public function savePrescription()
@@ -2349,12 +2350,11 @@ public function deleteAppointment($appointmentId)
                 }
             }
 
-            $cartItemsToDelete = array_diff($existingCartIds, $updatedCartIds);
+            $cartItemsToDelete = array_intersect(array_diff($existingCartIds, $updatedCartIds), $this->loadedCartIds);
             Cart::whereIn('id', $cartItemsToDelete)
                 ->where('is_dispensed', false)
                 ->where('purchased', false)
-                ->get(['id', 'dispensed_by'])
-                ->filter(fn ($row) => self::canChangeLine($row->dispensed_by)) // your own lines, and ones the desk added
+                ->get(['id'])
                 ->each->delete();
 
             $consultation->update([
@@ -2413,6 +2413,7 @@ public function deleteAppointment($appointmentId)
                     ->toArray();
             }
 
+            $this->loadedCartIds = $consultation->cartItems->pluck('id')->all();
             $this->productsList = $consultation->cartItems->map(function($cartItem) use ($refundedCartIds) {
                 $isDrug = $this->isDrugProduct($cartItem->product);
 
@@ -2714,6 +2715,7 @@ public function deleteAppointment($appointmentId)
                 ->toArray();
         }
 
+        $this->loadedCartIds = $this->consultation->cartItems->pluck('id')->all();
         $this->productsList = $this->consultation->cartItems->map(function($cartItem) use ($editRefundedCartIds) {
             $isDrug = $this->isDrugProduct($cartItem->product);
 
@@ -2814,19 +2816,10 @@ public function deleteAppointment($appointmentId)
             || ! self::canChangeLine($item['added_by'] ?? null);
     }
 
-    /**
-     * Any doctor may add to a visit's prescription, at any time; a line is changed or removed only by
-     * the doctor who added it (and not once it is sold or dispensed). A line with no author is the visit's.
-     */
-    /** Your own line, or one the desk added at the till (no doctor owns it): you may change or remove it. */
+    /** Any doctor may change or remove a line until it is sold or dispensed (11 Dec 2026). */
     private static function canChangeLine($addedBy): bool
     {
         return PrescriptionLines::canChange($addedBy, Auth::id());
-    }
-
-    private static function addedByMe($addedBy): bool
-    {
-        return $addedBy === null || $addedBy === '' || (int) $addedBy === (int) Auth::id();
     }
 
     private function availableQuantityForPrescriptionItem(array $item): int
@@ -3314,12 +3307,11 @@ public function deleteAppointment($appointmentId)
                 }
             }
 
-            $cartItemsToDelete = array_diff($existingCartIds, $updatedCartIds);
+            $cartItemsToDelete = array_intersect(array_diff($existingCartIds, $updatedCartIds), $this->loadedCartIds);
             Cart::whereIn('id', $cartItemsToDelete)
                 ->where('is_dispensed', false)
                 ->where('purchased', false)
-                ->get(['id', 'dispensed_by'])
-                ->filter(fn ($row) => self::canChangeLine($row->dispensed_by)) // your own lines, and ones the desk added
+                ->get(['id'])
                 ->each->delete();
 
             $this->consultation->update([
