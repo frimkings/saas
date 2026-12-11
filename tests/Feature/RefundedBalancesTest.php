@@ -88,7 +88,11 @@ class RefundedBalancesTest extends TestCase
         $this->artisan('sales:clear-refunded-balances')->assertSuccessful();
         $this->assertEquals(250.0, $sale->fresh()->remaining_balance, 'The list alone changes nothing.');
 
-        $this->artisan('sales:clear-refunded-balances', ['--apply' => true])->assertSuccessful();
+        // As on the server: tenancy on, and a console run has no clinic or branch.
+        config(['tenancy.enabled' => true]);
+        app(\App\Support\Tenancy\TenantContext::class)->clear();
+        $this->artisan('sales:clear-refunded-balances', ['--apply' => true])->expectsOutputToContain('2 bill(s) cleared')->assertSuccessful();
+        config(['tenancy.enabled' => false]);
         $this->assertEquals(150.0, $sale->fresh()->remaining_balance, 'Only the kit\'s GHS 100 comes off: the drops are still owed.');
         $this->assertSame('partial', $sale->fresh()->payment_status);
         $this->assertSame('paid', $whole->fresh()->payment_status);
