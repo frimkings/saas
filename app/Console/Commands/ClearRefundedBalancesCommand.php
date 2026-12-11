@@ -58,13 +58,29 @@ class ClearRefundedBalancesCommand extends Command
             return self::SUCCESS;
         }
 
+        $context = app(\App\Support\Tenancy\TenantContext::class);
+        $done = 0;
         foreach ($rows as [$sale, $cut]) {
-            DB::transaction(function () use ($sale, $cut) {
-                $locked = Sales::withoutGlobalScopes()->lockForUpdate()->findOrFail($sale->id);
-                $locked->lowerBalanceForReturns(max(0, $locked->remaining_balance - $cut), 'refunded items no longer owed (clean-up of refunds before 11 Dec 2026)');
-            });
+            // A console run has no clinic or branch: work as the bill's own branch (its adjustment and
+            // audit entry belong there), under a member of its staff.
+            $branch = \App\Models\Branch::withoutGlobalScopes()->find($sale->branch_id);
+            $user = $branch ? ($branch->users()->wherePivot('status', 'active')->orderBy('users.id')->first() ?? \App\Models\User::find($sale->user_id)) : null;
+            if (!$branch || !$user) {
+                $this->warn("{$sale->transaction_id}: its branch or staff could not be found; left as it is.");
+                continue;
+            }
+            $context->set($user, $branch->clinic, $branch, [$branch->id]);
+            try {
+                DB::transaction(function () use ($sale, $cut) {
+                    $locked = Sales::withoutGlobalScopes()->lockForUpdate()->findOrFail($sale->id);
+                    $locked->lowerBalanceForReturns(max(0, $locked->remaining_balance - $cut), 'refunded items no longer owed (clean-up of refunds before 11 Dec 2026)');
+                });
+                $done++;
+            } finally {
+                $context->clear();
+            }
         }
-        $this->info(count($rows).' bill(s) cleared.');
+        $this->info($done.' bill(s) cleared.');
 
         return self::SUCCESS;
     }
