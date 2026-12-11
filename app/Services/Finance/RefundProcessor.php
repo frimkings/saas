@@ -84,9 +84,10 @@ class RefundProcessor
 
             $selectedItemIds = collect($lockedLog->sale_item_ids ?: $lockedSale->items->pluck('id')->all())
                 ->map(fn ($id) => (int) $id)->unique();
+            // A line held for a part payment counts: it was taken from stock when sold.
             $refundableItems = $lockedSale->items
                 ->whereIn('id', $selectedItemIds)
-                ->filter(fn ($item) => $item->dispensed_quantity > $item->refunded_quantity);
+                ->filter(fn ($item) => $item->refundable_quantity > 0);
             if ($refundableItems->count() !== $selectedItemIds->count()) {
                 throw new \RuntimeException('One or more selected items are invalid or were already refunded.');
             }
@@ -100,6 +101,27 @@ class RefundProcessor
             $selectedInsurer = round((float) $refundableItems->sum('insurer_amount'), 2);
             if ($selectedInsurer > 0 && app(InsuranceBilling::class)->claimIsLocked($lockedSale)) {
                 throw new \RuntimeException('These items were billed to the insurer and the claim has already been submitted. Adjust the claim with the insurer before refunding.');
+            }
+
+            // Worked out before any line changes: the bill's balance decides how the money is returned.
+            $money = $lockedSale->refundSummary($refundableItems);
+
+            // Glasses ordered from these lines: cancelled with the refund, unless already handed over.
+            $spectacleOrders = $this->spectacleOrdersFor($lockedSale, $refundableItems);
+            if ($collected = $spectacleOrders->firstWhere('status', 'Collected')) {
+                throw new \RuntimeException("The glasses on order {$collected->order_id} were already collected, so their frame or lens can't be refunded here. Use a remake or return on the Spectacles page.");
+            }
+
+            // A held line was never handed over: it is released and returned in one step, so the
+            // records show it sold and came back (its stock, taken when sold, goes back below).
+            foreach ($refundableItems as $item) {
+                if ($item->is_on_hold) {
+                    $item->update([
+                        'dispensed_quantity' => $item->prescribed_quantity,
+                        'subtotal' => (float) $item->subtotal > 0 ? $item->subtotal : round((int) $item->prescribed_quantity * (float) $item->selling_price, 2),
+                        'notes' => 'Refunded while on hold (part payment)',
+                    ]);
+                }
             }
 
             $stockRestoration = [];
@@ -144,10 +166,9 @@ class RefundProcessor
             }
 
             $refundNumber = 'RF-' . now()->format('YmdHis') . '-' . Str::upper(Str::random(6));
-            $selectedGross = (float) $refundableItems->sum('subtotal');
-            $saleGross = max(0.01, (float) $lockedSale->items->sum('subtotal'));
-            $allocatedDiscount = (float) $lockedSale->discount_amount * ($selectedGross / $saleGross);
-            $refundedAmount = min((float) $lockedSale->amount_paid, max(0, $selectedGross - $allocatedDiscount - $selectedInsurer));
+            // Never more than was paid and not refunded yet; on a bill with a balance owing, only what
+            // was paid above what the bill comes down to.
+            $refundedAmount = $money['cash'];
             $allItemsRefunded = $lockedSale->items->every(fn ($item) =>
                 $item->refunded_quantity >= $item->dispensed_quantity
             );
@@ -161,12 +182,43 @@ class RefundProcessor
 
             if ($selectedInsurer > 0) {
                 $lockedSale->update(['insurer_amount' => max(0, round((float) $lockedSale->insurer_amount - $selectedInsurer, 2))]);
+            }
+
+            // A bill with a balance owing: the returned lines come off it, so the patient no longer
+            // owes for them. Recorded as an adjustment (adjustments are never changed or deleted).
+            if ($money['reduces_bill'] && $money['value'] > 0) {
+                $before = $lockedSale->only(['total_amount', 'amount_paid', 'insurer_amount', 'payment_status', 'profit']);
+                $newTotal = max(0, round((float) $lockedSale->total_amount - $money['value'], 2));
+                $fullyPaid = (float) $lockedSale->amount_paid >= max(0, round($newTotal - (float) $lockedSale->insurer_amount, 2));
+                $lockedSale->update(['total_amount' => $newTotal, 'payment_status' => $fullyPaid ? 'paid' : 'partial']);
+                \App\Models\SaleAdjustment::create([
+                    'sale_id' => $lockedSale->id, 'type' => 'returned_items', 'amount' => $money['value'],
+                    'approved_by' => $lockedLog->approved_by, 'created_by' => auth()->id(),
+                    'reason' => "{$refundNumber}: returned before the bill was paid in full",
+                ]);
+                if ($fullyPaid) {
+                    $this->releaseHeldLines($lockedSale);
+                }
+                AuditTrail::record('refund.bill_reduced', "Bill {$lockedSale->transaction_id} reduced by ".currency().' '.number_format($money['value'], 2)." for returned items ({$refundNumber})",
+                    $lockedSale, $before, $lockedSale->fresh()->only(['total_amount', 'amount_paid', 'insurer_amount', 'payment_status', 'profit']) + ['cash_returned' => $refundedAmount],
+                    $lockedSale->patient_id, true);
+            }
+
+            if ($selectedInsurer > 0) {
                 app(InsuranceBilling::class)->syncDraftClaim($lockedSale);
             }
 
-            $cartIds = $lockedSale->items->pluck('cart_id')->filter()->unique();
+            // Only the refunded lines' cart rows: the rest of the visit's items still stand.
+            $cartIds = $refundableItems->pluck('cart_id')->filter()->unique();
+            if ($allItemsRefunded) {
+                $cartIds = $lockedSale->items->pluck('cart_id')->filter()->unique();
+            }
             if ($cartIds->isNotEmpty()) {
                 \App\Models\Cart::whereIn('id', $cartIds)->update(['status' => 'refunded']);
+            }
+
+            foreach ($spectacleOrders as $order) {
+                $this->cancelSpectacleOrder($order, $refundNumber, $lockedSale);
             }
 
             $lockedLog->update([
@@ -199,5 +251,89 @@ class RefundProcessor
 
             return $lockedLog->fresh(['sale']);
         });
+    }
+
+    /**
+     * The clinic's own glasses orders (Spectacles page) made from these sale lines: for the visit's
+     * refractions, open or collected, using a refunded frame or lens taken from this sale's stock.
+     */
+    private function spectacleOrdersFor(Sales $sale, $items)
+    {
+        if (($sale->business_line ?? 'clinic') !== 'clinic' || !$sale->consultation_id) {
+            return collect();
+        }
+        $productIds = $items->pluck('product_id')->filter()->map(fn ($id) => (int) $id)->all();
+        if (!$productIds) {
+            return collect();
+        }
+        $refractionIds = \App\Models\Refractions::where('consultation_id', $sale->consultation_id)->pluck('id');
+        if ($refractionIds->isEmpty()) {
+            return collect();
+        }
+
+        return \App\Models\LensOrder::withoutGlobalScope('branch')->whereIn('refraction_id', $refractionIds)
+            ->whereNotIn('status', ['Cancelled', 'Quotation'])
+            ->where(fn ($q) => $q->where(fn ($f) => $f->where('frame_stock_from_sale', true)->whereIn('frame_product_id', $productIds))
+                ->orWhere(fn ($l) => $l->where('lens_stock_from_sale', true)->whereIn('lens_product_id', $productIds)))
+            ->lockForUpdate()->get();
+    }
+
+    /** As the Spectacles page cancels an order; the refund has already put the till's stock back. */
+    private function cancelSpectacleOrder(\App\Models\LensOrder $order, string $refundNumber, Sales $sale): void
+    {
+        $old = $order->only(['status', 'cancelled_at']);
+        $order->update([
+            'status' => 'Cancelled', 'cancelled_at' => now(),
+            'cancellation_reason' => "Refunded at the till ({$refundNumber})",
+            'notes' => trim((string) $order->notes."\n[Cancelled - its frame or lens was refunded on sale {$sale->transaction_id} ({$refundNumber}) - ".(auth()->user()->name ?? 'staff').']'),
+        ]);
+        // Lenses held for it at the clinic's lab branch go back on their shelf.
+        if ($order->lab_branch_id) {
+            app(\App\Services\Optical\BranchLabService::class)->releaseLenses($order);
+        }
+        // Stock the order took itself (not from the till sale) goes back too.
+        if ($order->stock_reserved_at) {
+            $inventory = app(\App\Services\Inventory\BranchInventoryService::class);
+            if ($order->frame_product_id && !$order->frame_stock_from_sale) $inventory->increase((int) $order->frame_product_id, 1);
+            if ($order->lens_product_id && !$order->lens_stock_from_sale) $inventory->increase((int) $order->lens_product_id, 1);
+            $order->update(['stock_reserved_at' => null]);
+        }
+        AuditTrail::record('spectacles.cancelled', "spectacles.cancelled - {$order->order_id} (its frame or lens was refunded, {$refundNumber})",
+            $order, $old, ['status' => 'Cancelled', 'refund_number' => $refundNumber], $sale->patient_id, true);
+    }
+
+    /**
+     * A bill paid in full by a refund that took lines off it: lines still held are handed over and
+     * its profit is counted, as Outstanding Balances does when the last of a balance is paid.
+     */
+    private function releaseHeldLines(Sales $sale): void
+    {
+        $sale->load('items.product');
+        $held = $sale->items->filter(fn ($item) => $item->is_on_hold);
+        foreach ($held as $item) {
+            $item->update([
+                'dispensed_quantity' => $item->prescribed_quantity,
+                'subtotal' => (float) $item->subtotal > 0 ? $item->subtotal : round((int) $item->prescribed_quantity * (float) $item->selling_price, 2),
+            ]);
+        }
+        $cartIds = $held->pluck('cart_id')->filter()->unique();
+        if ($cartIds->isNotEmpty()) {
+            \App\Models\Cart::withoutGlobalScope('branch')->whereIn('id', $cartIds)->where('is_dispensed', false)
+                ->update(['purchased' => true, 'is_dispensed' => true, 'dispensed_at' => now(), 'dispensed_by' => auth()->id(), 'status' => 'completed']);
+        }
+
+        // Kept lines only: returned units earn nothing.
+        $gross = (float) $sale->items->sum(function ($item) {
+            $kept = max(0, (int) $item->dispensed_quantity - (int) $item->refunded_quantity);
+            $cost = $item->unit_cost ?? $item->product->cost_price ?? 0;
+
+            return ((float) $item->selling_price - (float) $cost) * $kept;
+        });
+        $keptGross = (float) $sale->items->sum(fn ($item) => (int) $item->dispensed_quantity > 0
+            ? (float) $item->subtotal * max(0, (int) $item->dispensed_quantity - (int) $item->refunded_quantity) / (int) $item->dispensed_quantity : 0);
+        $allGross = max(0.01, (float) $sale->items->sum('subtotal'));
+        $discount = (float) $sale->discount_amount * ($keptGross / $allGross);
+        $writtenOff = (float) \App\Models\SaleAdjustment::where('sale_id', $sale->id)->where('type', 'insurance_write_off')->sum('amount');
+        $sale->update(['profit' => max(0, round($gross - $discount - $writtenOff, 2))]);
     }
 }

@@ -31,7 +31,7 @@ final class TourCatalog
         'clinic.clearance' => 4,
         'clinic.pos' => 9,
         'clinic.queue' => 9,
-        'clinic.sales' => 6,
+        'clinic.sales' => 7,
         'clinic.day-close' => 3,
         'clinic.cash-book' => 3,
         'clinic.settings' => 1,
@@ -449,6 +449,7 @@ final class TourCatalog
             ['target' => 'sales-filters', 'title' => 'Find a sale', 'body' => 'Search by name or transaction number, pick the days, show only refunded or paid sales, or download them as CSV.'],
             ($c['scans'] ?? false) ? ['target' => 'sales-scan-filter', 'title' => 'Diagnostic scans', 'body' => 'Show only scan sales from the Scan Desk, or leave them out. The totals and the CSV follow it. Scan sales carry a Scan tag with their order number.'] : null,
             ['target' => 'sales-list', 'title' => 'Look closer or put it right', 'body' => 'The eye shows the items, discount and receipt'.(($c['whatsapp'] ?? false) ? ', and can send the receipt to the patient by WhatsApp' : '').'. The red arrow refunds a sale, or voids one entered by mistake today; on plans with approvals a manager decides first.'],
+            ['title' => 'Refund some items, not all', 'body' => 'The refund dialog lists every item on the sale: tick the ones to refund. Once the doctor has saved a consultation, its fee shows with a lock and can\'t be refunded, but the other items still can. On a part-paid bill the ticked items come off the bill and only what was paid above the new bill goes back; the dialog shows the money back and the balance left. Glasses ordered from a refunded frame or lens are cancelled with it, unless they were already collected.'],
             ($c['previous'] ?? false) ? ['target' => 'sales-previous', 'title' => 'Before you moved here', 'body' => 'What patients paid in your previous software, for reference. Those payments are not sales here and stay out of these totals and your reports.'] : null,
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];
