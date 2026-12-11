@@ -268,7 +268,7 @@
             @foreach($outsideDrugs as $index => $drug)
                 @php
                     $outsideForm = \App\Support\Clinical\DrugCourse::form($drug);
-                    $mine = !(filled($drug['prescribed_by'] ?? null) && (int) $drug['prescribed_by'] !== (int) auth()->id());
+                    $mine = true; // any doctor may remove a pharmacy drug (11 Dec 2026)
                 @endphp
                 <div class="fx-rx-line is-outside" wire:key="outside-drug-{{ $drug['id'] ?? 'new-' . $index }}-{{ $index }}">
                     <span class="fx-rx-n">{{ count($productsList) + $loop->iteration }}.</span>

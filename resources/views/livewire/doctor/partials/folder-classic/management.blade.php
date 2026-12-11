@@ -203,7 +203,7 @@
                                                 $isDispensed = $item['is_dispensed'] ?? false;
                                                 $isPurchased = $item['purchased'] ?? false;
                                                 $isRefunded  = $item['is_refunded'] ?? false;
-                                                // Another doctor's line: seen here, changed or removed only by them (lines the desk added are open to any doctor).
+                                                // Any doctor may change or remove a line until it is sold or dispensed (11 Dec 2026).
                                                 $isOthers    = (bool) ($item['others_line'] ?? (filled($item['added_by'] ?? null) && (int) $item['added_by'] !== (int) auth()->id()));
                                                 $isLocked    = $isDispensed || $isPurchased || $isRefunded || $isOthers;
                                                 $isEditingFreq = $editingFrequencyIndex === $index;
@@ -504,13 +504,9 @@
                                                 </div>
                                             </td>
                                             <td class="text-center py-1 px-1 align-middle">
-                                                @if(filled($drug['prescribed_by'] ?? null) && (int) $drug['prescribed_by'] !== (int) auth()->id())
-                                                    <span class="text-xs text-slate-500" title="Only the doctor who prescribed it can remove it">Another doctor's</span>
-                                                @else
                                                 <button type="button" wire:click="removeOutsideDrug({{ $index }})" class="ui-button ui-button-sm ui-button-danger py-0 px-1" title="Remove {{ $drug['name'] }}" aria-label="Remove {{ $drug['name'] }}">
                                                     <i class="fas fa-trash"></i>
                                                 </button>
-                                                @endif
                                             </td>
                                         </tr>
                                         @include('livewire.doctor.partials.drug-note-row', ['list' => 'outside', 'index' => $index, 'line' => $drug, 'locked' => false, 'colspan' => 5])
