@@ -433,6 +433,7 @@ window.printReceiptFromDom = function(event) {
 
                 @if(count($cart) > 0)
                     <div class="pos-cart-list">
+                        @php $repeatServices = $this->repeatServices(); @endphp
                         @foreach($cart as $cartKey => $cartItem)
                             @php
                                 $productId = is_array($cartItem) && !empty($cartItem['product_id'])
@@ -483,6 +484,17 @@ window.printReceiptFromDom = function(event) {
                                             </button>
                                         @endif
                                     </div>
+                                    @if(isset($repeatServices[$cartKey]))
+                                        {{-- Already paid at registration: the desk answers before the bill is taken. --}}
+                                        <div class="mt-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] text-amber-900" role="alert" data-tour="pos-paid-service">
+                                            <p class="font-semibold"><i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+                                                Already paid at registration today ({{ $repeatServices[$cartKey] }}){{ $fromRx ? ', and the doctor added it again' : '' }}. Charge it again?</p>
+                                            <div class="mt-1 flex flex-wrap gap-1">
+                                                <button type="button" class="rounded border border-amber-400 bg-white px-2 py-0.5 font-semibold hover:bg-amber-100" wire:click="confirmChargeAgain('{{ $wireCartKey }}')">Charge again</button>
+                                                <button type="button" class="rounded border border-amber-400 bg-white px-2 py-0.5 font-semibold hover:bg-amber-100" wire:click="leaveOffPaidService('{{ $wireCartKey }}')">{{ $fromRx ? 'Leave off (already paid)' : 'Remove' }}</button>
+                                            </div>
+                                        </div>
+                                    @endif
                                     @if($isDeskLens && $deskLensRx)
                                         <div class="pos-cart-item__note" data-tour="pos-desk-lens-line">
                                             <i class="fas fa-glasses"></i> Doctor asked for <b>{{ $deskLensRx->lensType ?: 'glasses' }}</b>@if($deskLensRx->pd) · P.D. {{ $deskLensRx->pd }}@endif @if($deskLensRx->dispensingAuthorizedBy) · {{ $deskLensRx->dispensingAuthorizedBy->name }}@endif
