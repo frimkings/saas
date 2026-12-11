@@ -149,6 +149,17 @@ class SaleItem extends Model
         return (int) $this->dispensed_quantity === 0 && (int) $this->prescribed_quantity > 0;
     }
 
+    /**
+     * Units that can still be refunded: a held line's whole quantity (it was taken from stock
+     * when sold), otherwise what was handed over less what already came back.
+     */
+    public function getRefundableQuantityAttribute(): int
+    {
+        return $this->is_on_hold
+            ? (int) $this->prescribed_quantity
+            : max(0, (int) $this->dispensed_quantity - (int) $this->refunded_quantity);
+    }
+
     /** Quantity to show on receipts and records: what was sold, including items on hold. */
     public function getShownQuantityAttribute(): int
     {

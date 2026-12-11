@@ -83,6 +83,9 @@ class PatientLedgerComponent extends Component
         $refunds  = RefundLog::where('status', RefundLog::STATUS_PROCESSED)->whereIn('sale_id', $saleIds)->get()->groupBy('sale_id');
         $writeOffs = SaleAdjustment::where('type', 'insurance_write_off')->whereIn('sale_id', $saleIds)
             ->selectRaw('sale_id, SUM(amount) as total')->groupBy('sale_id')->pluck('total', 'sale_id');
+        // Items returned while a balance was owing came off the bill; the refund line credits them below.
+        $returned = SaleAdjustment::where('type', 'returned_items')->whereIn('sale_id', $saleIds)
+            ->selectRaw('sale_id, SUM(amount) as total')->groupBy('sale_id')->pluck('total', 'sale_id');
         $shortfalls = InsuranceClaim::whereIn('sale_id', $saleIds)
             ->where('shortfall_action', 'bill_patient')->where('shortfall_amount', '>', 0)->get()->keyBy('sale_id');
 
@@ -108,7 +111,7 @@ class PatientLedgerComponent extends Component
             $insurer   = $sale->insurer?->name ?? 'insurer';
 
             // A write-off lowers the bill; the full price is what was charged at the till.
-            $gross    = (float) $sale->total_amount + (float) $sale->discount_amount + $writeOff;
+            $gross    = (float) $sale->total_amount + (float) $sale->discount_amount + $writeOff + (float) ($returned[$sale->id] ?? 0);
             $discount = (float) $sale->discount_amount;
             $itemNames = $sale->items->pluck('display_product_name')->filter()->take(3)->implode(', ');
             $label = $sale->isOldBalance()

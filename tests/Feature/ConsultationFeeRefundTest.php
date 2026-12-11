@@ -185,7 +185,8 @@ class ConsultationFeeRefundTest extends TestCase
         $this->assertFalse((bool) $sale->fresh()->is_refunded);
     }
 
-    public function test_a_bill_with_a_balance_owing_explains_instead_of_erroring(): void
+    /** Since 11 Dec 2026 a part-paid clinic bill can be refunded: it is closed, and only what was paid goes back. */
+    public function test_a_bill_with_a_balance_owing_opens_the_refund(): void
     {
         Role::firstOrCreate(['name' => 'Cashier', 'guard_name' => 'web']);
         $cashier = User::factory()->create();
@@ -193,11 +194,11 @@ class ConsultationFeeRefundTest extends TestCase
         $this->actingAs($cashier);
         $sale = $this->consultationFeeSale($cashier, ['amount_paid' => 50, 'payment_status' => 'partial']);
 
-        Livewire::test(SalesRecordsComponent::class)
+        $component = Livewire::test(SalesRecordsComponent::class)
             ->call('initiateRefund', $sale->id)
-            ->assertNotDispatched('show-initiateRefundModal')
-            ->assertDispatched('notify', fn ($name, $params) => str_contains($params['message'] ?? '', 'balance owing'));
+            ->assertDispatched('show-initiateRefundModal');
 
-        $this->assertSame('open', $sale->fresh()->bill_status);
+        $this->assertSame('finalized', $sale->fresh()->bill_status);
+        $this->assertEquals(50.0, $component->instance()->refundPreview()['money']['cash'], 'Only the GHS 50 paid goes back.');
     }
 }

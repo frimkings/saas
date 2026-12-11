@@ -398,7 +398,8 @@ class SalesRecordsComponent extends Component
             return;
         }
 
-        // Today's consultation fee is an open visit bill until the end of the day.
+        // Today's consultation fee, or a part-paid bill, is an open visit bill: closed for the refund.
+        // An optical bill keeps its balance on the glasses order, so it is settled first.
         if (!$sale->finalizeForRefund()) {
             $this->dispatch('notify', ...[
                 'type'    => 'warning',
@@ -415,6 +416,38 @@ class SalesRecordsComponent extends Component
         $this->initiateRefundItemIds = $refundable->pluck('id')->map(fn ($id) => (string) $id)->all();
         $this->resetErrorBag();
         $this->dispatch('show-initiateRefundModal');
+    }
+
+    /**
+     * The refund dialog's lines and money: every line of the sale, the ones that can't be refunded
+     * with the reason, and what refunding the ticked lines returns and leaves owing.
+     */
+    public function refundPreview(): array
+    {
+        if (!$this->initiatingRefundSale) {
+            return ['lines' => [], 'money' => null];
+        }
+        $sale = Sales::where('business_line', $this->businessLine)->with(['items.product', 'items.opticalProduct'])->find($this->initiatingRefundSale->id);
+        if (!$sale) {
+            return ['lines' => [], 'money' => null];
+        }
+        $locked = $sale->lockedConsultationFeeItemIds();
+        $refundable = $sale->refundableItems()->pluck('id')->all();
+        $ticked = collect($this->initiateRefundItemIds)->map(fn ($id) => (int) $id)->intersect($refundable);
+
+        $lines = $sale->items->reject->is_empty_line->values()->map(fn ($item) => [
+            'id' => (int) $item->id,
+            'name' => $item->display_product_name,
+            'quantity' => $item->shown_quantity,
+            'amount' => $item->shown_subtotal,
+            'held' => (bool) $item->is_on_hold,
+            'refundable' => in_array($item->id, $refundable),
+            'why' => in_array((int) $item->id, $locked, true)
+                ? 'Consultation saved by the doctor: this fee is earned and can\'t be refunded.'
+                : ($item->refundable_quantity > 0 ? null : 'Already refunded.'),
+        ])->all();
+
+        return ['lines' => $lines, 'money' => $sale->refundSummary($sale->items->whereIn('id', $ticked->all()))];
     }
 
     public function submitRefundRequest()

@@ -207,28 +207,70 @@ public function lockedConsultationFeeItemIds(): array
         ->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
 }
 
-/** Items that can still be refunded: not yet refunded, and not a consultation fee already earned. */
+/**
+ * Items that can still be refunded: not yet refunded (a line held for a part payment counts),
+ * and not a consultation fee already earned.
+ */
 public function refundableItems()
 {
     $locked = $this->lockedConsultationFeeItemIds();
 
-    return $this->items->filter(fn ($item) => $item->dispensed_quantity > $item->refunded_quantity
+    return $this->items->filter(fn ($item) => $item->refundable_quantity > 0
         && !in_array((int) $item->id, $locked, true))->values();
+}
+
+/**
+ * What refunding these lines does to the money, before it is done: their value after the sale's
+ * discount, the insurer's part of it, and the cash that goes back to the patient. On a bill that is
+ * fully paid that is the patient's part of the lines. On a bill with a balance still owing the lines
+ * come off the bill first and only what was paid above the new bill goes back (never more than was
+ * paid and not yet refunded). Returns value, insurer, cash, owing (balance owed now), balance_after,
+ * reduces_bill (the bill had a balance, so its total comes down).
+ */
+public function refundSummary($items): array
+{
+    $items = collect($items);
+    $lineValue = fn ($item) => $item->is_on_hold
+        ? round((int) $item->prescribed_quantity * (float) $item->selling_price, 2)
+        : (float) $item->subtotal;
+    $gross = (float) $items->sum($lineValue);
+    $saleGross = max(0.01, (float) $this->items->sum($lineValue));
+    $value = round(max(0, $gross - (float) $this->discount_amount * ($gross / $saleGross)), 2);
+    $insurer = round(min($value, (float) $items->sum('insurer_amount')), 2);
+    $patientPart = round($value - $insurer, 2);
+
+    $owing = $this->remaining_balance;
+    $alreadyRefunded = $this->exists ? (float) $this->refundLogs()->where('status', RefundLog::STATUS_PROCESSED)->sum('refunded_amount') : 0.0;
+    $paidLeft = max(0, round((float) $this->amount_paid - $alreadyRefunded, 2));
+
+    if ($owing > 0) {
+        $newShare = max(0, round((float) $this->total_amount - $value - max(0, (float) $this->insurer_amount - $insurer), 2));
+        $cash = min($patientPart, max(0, round($paidLeft - $newShare, 2)));
+        $balanceAfter = max(0, round($newShare - (float) $this->amount_paid, 2));
+    } else {
+        $cash = min($patientPart, $paidLeft);
+        $balanceAfter = 0.0;
+    }
+
+    return ['value' => $value, 'insurer' => $insurer, 'cash' => round($cash, 2), 'owing' => $owing,
+        'balance_after' => $balanceAfter, 'reduces_bill' => $owing > 0];
 }
 
 public const CONSULTATION_FEE_LOCKED = 'The doctor has already saved a consultation for this visit, so the consultation fee can\'t be refunded.';
 
 /**
- * A refund needs a closed bill. A fully paid open visit bill (e.g. today's consultation fee,
- * which stays open until the end of the day) is closed now, as the till does before a separate
- * sale; later items for the visit start a new bill. Returns false while a balance is still owed.
+ * A refund needs a closed bill. An open visit bill (e.g. today's consultation fee, which stays open
+ * until the end of the day, or a part-paid bill) is closed now, as the till does before a separate
+ * sale; later items for the visit start a new bill. A balance still owed stays owed (Outstanding
+ * Balances), less what the refund takes off. Optical bills keep their balance on the glasses order,
+ * so one with a balance owing is not closed here: returns false for it.
  */
 public function finalizeForRefund(): bool
 {
     if ($this->bill_status !== 'open') {
         return true;
     }
-    if ($this->payment_status !== 'paid') {
+    if ($this->payment_status !== 'paid' && ($this->business_line ?? 'clinic') !== 'clinic') {
         return false;
     }
 

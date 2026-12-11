@@ -205,8 +205,45 @@
                     @if($refundFeeExcluded)
                         <p class="rounded-md bg-amber-50 px-2 py-2 text-sm text-amber-900">
                             <i class="fas fa-user-md mr-1" aria-hidden="true"></i>
-                            The consultation fee is not included: the doctor has already saved a consultation for this visit. The other items will be refunded.
+                            The consultation fee is not included: the doctor has already saved a consultation for this visit. The other items can still be refunded.
                         </p>
+                    @endif
+                    @php($preview = $this->refundPreview())
+                    <fieldset data-tour="sales-refund-lines">
+                        <legend class="{{ $label }}">Items to refund</legend>
+                        <ul class="divide-y divide-slate-200 rounded-md border border-slate-200 text-sm">
+                            @foreach($preview['lines'] as $line)
+                                <li class="flex items-start gap-2 px-2 py-2 {{ $line['refundable'] ? '' : 'bg-slate-50 text-slate-500' }}" wire:key="refund-line-{{ $line['id'] }}">
+                                    @if($line['refundable'])
+                                        <input type="checkbox" id="refund-line-{{ $line['id'] }}" value="{{ $line['id'] }}" wire:model.live="initiateRefundItemIds" class="mt-1">
+                                    @else
+                                        <i class="fas fa-lock mt-1 w-[13px] text-slate-400" aria-hidden="true"></i>
+                                    @endif
+                                    <label for="refund-line-{{ $line['id'] }}" class="flex-1">
+                                        <span class="block">{{ $line['name'] }} &times; {{ $line['quantity'] }}@if($line['held'])<span class="ml-1 text-xs text-amber-700">(on hold until paid)</span>@endif</span>
+                                        @if($line['why'])<span class="block text-xs">{{ $line['why'] }}</span>@endif
+                                    </label>
+                                    <span class="ui-number whitespace-nowrap">{{ currency() }} {{ number_format($line['amount'], 2) }}</span>
+                                </li>
+                            @endforeach
+                        </ul>
+                        @error('initiateRefundItemIds')<p class="ui-error" role="alert">Tick at least one item to refund.</p>@enderror
+                    </fieldset>
+                    @if($preview['money'] && $initiateRefundItemIds)
+                        @php($money = $preview['money'])
+                        <div class="rounded-md border border-slate-200 px-2 py-2 text-sm" data-tour="sales-refund-money">
+                            <p class="flex justify-between"><span>Value of the ticked items</span><span class="ui-number">{{ currency() }} {{ number_format($money['value'], 2) }}</span></p>
+                            @if($money['insurer'] > 0)
+                                <p class="flex justify-between text-slate-600"><span>Of which the insurer's share (comes off its claim)</span><span class="ui-number">{{ currency() }} {{ number_format($money['insurer'], 2) }}</span></p>
+                            @endif
+                            <p class="flex justify-between font-semibold"><span>Money back to the patient</span><span class="ui-number">{{ currency() }} {{ number_format($money['cash'], 2) }}</span></p>
+                            @if($money['reduces_bill'])
+                                <p class="mt-1 text-xs text-slate-600">
+                                    This bill is part paid ({{ currency() }} {{ number_format($money['owing'], 2) }} still owed). The ticked items come off the bill, and only what was paid above the new bill goes back.
+                                    Balance owed afterwards: <strong>{{ currency() }} {{ number_format($money['balance_after'], 2) }}</strong>.
+                                </p>
+                            @endif
+                        </div>
                     @endif
                     <div class="grid gap-2 sm:grid-cols-[5fr_7fr]">
                         <div>
