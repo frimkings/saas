@@ -58,7 +58,7 @@ class PartialRefundLockedFeeTest extends TestCase
         $lens->decrement('quantity');
         $others = [];
         foreach ($extraHeld as $extra) {
-            $product = Product::factory()->create(['user_id' => $this->cashier->id, 'name' => $extra['name'], 'selling_price' => $extra['price'], 'quantity' => 2]);
+            $product = Product::factory()->create(['user_id' => $this->cashier->id, 'category_id' => $lenses->id, 'name' => $extra['name'], 'selling_price' => $extra['price'], 'quantity' => 2]);
             $others[] = SaleItem::create(['sale_id' => $sale->id, 'product_id' => $product->id, 'prescribed_quantity' => 1, 'dispensed_quantity' => 0,
                 'selling_price' => $extra['price'], 'subtotal' => 0, 'notes' => 'On Hold - Part Payment']);
         }
@@ -99,7 +99,7 @@ class PartialRefundLockedFeeTest extends TestCase
             ->call('initiateRefund', $sale->id)->assertDispatched('show-initiateRefundModal')
             ->assertSet('refundFeeExcluded', true)
             ->assertSet('initiateRefundItemIds', [(string) $lensItem->id])
-            ->assertSee('this fee is earned and can')
+            ->assertSee('locked, consultation saved')
             ->assertSee('Progressive Photo AR');
 
         $refund = $this->requestAndProcess($sale, [$lensItem->id]);
