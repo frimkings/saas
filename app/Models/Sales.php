@@ -256,6 +256,29 @@ public function refundSummary($items): array
         'balance_after' => $balanceAfter, 'reduces_bill' => $owing > 0];
 }
 
+/**
+ * Brings what the patient still owes down to $owed (never up) by taking returned items off the bill:
+ * the total comes down, recorded as a 'returned_items' adjustment (never changed or deleted) and in
+ * the audit trail, and the bill is marked paid once nothing is owed. Returns the amount taken off.
+ */
+public function lowerBalanceForReturns(float $owed, string $reason, ?int $approvedBy = null): float
+{
+    $cut = round($this->remaining_balance - max(0, $owed), 2);
+    if ($cut <= 0.004) {
+        return 0.0;
+    }
+    $before = $this->only(['total_amount', 'amount_paid', 'insurer_amount', 'payment_status']);
+    $this->total_amount = max(0, round((float) $this->total_amount - $cut, 2));
+    $this->payment_status = $this->remaining_balance <= 0.004 ? 'paid' : 'partial';
+    $this->save();
+    SaleAdjustment::create(['sale_id' => $this->id, 'type' => 'returned_items', 'amount' => $cut,
+        'approved_by' => $approvedBy, 'created_by' => auth()->id(), 'reason' => mb_substr($reason, 0, 255)]);
+    AuditTrail::record('refund.balance_cleared', "Balance on {$this->transaction_id} lowered by ".currency().' '.number_format($cut, 2).": {$reason}",
+        $this, $before, $this->only(['total_amount', 'amount_paid', 'insurer_amount', 'payment_status']), $this->patient_id, true);
+
+    return $cut;
+}
+
 public const CONSULTATION_FEE_LOCKED = 'The doctor has already saved a consultation for this visit, so the consultation fee can\'t be refunded.';
 
 /**

@@ -204,6 +204,14 @@ class RefundProcessor
                     $lockedSale->patient_id, true);
             }
 
+            // A refund never leaves the patient owing more than worked out above: nothing on a bill that was
+            // paid, nothing once every item came back (a shared insurer's share coming off its claim, say,
+            // would otherwise move onto the patient).
+            $owedAfter = $allItemsRefunded ? 0.0 : $money['balance_after'];
+            if ($lockedSale->fresh()->remaining_balance > $owedAfter + 0.004) {
+                $lockedSale->refresh()->lowerBalanceForReturns($owedAfter, "{$refundNumber}: items refunded", $lockedLog->approved_by);
+            }
+
             if ($selectedInsurer > 0) {
                 app(InsuranceBilling::class)->syncDraftClaim($lockedSale);
             }
