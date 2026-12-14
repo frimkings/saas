@@ -136,7 +136,7 @@ class BroadcastComponent extends Component
             return;
         }
         $this->proposal = $shorter;
-        $this->proposalReason = 'Shortened safely: spacing, date endings, short month names and "&" for "and". The meaning stays the same.';
+        $this->proposalReason = 'Shortened safely: plain characters for special ones, spacing, date endings, short month names and "&" for "and". The meaning stays the same.';
     }
 
     /** Suggest the message without one long placeholder. */

@@ -59,7 +59,7 @@
                     @if($cost['sample']['parts'] > 1 && ! $cost['proposal'])
                         <div class="mt-3 flex flex-wrap items-center gap-2">
                             <button type="button" wire:click="proposeShorter" class="ui-button ui-button-sm ui-button-secondary"><i class="fas fa-compress-alt mr-1"></i> Shorten safely</button>
-                            <span class="text-xs text-slate-500">Tidies spacing, dates, month names and "and" — you see it before anything changes.</span>
+                            <span class="text-xs text-slate-500">Swaps special characters, tidies spacing, dates, month names and "and" — you see it before anything changes.</span>
                         </div>
                     @endif
                     @if($cost['proposal'])
