@@ -3,8 +3,9 @@
 namespace App\Support\Messaging;
 
 /**
- * Tidy-ups that make an SMS shorter without changing what it says: spacing, date
- * endings, short month names, "&" for "and". Placeholders such as [BRANCH] are left alone.
+ * Tidy-ups that make an SMS shorter or cheaper without changing what it says: plain characters
+ * for special ones (– → -, ₵ → GHS), spacing, date endings, short month names, "&" for "and".
+ * Placeholders such as [BRANCH] are left alone.
  */
 final class SmsShortener
 {
@@ -40,6 +41,9 @@ final class SmsShortener
 
     private static function tidy(string $piece): string
     {
+        // Special characters make every SMS part hold 70 characters instead of 160.
+        $piece = strtr($piece, SmsSegments::SWAPS);
+
         // 31st → 31, 14TH → 14
         $piece = preg_replace('/\b(\d{1,2})(st|nd|rd|th)\b/i', '$1', $piece);
 

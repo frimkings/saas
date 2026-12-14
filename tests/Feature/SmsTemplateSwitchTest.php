@@ -191,6 +191,12 @@ class SmsTemplateSwitchTest extends TestCase
             \App\Support\Messaging\SmsShortener::shorten("Offer runs from now to 31st January 2027.Call  and book at [BRANCH_ADDRESS] , [NAME] !"));
         $this->assertSame('VALID 14 DEC-11 JAN & MORE', \App\Support\Messaging\SmsShortener::shorten('VALID 14TH DECEMBER-11TH JANUARY AND MORE'));
 
+        // Special characters are swapped too, so this one-dash message drops from 3 SMS parts to 1.
+        $santa = 'SANTA APPROVED DEALS! BUY 1 SPECTACLE, GET 1 FREE! Valid 14th Dec–11th Jan. Hurry! Get your eyes examined, upgrade your style & look bright!';
+        $short = \App\Support\Messaging\SmsShortener::shorten($santa);
+        $this->assertSame('SANTA APPROVED DEALS! BUY 1 SPECTACLE, GET 1 FREE! Valid 14 Dec-11 Jan. Hurry! Get your eyes examined, upgrade your style & look bright!', $short);
+        $this->assertSame([3, 1], [\App\Support\Messaging\SmsSegments::count($santa), \App\Support\Messaging\SmsSegments::count($short)]);
+
         [$fits, $spill] = \App\Support\Messaging\SmsSegments::spill(str_repeat('a', 160) . 'XYZ');
         $this->assertSame([160, 'XYZ'], [strlen($fits), $spill]);
         $this->assertSame('', \App\Support\Messaging\SmsSegments::spill('short')[1]);
