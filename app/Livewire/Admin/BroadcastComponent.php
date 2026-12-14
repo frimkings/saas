@@ -31,11 +31,77 @@ class BroadcastComponent extends Component
     /** Credits left when counted (null: the clinic's own gateway, no prepaid credits). */
     public ?int $broadcastCredits = null;
     public int $broadcastCreditsNeeded = 0;
+    /** Patients in each fixed group, counted once when the page opens. */
+    public array $groupCounts = [];
+
+    private const SAMPLE_NAME = 'Ama Mensah';
 
     public function mount(): void
     {
         SmsTemplate::ensureDefaults();
         $this->message = (string) SmsTemplate::where('key', 'custom_broadcast')->value('message');
+        foreach (['all', 'this_year', 'last_24_months'] as $group) {
+            $this->groupCounts[$group] = $this->buildBroadcastQuery($group)->count();
+        }
+    }
+
+    /** Swap the special characters that force the smaller, dearer SMS alphabet for plain ones. */
+    public function useCheaperCharacters(): void
+    {
+        $this->message = strtr($this->message, SmsSegments::SWAPS);
+        $this->occasion = strtr($this->occasion, SmsSegments::SWAPS);
+        $this->broadcastConfirmStep = false;
+    }
+
+    public function updatedOccasion(): void
+    {
+        $this->broadcastConfirmStep = false;
+    }
+
+    public function updatedBroadcastCustomMonths(): void
+    {
+        $this->broadcastConfirmStep = false;
+    }
+
+    /**
+     * What this send will cost, worked out the way it will really go: every recipient's own name and
+     * branch details filled in and billed per SMS part. Also the sample preview and money-saving hints.
+     *
+     * @return array{recipients: int, total: int, min: int, max: int, credits: ?int, available: bool, reason: ?string, preview: string, sample: array, swappable: list<string>, cutHint: ?array}
+     */
+    public function costSummary(): array
+    {
+        $occasion = trim($this->occasion) !== '' ? trim($this->occasion) : '[OCCASION]';
+        $text = (string) $this->message;
+        $preview = SmsTemplate::fillMessage($text, ['[NAME]' => self::SAMPLE_NAME, '[OCCASION]' => $occasion]);
+        $sample = SmsSegments::analyse($preview);
+
+        $total = 0; $min = null; $max = 0; $recipients = 0;
+        $customReady = $this->broadcastFilter !== 'custom' || (int) $this->broadcastCustomMonths >= 1;
+        if (trim($text) !== '' && $customReady) {
+            $templates = []; $parts = [];
+            foreach ($this->buildBroadcastQuery()->toBase()->select(['name', 'home_branch_id'])->orderBy('id')->cursor() as $row) {
+                $branchKey = (int) $row->home_branch_id;
+                $templates[$branchKey] ??= SmsTemplate::fillMessage($text, ['[OCCASION]' => $occasion],
+                    $row->home_branch_id ? Branch::find($row->home_branch_id) : null);
+                $key = $branchKey . '|' . $row->name;
+                $parts[$key] ??= SmsSegments::count(str_replace('[NAME]', (string) $row->name, $templates[$branchKey]));
+                $total += $parts[$key];
+                $min = min($min ?? $parts[$key], $parts[$key]);
+                $max = max($max, $parts[$key]);
+                $recipients++;
+            }
+        }
+
+        $availability = SmsAvailability::check();
+        $swappable = array_values(array_intersect($sample['special'], array_keys(SmsSegments::SWAPS)));
+        // Close to a part boundary: say how much to cut and what it saves.
+        $cutHint = ! $sample['unicode'] && $sample['over'] > 0 && $sample['over'] <= 40 && $recipients > 0
+            ? ['chars' => $sample['over'], 'parts' => $sample['parts'] - 1, 'saves' => $recipients] : null;
+
+        return ['recipients' => $recipients, 'total' => $total, 'min' => $min ?? 0, 'max' => $max,
+            'credits' => $availability['credits'], 'available' => $availability['available'], 'reason' => $availability['reason'],
+            'preview' => $preview, 'sample' => $sample, 'swappable' => $swappable, 'cutHint' => $cutHint];
     }
 
     public function saveMessage(): void
@@ -85,10 +151,10 @@ class BroadcastComponent extends Component
         }
 
         $this->saveMessage();
-        $this->broadcastRecipientCount = $this->buildBroadcastQuery()->count();
-        $this->broadcastCredits = $availability['credits'];
-        $sample = SmsTemplate::fillMessage($this->message, ['[NAME]' => 'Ama Mensah', '[OCCASION]' => trim($this->occasion)]);
-        $this->broadcastCreditsNeeded = $this->broadcastRecipientCount * SmsSegments::count($sample);
+        $cost = $this->costSummary();
+        $this->broadcastRecipientCount = $cost['recipients'];
+        $this->broadcastCredits        = $availability['credits'];
+        $this->broadcastCreditsNeeded  = $cost['total'];
         $this->broadcastConfirmStep    = true;
     }
 
@@ -172,18 +238,19 @@ class BroadcastComponent extends Component
     }
 
     /** Patients in the chosen group with a number, leaving out those who asked for no SMS or no marketing. */
-    private function buildBroadcastQuery()
+    private function buildBroadcastQuery(?string $filter = null)
     {
+        $filter ??= $this->broadcastFilter;
         $query = Patient::whereNotNull('contact')->where('contact', '!=', '')
             ->where(fn ($q) => $q->whereNull('sms_opt_out')->orWhere('sms_opt_out', false))
             ->where(fn ($q) => $q->whereNull('marketing_opt_out')->orWhere('marketing_opt_out', false));
         $today = now();
 
-        if ($this->broadcastFilter === 'this_year') {
+        if ($filter === 'this_year') {
             $query->whereHas('consultations', fn ($q) => $q->whereYear('created_at', $today->year));
-        } elseif ($this->broadcastFilter === 'last_24_months') {
+        } elseif ($filter === 'last_24_months') {
             $query->whereHas('consultations', fn ($q) => $q->where('created_at', '>=', $today->copy()->subMonths(24)));
-        } elseif ($this->broadcastFilter === 'custom') {
+        } elseif ($filter === 'custom') {
             $months = max(1, (int) ($this->broadcastCustomMonths ?? 24));
             $query->whereHas('consultations', fn ($q) => $q->where('created_at', '>=', $today->copy()->subMonths($months)));
         }
@@ -194,9 +261,10 @@ class BroadcastComponent extends Component
     public function render()
     {
         return view('livewire.admin.broadcast-component', [
-            'placeholders' => $this->placeholders(),
-            'sampleName' => 'Ama Mensah',
-            'clinicName' => Setting::getSettings()->clinic_name ?? 'the clinic',
+            'patientPlaceholders' => ['[NAME]', '[CLINIC]', '[OCCASION]', '[BRANCH]', '[BRANCH_ADDRESS]', '[BRANCH_PHONE]'],
+            'linkPlaceholders' => array_values(array_diff($this->placeholders(), ['[NAME]', '[CLINIC]', '[OCCASION]', '[BRANCH]', '[BRANCH_ADDRESS]', '[BRANCH_PHONE]'])),
+            'cost' => $this->costSummary(),
+            'sampleName' => self::SAMPLE_NAME,
         ])->layout('layouts.admin.admin-layout');
     }
 }

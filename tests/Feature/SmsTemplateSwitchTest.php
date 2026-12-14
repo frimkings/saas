@@ -150,6 +150,35 @@ class SmsTemplateSwitchTest extends TestCase
         $this->assertSame('Happy holidays [NAME] from [CLINIC]!', SmsTemplate::where('key', 'custom_broadcast')->value('message'));
     }
 
+    public function test_broadcast_cost_counts_each_patients_real_message_and_offers_savings(): void
+    {
+        $user = $this->clinicAdmin(['clinical', '*']);
+        $this->withCredits(3);
+        $add = fn (string $name) => \App\Models\Patient::createWithGeneratedPxNumber(
+            ['user_id' => $user->id, 'name' => $name, 'contact' => '02411' . random_int(10000, 99999), 'gender' => 'Female']);
+        $add('Ama');
+        $add(str_repeat('Kwabena', 3));
+
+        // 150 characters before the name: the short name fits one SMS, the long one needs two.
+        $text = '[NAME] ' . str_repeat('x', 150);
+        $page = Livewire::test(BroadcastComponent::class)->set('message', $text);
+        $cost = $page->instance()->costSummary();
+        $this->assertSame([2, 3, 1, 2, 3], [$cost['recipients'], $cost['total'], $cost['min'], $cost['max'], $cost['credits']]);
+        $page->assertSee('Your balance');
+
+        // A special character halves each SMS; the page offers the plain swap and applies it.
+        $page->set('message', 'Fees from ₵50, [NAME]. “Welcome”');
+        $this->assertTrue($page->instance()->costSummary()['sample']['unicode']);
+        $page->call('useCheaperCharacters')->assertSet('message', 'Fees from GHS50, [NAME]. "Welcome"');
+        $this->assertFalse($page->instance()->costSummary()['sample']['unicode']);
+
+        // Just over a boundary: says how many characters to cut.
+        $page->set('message', str_repeat('y', 165));
+        $this->assertSame(['chars' => 5, 'parts' => 1, 'saves' => 2], $page->instance()->costSummary()['cutHint']);
+
+        $page->call('prepareBroadcast')->assertSet('broadcastCreditsNeeded', 4);
+    }
+
     /** The platform gateway (faked) and 100 credits in the clinic's wallet. */
     private function withCredits(int $credits = 100): void
     {
