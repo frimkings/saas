@@ -8,6 +8,9 @@
         .bc-phone { background:#f1f5f9; border-radius:1.1rem; padding:1rem .85rem; }
         .bc-bubble { background:#fff; border-radius:1rem 1rem 1rem .3rem; padding:.65rem .8rem; font-size:.875rem; line-height:1.4;
                      white-space:pre-wrap; word-break:break-word; box-shadow:0 1px 2px rgba(15,23,42,.08); }
+        .bc-spill { background:#fee2e2; color:#991b1b; border-radius:.2rem; }
+        .bc-hint { border-radius:.5rem; font-size:.875rem; border:1px solid #fde68a; background:#fffbeb; color:#78350f; padding:.5rem .75rem; margin-top:.75rem; }
+        .bc-diff { background:#f0fdfa; border:1px solid #99f6e4; border-radius:.6rem; padding:.75rem; }
         .bc-row { display:flex; justify-content:space-between; gap:.75rem; font-size:.875rem; padding:.3rem 0; }
         .bc-row + .bc-row { border-top:1px dashed #e2e8f0; }
         .bc-group { display:flex; align-items:center; gap:.6rem; padding:.55rem .75rem; border:1px solid #e2e8f0; border-radius:.6rem; cursor:pointer; }
@@ -52,6 +55,32 @@
                         </div>
                         <p class="text-xs text-slate-500 mt-1 mb-0">Links are set per branch in Settings → Clinic Links. Each one counts at its full length.</p>
                     </details>
+
+                    @if($cost['sample']['parts'] > 1 && ! $cost['proposal'])
+                        <div class="mt-3 flex flex-wrap items-center gap-2">
+                            <button type="button" wire:click="proposeShorter" class="ui-button ui-button-sm ui-button-secondary"><i class="fas fa-compress-alt mr-1"></i> Shorten safely</button>
+                            <span class="text-xs text-slate-500">Tidies spacing, dates, month names and "and" — you see it before anything changes.</span>
+                        </div>
+                    @endif
+                    @if($cost['proposal'])
+                        @php $p = $cost['proposal']; @endphp
+                        <div class="bc-diff mt-3">
+                            <div class="text-sm font-semibold mb-1">Suggested message</div>
+                            <div class="text-xs text-slate-600 mb-2">{{ $p['reason'] }}</div>
+                            <div class="bc-bubble mb-2">{{ $p['preview'] }}</div>
+                            <div class="text-sm">
+                                {{ $p['charsSaved'] >= 0 ? number_format($p['charsSaved']) . ' characters shorter' : number_format(-$p['charsSaved']) . ' characters longer' }} ·
+                                <strong>{{ $p['sample']['parts'] }} {{ $p['sample']['parts'] === 1 ? 'credit' : 'credits' }}</strong> per patient
+                                @if($p['saves'] > 0) · <strong class="text-teal-700">saves about {{ number_format($p['saves']) }} credits</strong>
+                                @elseif($p['sample']['parts'] > 1 && $p['sample']['over'] > 0) · still {{ $p['sample']['parts'] }} SMS parts: cut {{ $p['sample']['over'] }} more by hand
+                                @endif
+                            </div>
+                            <div class="mt-2 flex gap-2">
+                                <button type="button" wire:click="applyProposal" class="ui-button ui-button-sm ui-button-primary"><i class="fas fa-check mr-1"></i> Use this</button>
+                                <button type="button" wire:click="cancelProposal" class="ui-button ui-button-sm ui-button-secondary">Keep mine</button>
+                            </div>
+                        </div>
+                    @endif
 
                     @if(str_contains($this->message, '[OCCASION]'))
                         <div class="mt-3">
@@ -100,9 +129,12 @@
                     <div class="text-sm font-semibold text-slate-500 mb-2">Preview <span class="font-normal">— as {{ $sampleName }} sees it</span></div>
                     <div class="bc-phone">
                         <div class="text-xs text-slate-500 text-center mb-2">SMS</div>
-                        <div class="bc-bubble">{{ $cost['preview'] !== '' ? $cost['preview'] : 'Your message appears here.' }}</div>
+                        <div class="bc-bubble">@if($cost['preview'] === '')Your message appears here.@else{{ $cost['spill'][0] }}@if($cost['spill'][1] !== '')<span class="bc-spill" title="This part goes into another SMS">{{ $cost['spill'][1] }}</span>@endif @endif</div>
                     </div>
-                    <div class="text-xs text-slate-500 mt-2">
+                    @if($cost['spill'][1] !== '')
+                        <div class="text-xs mt-2" style="color:#b91c1c"><span class="bc-spill">Red text</span> spills into SMS part {{ $cost['sample']['parts'] }} — {{ number_format(mb_strlen($cost['spill'][1])) }} {{ mb_strlen($cost['spill'][1]) === 1 ? 'character' : 'characters' }}.</div>
+                    @endif
+                    <div class="text-xs text-slate-500 mt-1">
                         {{ number_format($cost['sample']['length']) }} characters ·
                         <strong>{{ $cost['sample']['parts'] }} {{ $cost['sample']['parts'] === 1 ? 'credit' : 'credits' }}</strong> for this patient ·
                         {{ $cost['sample']['unicode'] ? 'special characters: ' . $cost['sample']['single'] . ' per SMS' : $cost['sample']['single'] . ' per SMS' }}
@@ -110,7 +142,7 @@
                 </div>
             </div>
 
-            <div class="ui-panel" wire:loading.class="opacity-60" wire:target="message,occasion,broadcastFilter,broadcastCustomMonths,useCheaperCharacters">
+            <div class="ui-panel" wire:loading.class="opacity-60" wire:target="message,occasion,broadcastFilter,broadcastCustomMonths,useCheaperCharacters,applyProposal">
                 <div class="p-4">
                     <div class="text-sm font-semibold text-slate-500 mb-1">Cost</div>
                     <div class="bc-row"><span class="text-slate-500">Patients</span><strong>{{ number_format($cost['recipients']) }}</strong></div>
@@ -148,9 +180,23 @@
                             @endif
                         </div>
                     @elseif($cost['cutHint'])
-                        <div class="rounded-lg text-sm border border-amber-200 bg-amber-50 text-amber-900 py-2 px-3 mt-3">
+                        <div class="bc-hint">
                             <i class="fas fa-lightbulb mr-1"></i> Cut <strong>{{ $cost['cutHint']['chars'] }}</strong> {{ $cost['cutHint']['chars'] === 1 ? 'character' : 'characters' }}
                             to fit {{ $cost['cutHint']['parts'] }} {{ $cost['cutHint']['parts'] === 1 ? 'SMS' : 'SMS parts' }} and save about <strong>{{ number_format($cost['cutHint']['saves']) }}</strong> credits.
+                        </div>
+                                        @endif
+
+                    @foreach($cost['placeholderCosts'] as $pc)
+                        <div class="bc-hint">
+                            <i class="fas fa-ruler-horizontal mr-1"></i> <code>{{ $pc['placeholder'] }}</code> adds <strong>{{ $pc['chars'] }}</strong> characters{{ $pc['fits'] ? ' — removing it alone saves an SMS part per patient' : '' }}.
+                            @if(in_array($pc['placeholder'], ['[CLINIC]', '[BRANCH]'], true)) Your sender ID already shows who it is from. @endif
+                            <button type="button" wire:click="proposeWithout(@js($pc['placeholder']))" class="ui-button ui-button-sm ui-button-secondary mt-2">See it without {{ $pc['placeholder'] }}</button>
+                        </div>
+                    @endforeach
+                    @if($cost['phoneHint'])
+                        <div class="bc-hint" style="background:#f8fafc;border-color:#e2e8f0;color:#334155">
+                            <i class="fas fa-phone mr-1"></i> A phone number is typed in. <code>[BRANCH_PHONE]</code> gives each branch's patients their own branch number.
+                            <button type="button" wire:click="proposeBranchPhone" class="ui-button ui-button-sm ui-button-secondary mt-2">Use [BRANCH_PHONE]</button>
                         </div>
                     @endif
 

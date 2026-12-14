@@ -11,6 +11,7 @@ use App\Services\SmsService;
 use App\Support\Messaging\ClinicLinks;
 use App\Support\Messaging\SmsAvailability;
 use App\Support\Messaging\SmsSegments;
+use App\Support\Messaging\SmsShortener;
 use Livewire\Component;
 
 /**
@@ -34,7 +35,16 @@ class BroadcastComponent extends Component
     /** Patients in each fixed group, counted once when the page opens. */
     public array $groupCounts = [];
 
+    /** A suggested rewrite shown beside the current message until applied or cancelled. */
+    public ?string $proposal = null;
+    public string $proposalReason = '';
+
     private const SAMPLE_NAME = 'Ama Mensah';
+    /** A Ghana phone number typed into the message: 0XXXXXXXXX or +233XXXXXXXXX, spaces allowed. */
+    private const PHONE_PATTERN = '/(?<!\\d)(?:\\+233|0)\\s?\\d{2}\\s?\\d{3}\\s?\\d{4}(?!\\d)/';
+
+    private array $peopleCache = [];
+    private array $nameSizes = [];
 
     public function mount(): void
     {
@@ -50,6 +60,7 @@ class BroadcastComponent extends Component
     {
         $this->message = strtr($this->message, SmsSegments::SWAPS);
         $this->occasion = strtr($this->occasion, SmsSegments::SWAPS);
+        $this->cancelProposal();
         $this->broadcastConfirmStep = false;
     }
 
@@ -66,59 +77,152 @@ class BroadcastComponent extends Component
     /**
      * What this send will cost, worked out the way it will really go: every recipient's own name and
      * branch details filled in and billed per SMS part. Also the sample preview and money-saving hints.
-     *
-     * @return array{recipients: int, total: int, min: int, max: int, credits: ?int, available: bool, reason: ?string, preview: string, sample: array, swappable: list<string>, swapSaves: int, cutHint: ?array}
      */
     public function costSummary(): array
     {
-        $occasion = trim($this->occasion) !== '' ? trim($this->occasion) : '[OCCASION]';
+        $occasion = $this->occasionText();
         $text = (string) $this->message;
-        $preview = SmsTemplate::fillMessage($text, ['[NAME]' => self::SAMPLE_NAME, '[OCCASION]' => $occasion]);
+        $preview = $this->sampleOf($text);
         $sample = SmsSegments::analyse($preview);
+        $cost = $this->countCost($text, $occasion);
 
         $swappable = array_values(array_intersect($sample['special'], array_keys(SmsSegments::SWAPS)));
-        $total = 0; $plainTotal = 0; $min = null; $max = 0; $recipients = 0;
-        $customReady = $this->broadcastFilter !== 'custom' || (int) $this->broadcastCustomMonths >= 1;
-        if (trim($text) !== '' && $customReady) {
-            // Patients per branch and name: the same name in the same branch costs the same.
-            $people = [];
-            foreach ($this->buildBroadcastQuery()->toBase()->select(['name', 'home_branch_id'])->cursor() as $row) {
-                $people[(int) $row->home_branch_id][(string) $row->name] = ($people[(int) $row->home_branch_id][(string) $row->name] ?? 0) + 1;
+        $swapSaves = $swappable ? max(0, $cost['total'] - $this->countCost(strtr($text, SmsSegments::SWAPS), strtr($occasion, SmsSegments::SWAPS))['total']) : 0;
+
+        $availability = SmsAvailability::check();
+        // Close to a part boundary: say how much to cut and what it saves.
+        $cutHint = ! $sample['unicode'] && $sample['over'] > 0 && $sample['over'] <= 40 && $cost['recipients'] > 0
+            ? ['chars' => $sample['over'], 'parts' => $sample['parts'] - 1, 'saves' => $cost['recipients']] : null;
+
+        // Placeholders that grow long once filled in, and whether dropping one alone saves a part.
+        $placeholderCosts = [];
+        if ($sample['parts'] > 1) {
+            foreach ($this->placeholders() as $ph) {
+                if ($ph === '[NAME]' || ! str_contains($text, $ph)) continue;
+                $chars = mb_strlen($this->sampleOf($ph)) * substr_count($text, $ph);
+                if ($chars < 8) continue;
+                $without = SmsSegments::analyse($this->sampleOf(SmsShortener::tidySpacing(str_replace($ph, '', $text))));
+                $placeholderCosts[] = ['placeholder' => $ph, 'chars' => $chars, 'fits' => $without['parts'] < $sample['parts']];
             }
+            usort($placeholderCosts, fn ($a, $b) => $b['chars'] <=> $a['chars']);
+            $placeholderCosts = array_slice($placeholderCosts, 0, 3);
+        }
 
-            // Each branch's message is measured once without the name; then only each name's size is added.
-            $plainText = strtr($text, SmsSegments::SWAPS);
-            $plainOccasion = strtr($occasion, SmsSegments::SWAPS);
-            $names = [];
-            foreach ($people as $branchId => $byName) {
-                $branch = $branchId ? Branch::find($branchId) : null;
-                $shape = function (string $message, string $occ) use ($branch) {
-                    $filled = SmsTemplate::fillMessage($message, ['[OCCASION]' => $occ], $branch);
-                    return [SmsSegments::measure(str_replace('[NAME]', '', $filled)), substr_count($filled, '[NAME]')];
-                };
-                [$base, $times] = $shape($text, $occasion);
-                [$plainBase, $plainTimes] = $swappable ? $shape($plainText, $plainOccasion) : [$base, $times];
+        // A phone number typed in: [BRANCH_PHONE] gives each branch's patients their own branch number.
+        $phoneHint = ! str_contains($text, '[BRANCH_PHONE]') && preg_match(self::PHONE_PATTERN, $text)
+            && trim((string) $this->sampleOf('[BRANCH_PHONE]')) !== '';
 
+        $proposal = null;
+        if ($this->proposal !== null) {
+            $proposedPreview = $this->sampleOf($this->proposal);
+            $proposedCost = $this->countCost($this->proposal, $occasion);
+            $proposal = ['text' => $this->proposal, 'reason' => $this->proposalReason, 'preview' => $proposedPreview,
+                'sample' => SmsSegments::analyse($proposedPreview), 'total' => $proposedCost['total'],
+                'saves' => $cost['total'] - $proposedCost['total'], 'charsSaved' => mb_strlen($preview) - mb_strlen($proposedPreview)];
+        }
+
+        return $cost + ['credits' => $availability['credits'], 'available' => $availability['available'], 'reason' => $availability['reason'],
+            'preview' => $preview, 'spill' => SmsSegments::spill($preview), 'sample' => $sample, 'swappable' => $swappable,
+            'swapSaves' => $swapSaves, 'cutHint' => $cutHint, 'placeholderCosts' => $placeholderCosts, 'phoneHint' => $phoneHint,
+            'proposal' => $proposal];
+    }
+
+    /** Suggest the message with safe tidy-ups (spacing, date endings, short months, "&"). */
+    public function proposeShorter(): void
+    {
+        $shorter = SmsShortener::shorten($this->message);
+        if ($shorter === trim($this->message)) {
+            $this->dispatch('notify', ...['type' => 'info', 'message' => 'Nothing left to tidy safely. Shorten the wording by hand — the red part is what spills into another SMS.']);
+            return;
+        }
+        $this->proposal = $shorter;
+        $this->proposalReason = 'Shortened safely: spacing, date endings, short month names and "&" for "and". The meaning stays the same.';
+    }
+
+    /** Suggest the message without one long placeholder. */
+    public function proposeWithout(string $placeholder): void
+    {
+        abort_unless(in_array($placeholder, $this->placeholders(), true) && $placeholder !== '[NAME]', 422);
+        $this->proposal = SmsShortener::tidySpacing(str_replace($placeholder, '', $this->message));
+        $this->proposalReason = "Without {$placeholder}. Check the sentence still reads well; edit it after applying if needed.";
+    }
+
+    /** Suggest the message with the typed phone number replaced by each branch's own number. */
+    public function proposeBranchPhone(): void
+    {
+        $this->proposal = preg_replace(self::PHONE_PATTERN, '[BRANCH_PHONE]', $this->message, 1);
+        $this->proposalReason = 'Each branch\'s patients get their own branch phone number.';
+    }
+
+    public function applyProposal(): void
+    {
+        if ($this->proposal !== null) {
+            $this->message = $this->proposal;
+        }
+        $this->cancelProposal();
+        $this->broadcastConfirmStep = false;
+    }
+
+    public function cancelProposal(): void
+    {
+        $this->proposal = null;
+        $this->proposalReason = '';
+    }
+
+    private function occasionText(): string
+    {
+        return trim($this->occasion) !== '' ? trim($this->occasion) : '[OCCASION]';
+    }
+
+    /** Text as the sample patient in the current branch would get it. */
+    private function sampleOf(string $text): string
+    {
+        return SmsTemplate::fillMessage($text, ['[NAME]' => self::SAMPLE_NAME, '[OCCASION]' => $this->occasionText()]);
+    }
+
+    /** Recipients by branch and name (the same name in the same branch costs the same), loaded once per request. */
+    private function people(): array
+    {
+        $key = $this->broadcastFilter . '|' . (int) $this->broadcastCustomMonths;
+        if (($this->peopleCache['key'] ?? null) !== $key) {
+            $people = [];
+            if ($this->broadcastFilter !== 'custom' || (int) $this->broadcastCustomMonths >= 1) {
+                foreach ($this->buildBroadcastQuery()->toBase()->select(['name', 'home_branch_id'])->cursor() as $row) {
+                    $people[(int) $row->home_branch_id][(string) $row->name] = ($people[(int) $row->home_branch_id][(string) $row->name] ?? 0) + 1;
+                }
+            }
+            $this->peopleCache = ['key' => $key, 'people' => $people];
+        }
+
+        return $this->peopleCache['people'];
+    }
+
+    /**
+     * Exact credits for a text: each branch's message is measured once without the name, then only
+     * each name's size is added.
+     *
+     * @return array{recipients: int, total: int, min: int, max: int}
+     */
+    private function countCost(string $text, string $occasion): array
+    {
+        $total = 0; $min = null; $max = 0; $recipients = 0;
+        if (trim($text) !== '') {
+            foreach ($this->people() as $branchId => $byName) {
+                $filled = SmsTemplate::fillMessage($text, ['[OCCASION]' => $occasion], $branchId ? Branch::find($branchId) : null);
+                $base = SmsSegments::measure(str_replace('[NAME]', '', $filled));
+                $times = substr_count($filled, '[NAME]');
                 foreach ($byName as $name => $count) {
-                    $n = $names[$name] ??= SmsSegments::measure($name);
-                    $cost = self::partsWith($base, $times, $n);
-                    $total += $cost * $count;
-                    $plainTotal += ($swappable ? self::partsWith($plainBase, $plainTimes, $n) : $cost) * $count;
-                    $min = min($min ?? $cost, $cost);
-                    $max = max($max, $cost);
+                    $n = $this->nameSizes[$name] ??= SmsSegments::measure($name);
+                    $parts = self::partsWith($base, $times, $n);
+                    $total += $parts * $count;
+                    $min = min($min ?? $parts, $parts);
+                    $max = max($max, $parts);
                     $recipients += $count;
                 }
             }
         }
 
-        $availability = SmsAvailability::check();
-        // Close to a part boundary: say how much to cut and what it saves.
-        $cutHint = ! $sample['unicode'] && $sample['over'] > 0 && $sample['over'] <= 40 && $recipients > 0
-            ? ['chars' => $sample['over'], 'parts' => $sample['parts'] - 1, 'saves' => $recipients] : null;
-
-        return ['recipients' => $recipients, 'total' => $total, 'min' => $min ?? 0, 'max' => $max,
-            'credits' => $availability['credits'], 'available' => $availability['available'], 'reason' => $availability['reason'],
-            'preview' => $preview, 'sample' => $sample, 'swappable' => $swappable, 'swapSaves' => max(0, $total - $plainTotal), 'cutHint' => $cutHint];
+        return ['recipients' => $recipients, 'total' => $total, 'min' => $min ?? 0, 'max' => $max];
     }
 
     /** Parts for one patient: the branch message without the name, plus the name as often as it appears. */
@@ -144,6 +248,7 @@ class BroadcastComponent extends Component
     public function updatedMessage(): void
     {
         $this->broadcastConfirmStep = false;
+        $this->cancelProposal();
     }
 
     public function prepareBroadcast(): void
