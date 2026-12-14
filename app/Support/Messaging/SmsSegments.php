@@ -62,6 +62,33 @@ class SmsSegments
         return ['units' => $units, 'chars' => $chars, 'unicode' => $special !== [], 'special' => array_map('strval', array_keys($special))];
     }
 
+    /**
+     * The message split where its last SMS part begins: [what fits in one part fewer, what spills over].
+     * A message that fits one SMS has nothing spilling.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function spill(string $message): array
+    {
+        $a = self::analyse($message);
+        if ($a['parts'] === 1) {
+            return [$message, ''];
+        }
+
+        $limit = $a['parts'] === 2 ? $a['single'] : $a['perPart'] * ($a['parts'] - 1);
+        $extended = array_flip(mb_str_split(self::GSM_EXTENDED));
+        $used = 0;
+        $chars = mb_str_split($message);
+        foreach ($chars as $i => $char) {
+            $used += ! $a['unicode'] && isset($extended[$char]) ? 2 : 1;
+            if ($used > $limit) {
+                return [implode('', array_slice($chars, 0, $i)), implode('', array_slice($chars, $i))];
+            }
+        }
+
+        return [$message, ''];
+    }
+
     /** Billable parts for a length: GSM units, or characters when the special alphabet is needed. */
     public static function parts(int $length, bool $unicode): int
     {

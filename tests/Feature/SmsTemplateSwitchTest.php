@@ -185,6 +185,49 @@ class SmsTemplateSwitchTest extends TestCase
         $page->call('prepareBroadcast')->assertSet('broadcastCreditsNeeded', 4);
     }
 
+    public function test_safe_shortening_keeps_placeholders_and_meaning(): void
+    {
+        $this->assertSame('Offer runs till 31 Jan 2027. Call & book at [BRANCH_ADDRESS], [NAME]!',
+            \App\Support\Messaging\SmsShortener::shorten("Offer runs from now to 31st January 2027.Call  and book at [BRANCH_ADDRESS] , [NAME] !"));
+        $this->assertSame('VALID 14 DEC-11 JAN & MORE', \App\Support\Messaging\SmsShortener::shorten('VALID 14TH DECEMBER-11TH JANUARY AND MORE'));
+
+        [$fits, $spill] = \App\Support\Messaging\SmsSegments::spill(str_repeat('a', 160) . 'XYZ');
+        $this->assertSame([160, 'XYZ'], [strlen($fits), $spill]);
+        $this->assertSame('', \App\Support\Messaging\SmsSegments::spill('short')[1]);
+    }
+
+    public function test_broadcast_suggests_shorter_versions_and_applies_only_when_asked(): void
+    {
+        $user = $this->clinicAdmin(['clinical', '*']);
+        $this->withCredits();
+        app(TenantContext::class)->branch()->update(['name' => 'DELCIELO OPTICAL SERVICES, KUMASI', 'contact' => '0201234567']);
+        \App\Models\Patient::createWithGeneratedPxNumber(['user_id' => $user->id, 'name' => 'Ama', 'contact' => '0241112222', 'gender' => 'Female']);
+
+        $text = 'Merry Christmas from [BRANCH]! Give yourself and a loved one the gift of clear vision this Christmas. Offer runs from now to 31st January 2027.Call 0502239960';
+        $page = Livewire::test(BroadcastComponent::class)->set('message', $text);
+        $cost = $page->instance()->costSummary();
+        $this->assertSame(2, $cost['sample']['parts']);
+        $this->assertNotSame('', $cost['spill'][1]);
+        $this->assertSame('[BRANCH]', $cost['placeholderCosts'][0]['placeholder']);
+        $this->assertTrue($cost['placeholderCosts'][0]['fits']);
+        $this->assertTrue($cost['phoneHint']);
+
+        // A suggestion is shown, not applied.
+        $page->call('proposeShorter')->assertSet('message', $text)->assertSee('Suggested message');
+        $this->assertStringContainsString('till 31 Jan 2027. Call', $page->instance()->proposal);
+        $page->call('cancelProposal')->assertSet('proposal', null);
+
+        $page->call('proposeWithout', '[BRANCH]');
+        $this->assertSame(1, $page->instance()->costSummary()['proposal']['sample']['parts']);
+        $this->assertSame(1, $page->instance()->costSummary()['proposal']['saves']);
+        $page->call('applyProposal')->assertSet('proposal', null);
+        $this->assertStringStartsWith('Merry Christmas from! Give', $page->get('message'));
+
+        $page->call('proposeBranchPhone')->call('applyProposal');
+        $this->assertStringEndsWith('Call [BRANCH_PHONE]', $page->get('message'));
+        $page->call('proposeWithout', '[NAME]')->assertStatus(422);
+    }
+
     /** The platform gateway (faked) and 100 credits in the clinic's wallet. */
     private function withCredits(int $credits = 100): void
     {
