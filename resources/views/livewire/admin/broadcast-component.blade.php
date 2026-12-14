@@ -141,7 +141,7 @@
                             so each SMS holds only 70 characters instead of 160.
                             @if($cost['swappable'])
                                 <button type="button" wire:click="useCheaperCharacters" class="ui-button ui-button-sm ui-button-secondary mt-2">
-                                    Use plain characters ({{ collect($cost['swappable'])->map(fn ($c) => $c . ' → ' . \App\Support\Messaging\SmsSegments::SWAPS[$c])->implode(', ') }})
+                                    Use plain characters ({{ collect($cost['swappable'])->map(fn ($c) => $c . ' → ' . \App\Support\Messaging\SmsSegments::SWAPS[$c])->implode(', ') }})@if($cost['swapSaves'] > 0) — saves about {{ number_format($cost['swapSaves']) }} credits @endif
                                 </button>
                             @else
                                 Remove {{ count($cost['sample']['special']) === 1 ? 'it' : 'them' }} (emoji included) to lower the cost.

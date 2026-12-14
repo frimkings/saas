@@ -169,6 +169,12 @@ class SmsTemplateSwitchTest extends TestCase
         // A special character halves each SMS; the page offers the plain swap and applies it.
         $page->set('message', 'Fees from ₵50, [NAME]. “Welcome”');
         $this->assertTrue($page->instance()->costSummary()['sample']['unicode']);
+        // A long dash makes each 106-124 character message 2 parts; plain, each fits 1, so the swap saves 2.
+        $page->set('message', '[NAME] – ' . str_repeat('x', 100));
+        $dash = $page->instance()->costSummary();
+        $this->assertSame([4, 2], [$dash['total'], $dash['swapSaves']]);
+        $page->assertSee('saves about 2 credits');
+        $page->set('message', 'Fees from ₵50, [NAME]. “Welcome”');
         $page->call('useCheaperCharacters')->assertSet('message', 'Fees from GHS50, [NAME]. "Welcome"');
         $this->assertFalse($page->instance()->costSummary()['sample']['unicode']);
 
