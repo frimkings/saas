@@ -67,7 +67,7 @@ class BroadcastComponent extends Component
      * What this send will cost, worked out the way it will really go: every recipient's own name and
      * branch details filled in and billed per SMS part. Also the sample preview and money-saving hints.
      *
-     * @return array{recipients: int, total: int, min: int, max: int, credits: ?int, available: bool, reason: ?string, preview: string, sample: array, swappable: list<string>, cutHint: ?array}
+     * @return array{recipients: int, total: int, min: int, max: int, credits: ?int, available: bool, reason: ?string, preview: string, sample: array, swappable: list<string>, swapSaves: int, cutHint: ?array}
      */
     public function costSummary(): array
     {
@@ -76,32 +76,57 @@ class BroadcastComponent extends Component
         $preview = SmsTemplate::fillMessage($text, ['[NAME]' => self::SAMPLE_NAME, '[OCCASION]' => $occasion]);
         $sample = SmsSegments::analyse($preview);
 
-        $total = 0; $min = null; $max = 0; $recipients = 0;
+        $swappable = array_values(array_intersect($sample['special'], array_keys(SmsSegments::SWAPS)));
+        $total = 0; $plainTotal = 0; $min = null; $max = 0; $recipients = 0;
         $customReady = $this->broadcastFilter !== 'custom' || (int) $this->broadcastCustomMonths >= 1;
         if (trim($text) !== '' && $customReady) {
-            $templates = []; $parts = [];
-            foreach ($this->buildBroadcastQuery()->toBase()->select(['name', 'home_branch_id'])->orderBy('id')->cursor() as $row) {
-                $branchKey = (int) $row->home_branch_id;
-                $templates[$branchKey] ??= SmsTemplate::fillMessage($text, ['[OCCASION]' => $occasion],
-                    $row->home_branch_id ? Branch::find($row->home_branch_id) : null);
-                $key = $branchKey . '|' . $row->name;
-                $parts[$key] ??= SmsSegments::count(str_replace('[NAME]', (string) $row->name, $templates[$branchKey]));
-                $total += $parts[$key];
-                $min = min($min ?? $parts[$key], $parts[$key]);
-                $max = max($max, $parts[$key]);
-                $recipients++;
+            // Patients per branch and name: the same name in the same branch costs the same.
+            $people = [];
+            foreach ($this->buildBroadcastQuery()->toBase()->select(['name', 'home_branch_id'])->cursor() as $row) {
+                $people[(int) $row->home_branch_id][(string) $row->name] = ($people[(int) $row->home_branch_id][(string) $row->name] ?? 0) + 1;
+            }
+
+            // Each branch's message is measured once without the name; then only each name's size is added.
+            $plainText = strtr($text, SmsSegments::SWAPS);
+            $plainOccasion = strtr($occasion, SmsSegments::SWAPS);
+            $names = [];
+            foreach ($people as $branchId => $byName) {
+                $branch = $branchId ? Branch::find($branchId) : null;
+                $shape = function (string $message, string $occ) use ($branch) {
+                    $filled = SmsTemplate::fillMessage($message, ['[OCCASION]' => $occ], $branch);
+                    return [SmsSegments::measure(str_replace('[NAME]', '', $filled)), substr_count($filled, '[NAME]')];
+                };
+                [$base, $times] = $shape($text, $occasion);
+                [$plainBase, $plainTimes] = $swappable ? $shape($plainText, $plainOccasion) : [$base, $times];
+
+                foreach ($byName as $name => $count) {
+                    $n = $names[$name] ??= SmsSegments::measure($name);
+                    $cost = self::partsWith($base, $times, $n);
+                    $total += $cost * $count;
+                    $plainTotal += ($swappable ? self::partsWith($plainBase, $plainTimes, $n) : $cost) * $count;
+                    $min = min($min ?? $cost, $cost);
+                    $max = max($max, $cost);
+                    $recipients += $count;
+                }
             }
         }
 
         $availability = SmsAvailability::check();
-        $swappable = array_values(array_intersect($sample['special'], array_keys(SmsSegments::SWAPS)));
         // Close to a part boundary: say how much to cut and what it saves.
         $cutHint = ! $sample['unicode'] && $sample['over'] > 0 && $sample['over'] <= 40 && $recipients > 0
             ? ['chars' => $sample['over'], 'parts' => $sample['parts'] - 1, 'saves' => $recipients] : null;
 
         return ['recipients' => $recipients, 'total' => $total, 'min' => $min ?? 0, 'max' => $max,
             'credits' => $availability['credits'], 'available' => $availability['available'], 'reason' => $availability['reason'],
-            'preview' => $preview, 'sample' => $sample, 'swappable' => $swappable, 'cutHint' => $cutHint];
+            'preview' => $preview, 'sample' => $sample, 'swappable' => $swappable, 'swapSaves' => max(0, $total - $plainTotal), 'cutHint' => $cutHint];
+    }
+
+    /** Parts for one patient: the branch message without the name, plus the name as often as it appears. */
+    private static function partsWith(array $base, int $times, array $name): int
+    {
+        $unicode = $base['unicode'] || ($times > 0 && $name['unicode']);
+
+        return SmsSegments::parts($unicode ? $base['chars'] + $times * $name['chars'] : $base['units'] + $times * $name['units'], $unicode);
     }
 
     public function saveMessage(): void

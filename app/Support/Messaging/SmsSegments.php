@@ -24,26 +24,49 @@ class SmsSegments
      */
     public static function analyse(string $message): array
     {
-        $units = 0;
-        $special = [];
-        foreach (mb_str_split($message) as $char) {
-            if (mb_strpos(self::GSM_BASIC, $char) !== false) {
+        $m = self::measure($message);
+        $length = $m['unicode'] ? $m['chars'] : $m['units'];
+        $parts = self::parts($length, $m['unicode']);
+        [$single, $perPart] = $m['unicode'] ? [70, 67] : [160, 153];
+        // Characters past the boundary of one part fewer (0 when it already fits one part).
+        $over = $parts === 1 ? 0 : $length - ($parts === 2 ? $single : $perPart * ($parts - 1));
+
+        return ['parts' => $parts, 'length' => $length, 'unicode' => $m['unicode'], 'single' => $single,
+            'perPart' => $perPart, 'over' => $over, 'special' => $m['special']];
+    }
+
+    /**
+     * The raw sizes of a piece of text: GSM units (extended characters count 2), characters, and
+     * whether it needs the special alphabet. Pieces add up, so a shared message is measured once.
+     *
+     * @return array{units: int, chars: int, unicode: bool, special: list<string>}
+     */
+    public static function measure(string $text): array
+    {
+        static $basic = null, $extended = null;
+        $basic ??= array_flip(mb_str_split(self::GSM_BASIC));
+        $extended ??= array_flip(mb_str_split(self::GSM_EXTENDED));
+
+        $units = 0; $chars = 0; $special = [];
+        foreach ($text === '' ? [] : mb_str_split($text) as $char) {
+            $chars++;
+            if (isset($basic[$char])) {
                 $units++;
-            } elseif (mb_strpos(self::GSM_EXTENDED, $char) !== false) {
+            } elseif (isset($extended[$char])) {
                 $units += 2;
             } else {
                 $special[$char] = true;
             }
         }
 
-        $unicode = $special !== [];
-        $length  = $unicode ? mb_strlen($message) : $units;
-        [$single, $perPart] = $unicode ? [70, 67] : [160, 153];
-        $parts = $length <= $single ? 1 : (int) ceil($length / $perPart);
-        // Characters past the boundary of one part fewer (0 when it already fits one part).
-        $over = $parts === 1 ? 0 : $length - ($parts === 2 ? $single : $perPart * ($parts - 1));
+        return ['units' => $units, 'chars' => $chars, 'unicode' => $special !== [], 'special' => array_map('strval', array_keys($special))];
+    }
 
-        return ['parts' => $parts, 'length' => $length, 'unicode' => $unicode, 'single' => $single,
-            'perPart' => $perPart, 'over' => $over, 'special' => array_map('strval', array_keys($special))];
+    /** Billable parts for a length: GSM units, or characters when the special alphabet is needed. */
+    public static function parts(int $length, bool $unicode): int
+    {
+        [$single, $perPart] = $unicode ? [70, 67] : [160, 153];
+
+        return $length <= $single ? 1 : (int) ceil($length / $perPart);
     }
 }
