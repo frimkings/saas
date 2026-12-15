@@ -80,6 +80,9 @@ class MessagingTest extends TestCase
         $this->assertSame(2, SmsSegments::count(str_repeat('ɛ', 71)));
         $this->assertSame('233241234567', PhoneNumber::normalize('024 123 4567'));
         $this->assertSame('233241234567', PhoneNumber::normalize('+233 24 123 4567'));
+        // Several numbers in one field: the first, not all their digits run together.
+        $this->assertSame('233205117799', PhoneNumber::normalize('020 511 7799 ::: +233 24 481 2971 ::: +233 26 771 7174'));
+        $this->assertSame('233554587203', PhoneNumber::normalize('055 458 7203/0572135677'));
         $this->assertSame(MessageCategory::MARKETING, MessageCategory::for('birthday_wishes'));
         $this->assertSame(MessageCategory::TRANSACTIONAL, MessageCategory::for('appointment_booking'));
     }

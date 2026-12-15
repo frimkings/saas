@@ -151,7 +151,13 @@ class SmsBroadcastRunner
             if (isset($had[$key])) {
                 $broadcast->already_had++;
             } else {
-                $result = $sms->send($patient->contact, $texts[$patient->id], $patient->id, 'custom_broadcast');
+                try {
+                    $result = $sms->send($patient->contact, $texts[$patient->id], $patient->id, 'custom_broadcast');
+                } catch (\Throwable $e) {
+                    // One patient's bad record must not stop the send for everyone after them.
+                    report($e);
+                    $result = ['success' => false, 'error' => 'Could not send: ' . $e->getMessage()];
+                }
                 if ($result['success']) {
                     $broadcast->sent++;
                     $had[$key] = true;

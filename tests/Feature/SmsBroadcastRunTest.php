@@ -147,6 +147,23 @@ class SmsBroadcastRunTest extends TestCase
         $this->assertSame(4, SmsLog::where('template_key', 'custom_broadcast')->where('status', 'sent')->count());
     }
 
+    /** 15 Dec 2026: "020 511 7799 ::: +233 24 481 2971 ::: +233 26 771 7174" stopped Advanced Eye Care's send at 1,414. */
+    public function test_a_patient_with_several_numbers_or_a_bad_number_does_not_stop_the_send(): void
+    {
+        $this->credits(100);
+        $this->patient('Ama', '0241100001');
+        $this->patient('Ekua Team', '020 511 7799 ::: +233 24 481 2971 ::: +233 26 771 7174');
+        $this->patient('Garbage', '1234567890123456789012345678901234567890');
+        $this->patient('Yaw', '0241100003');
+        $runner = app(SmsBroadcastRunner::class);
+        $broadcast = $runner->start('Season greetings.', null, 'all', null, $this->user->id);
+        $runner->runBatch($broadcast, 40);
+
+        $this->assertSame(['finished', 3, 1], [$broadcast->status, $broadcast->sent, $broadcast->failed]);
+        $this->assertTrue(SmsLog::where('recipient', '233205117799')->where('status', 'sent')->exists());
+        $this->assertSame('Not a valid phone number.', SmsLog::where('status', 'failed')->value('error'));
+    }
+
     public function test_hosted_send_returns_at_once_and_runs_in_queued_batches(): void
     {
         $this->credits(100);
