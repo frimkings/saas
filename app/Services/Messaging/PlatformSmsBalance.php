@@ -23,7 +23,8 @@ class PlatformSmsBalance
 
         $balance     = $result['success'] && is_numeric($result['response']['balance'] ?? null) ? (int) $result['response']['balance'] : null;
         $outstanding = app(SmsCreditService::class)->outstandingCredits();
-        $threshold   = max((int) config('services.eazisms.low_balance', 1000), $outstanding);
+        // The email fires only below the set level (2,000 by default); prepaid cover shows on the SMS page.
+        $threshold   = (int) config('services.eazisms.low_balance', 2000);
 
         $status = [
             'balance'     => $balance,

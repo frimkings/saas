@@ -263,16 +263,21 @@ class MessagingTest extends TestCase
         $this->assertNull(\App\Models\SmsWallet::where('clinic_id', $tenant['clinic']->id)->value('low_balance_notified_at'));
     }
 
-    public function test_platform_balance_check_flags_when_provider_cannot_cover_prepaid_credits(): void
+    public function test_platform_balance_alert_fires_only_below_the_set_level(): void
     {
         \Illuminate\Support\Facades\Mail::fake();
         $this->tenant(credits: 100);
         // No support inbox, whatever the local .env sets (PLATFORM_SUPPORT_EMAIL).
         config(['services.eazisms.low_balance' => 10, 'app.support.email' => null]);
 
-        $status = app(\App\Services\Messaging\PlatformSmsBalance::class)->check(); // fake provider balance is 42
+        // Fake provider balance is 42: below the 100 prepaid credits but above the level, so no alert.
+        $status = app(\App\Services\Messaging\PlatformSmsBalance::class)->check();
+        $this->assertSame([42, 100, 10, false], [$status['balance'], $status['outstanding'], $status['threshold'], $status['low']]);
+        $this->assertDatabaseMissing('owner_emails', ['kind' => 'platform_sms_balance']);
 
-        $this->assertSame([42, 100, 100, true], [$status['balance'], $status['outstanding'], $status['threshold'], $status['low']]);
+        config(['services.eazisms.low_balance' => 50]);
+        $status = app(\App\Services\Messaging\PlatformSmsBalance::class)->check();
+        $this->assertSame([42, 50, true], [$status['balance'], $status['threshold'], $status['low']]);
         $this->assertTrue(app(\App\Services\Messaging\PlatformSmsBalance::class)->last()['low']);
         // The alert goes to the platform's one inbox (no support email is set here, so it's logged as not sent).
         $this->assertDatabaseHas('owner_emails', ['kind' => 'platform_sms_balance', 'status' => 'skipped', 'clinic_id' => null]);
@@ -283,7 +288,7 @@ class MessagingTest extends TestCase
         \Illuminate\Support\Facades\Mail::fake();
         \App\Models\PlatformSetting::put(['support_email' => 'support@visionspacegh.com']);
         $this->tenant(credits: 100);
-        config(['services.eazisms.low_balance' => 10]);
+        config(['services.eazisms.low_balance' => 50]);
 
         app(\App\Services\Messaging\PlatformSmsBalance::class)->check();
 

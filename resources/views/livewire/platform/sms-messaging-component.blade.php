@@ -42,7 +42,7 @@
             <div class="ui-tile">
                 <span class="ui-tile__label">Coverage</span>
                 <b class="{{ $spare === null ? '' : ($spare < 0 ? 'fail' : (($providerStatus['low'] ?? false) ? 'warn' : 'pass')) }}">{{ $spare === null ? '—' : ($spare < 0 ? 'Short by ' . number_format(-$spare) : number_format($spare) . ' spare') }}</b>
-                <small class="ui-tile__hint">Alert when the balance falls below {{ number_format(max((int) config('services.eazisms.low_balance', 1000), $outstanding)) }}</small>
+                <small class="ui-tile__hint">Email alert when the balance falls below {{ number_format((int) config('services.eazisms.low_balance', 2000)) }}</small>
             </div>
         </div>
     </section>

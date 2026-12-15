@@ -40,8 +40,8 @@ return [
         'url' => env('EAZISMS_API_URL'),
         'key' => env('EAZISMS_API_KEY'),
         'default_sender' => env('EAZISMS_DEFAULT_SENDER'),
-        // Alert platform admins when the provider balance drops below this (or below clinics' prepaid credits).
-        'low_balance' => (int) env('EAZISMS_LOW_BALANCE', 1000),
+        // Email platform admins when the provider balance drops below this.
+        'low_balance' => (int) env('EAZISMS_LOW_BALANCE', 2000),
     ],
 
     'attendance' => [
