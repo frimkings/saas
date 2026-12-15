@@ -112,6 +112,11 @@ class SmsService
         ];
 
         // Every attempt is logged, including the ones refused here, so staff can see why a patient got nothing.
+        // No phone number is longer than 15 digits: refuse it here (the log keeps what fits) rather than fail the save.
+        if (strlen($phone) > 15 || strlen($phone) < 9) {
+            $log['recipient'] = substr($phone, 0, 30);
+            return $this->refused($log, 'failed', 'Not a valid phone number.');
+        }
         if (isset($s->sms_enabled) && !$s->sms_enabled) {
             return $this->refused($log, 'skipped', 'SMS notifications are currently paused.');
         }
