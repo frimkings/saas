@@ -567,7 +567,7 @@ class POSComponent extends Component
                     return true;
                 }
 
-                $request->delete();
+                $this->dropStaleDiscountRequest($request);
                 return false;
             })
             ->map(function ($request) {
@@ -583,6 +583,7 @@ class POSComponent extends Component
                     'discount_amount' => (float) $request->discount_amount,
                     'gross_amount' => (float) $request->gross_amount,
                     'final_amount' => (float) $request->final_amount,
+                    'price_increase' => $request->priceIncreaseTotal(),
                     'approved_at' => optional($request->approved_at)->format('d M Y, h:i A') ?? $request->updated_at->format('d M Y, h:i A'),
                     'approved_at_human' => optional($request->approved_at ?? $request->updated_at)->diffForHumans(),
                     'items' => collect($request->cart_snapshot ?? [])->map(function ($item) {
@@ -590,6 +591,7 @@ class POSComponent extends Component
                             'name' => $item['name'] ?? 'Item',
                             'quantity' => (int) ($item['quantity'] ?? 1),
                             'total' => (float) ($item['total'] ?? $item['subtotal'] ?? 0),
+                            'price_increase' => (float) ($item['price_increase'] ?? 0),
                         ];
                     })->values()->toArray(),
                 ];
@@ -626,11 +628,13 @@ class POSComponent extends Component
         }
 
         if (!$this->discountRequestCartIsStillOpen($request)) {
-            $request->delete();
+            $this->dropStaleDiscountRequest($request);
 
             $this->dispatch('notify', ...[
                 'type' => 'warning',
-                'message' => 'This approved discount was removed because the cart was already sold or deleted.',
+                'message' => $request->patient_id
+                    ? 'This approved discount can no longer be used because the cart was already sold or deleted.'
+                    : 'This approved walk-in discount has expired (after ' . DiscountApprovalRequest::DIRECT_PURCHASE_OPEN_HOURS . ' hours). Ask for approval again.',
             ]);
             return;
         }
@@ -649,12 +653,15 @@ class POSComponent extends Component
             $this->loadCartFromDiscountSnapshot($request->cart_snapshot ?? []);
         }
 
+        // Price raises live only on the till: put back the ones the approver saw.
+        $this->restoreSnapshotPriceIncreases($request->cart_snapshot ?? []);
+
         if (!$this->currentCartMatchesDiscountRequest($request)) {
             $this->resetDiscountApproval();
 
             $this->dispatch('notify', ...[
                 'type' => 'error',
-                'message' => 'The current cart no longer matches this approved discount.',
+                'message' => 'The current cart no longer matches this approved discount (items, quantities or raised prices changed).',
             ]);
             return;
         }
@@ -1404,8 +1411,8 @@ class POSComponent extends Component
         $discountValue = (float) ($this->discountValue ?? 0);
         if ($discountValue > 0 && $discountEligibleSubtotal > 0) {
             if ($this->discountType === 'percentage') {
-                $pct = min(100, $discountValue);
-                $this->discountAmount = round($discountEligibleSubtotal * ($pct / 100), 2);
+                // Over 100% is a typing slip (an amount typed as a percent), never "the whole bill".
+                $this->discountAmount = $discountValue > 100 ? 0 : round($discountEligibleSubtotal * ($discountValue / 100), 2);
             } else {
                 $this->discountAmount = round(min($discountEligibleSubtotal, $discountValue), 2);
             }
@@ -1640,12 +1647,34 @@ class POSComponent extends Component
     {
         $this->resetDiscountApproval();
         $this->calculateTotal();
+        $this->warnIfPercentOverHundred();
     }
 
     public function updatedDiscountValue()
     {
         $this->resetDiscountApproval();
         $this->calculateTotal();
+        $this->warnIfPercentOverHundred();
+    }
+
+    /** A percentage over 100 counts as no discount; say why, and what was probably meant. */
+    private function percentOverHundred(): bool
+    {
+        return $this->discountType === 'percentage' && is_numeric($this->discountValue) && (float) $this->discountValue > 100;
+    }
+
+    private function warnIfPercentOverHundred(): bool
+    {
+        if (!$this->percentOverHundred()) {
+            return false;
+        }
+
+        $this->dispatch('notify', ...[
+            'type'    => 'error',
+            'message' => 'A discount cannot be more than 100%. To take ' . currency() . ' ' . number_format((float) $this->discountValue, 2) . ' off, choose the amount (' . currency() . ') button instead of %.',
+        ]);
+
+        return true;
     }
 
     private function resetDiscountApproval()
@@ -1719,6 +1748,10 @@ class POSComponent extends Component
             return;
         }
 
+        if ($this->warnIfPercentOverHundred()) {
+            return;
+        }
+
         if ($this->discountAmount <= 0) {
             $this->dispatch('notify', ...[
                 'type'    => 'warning',
@@ -1754,15 +1787,38 @@ class POSComponent extends Component
         $snapshot = $this->discountApprovalCartSnapshot();
         $duplicateRequest = $this->findActiveDiscountRequestForSnapshot($snapshot);
 
-        if ($duplicateRequest) {
+        if ($duplicateRequest && $this->discountRequestFitsTill($duplicateRequest)) {
             $this->pendingDiscountApprovalId = $duplicateRequest->id;
             $this->pendingDiscountApprovalStatus = $duplicateRequest->status;
 
+            if ($duplicateRequest->status === DiscountApprovalRequest::STATUS_APPROVED) {
+                $approver = $duplicateRequest->approver;
+                $this->discountApproved = true;
+                $this->discountApprovedBy = $approver->name ?? 'Manager';
+                $this->discountApprovedById = $duplicateRequest->approved_by;
+                $this->dispatch('notify', ...[
+                    'type' => 'success',
+                    'message' => 'This discount was already approved by ' . $this->discountApprovedBy . '. You can complete the sale now.',
+                ]);
+                return;
+            }
+
             $this->dispatch('notify', ...[
-                'type' => 'warning',
-                'message' => 'A discount request already exists for one or more products in this cart.',
+                'type' => 'info',
+                'message' => 'Discount approval request is already pending.',
             ]);
             return;
+        }
+
+        if ($duplicateRequest) {
+            // The bill, its raised prices or the discount changed since that request: it no longer
+            // describes this sale. Close it (kept on record) and ask again for what is on the till now.
+            $duplicateRequest->update([
+                'status' => DiscountApprovalRequest::STATUS_REJECTED,
+                'rejected_at' => now(),
+                'notes' => trim(($duplicateRequest->notes ? $duplicateRequest->notes . "\n" : '')
+                    . 'Replaced by a new request from the till: the bill or the discount changed.'),
+            ]);
         }
 
         $request = DiscountApprovalRequest::create([
@@ -1991,13 +2047,19 @@ class POSComponent extends Component
             $productId = $this->getCartItemProductId($cartKey, $cartItem);
             $product = $products[$productId] ?? null;
             $quantity = is_array($cartItem) ? ($cartItem['quantity'] ?? 1) : $cartItem;
+            // What the cashier added to the price (Raise price), and what each item is charged with it.
+            $increase = $product ? $this->lineIncrease($cartItem, $product) : 0.0;
+            $charged = (float) ($this->lineSplits[$cartKey]['unit_price'] ?? (($product->selling_price ?? 0) + $increase));
 
             return [
                 'product_id' => $productId,
                 'name' => $product->name ?? 'Unknown product',
                 'quantity' => (int) $quantity,
                 'price' => (float) ($product->selling_price ?? 0),
-                'subtotal' => (float) ($quantity * ($product->selling_price ?? 0)),
+                'price_increase' => $increase,
+                'price_increase_reason' => $increase > 0 && is_array($cartItem) ? ($cartItem['price_increase_reason'] ?? null) : null,
+                'charged_price' => round($charged, 2),
+                'subtotal' => round((float) $quantity * $charged, 2),
                 'frequency' => is_array($cartItem) ? ($cartItem['frequency'] ?? null) : null,
                 'duration_value' => is_array($cartItem) ? ($cartItem['duration_value'] ?? null) : null,
                 'duration_unit' => is_array($cartItem) ? ($cartItem['duration_unit'] ?? null) : null,
@@ -2030,7 +2092,7 @@ class POSComponent extends Component
             ->get()
             ->first(function ($request) use ($productIds) {
                 if (!$this->discountRequestCartIsStillOpen($request)) {
-                    $request->delete();
+                    $this->dropStaleDiscountRequest($request);
                     return false;
                 }
 
@@ -2086,7 +2148,8 @@ class POSComponent extends Component
         }
 
         if (!$request->patient_id) {
-            return true;
+            // A walk-in's items live only on the till: its request is good for a working day, as on the approvals page.
+            return $request->isDirectPurchaseStillOpen();
         }
 
         $openProductIds = Cart::where('patient_id', $request->patient_id)
@@ -2144,7 +2207,88 @@ class POSComponent extends Component
             }
         }
 
-        return $this->currentCartQuantities() === $this->snapshotQuantities($request->cart_snapshot ?? []);
+        return $this->currentCartQuantities() === $this->snapshotQuantities($request->cart_snapshot ?? [])
+            && $this->currentCartIncreases() === $this->snapshotIncreases($request->cart_snapshot ?? []);
+    }
+
+    /** product id => GHS added per item (Raise price), only lines that have one. */
+    private function currentCartIncreases(): array
+    {
+        $products = $this->fetchCartProducts();
+
+        return collect($this->cart)
+            ->map(function ($cartItem, $cartKey) use ($products) {
+                $productId = (int) $this->getCartItemProductId($cartKey, $cartItem);
+                $product = $products[$productId] ?? null;
+
+                return ['product_id' => $productId, 'increase' => $product ? $this->lineIncrease($cartItem, $product) : 0.0];
+            })
+            ->filter(fn ($line) => $line['product_id'] && $line['increase'] > 0)
+            ->mapWithKeys(fn ($line) => [$line['product_id'] => number_format($line['increase'], 2, '.', '')])
+            ->sortKeys()
+            ->toArray();
+    }
+
+    /** The same, as the approval request recorded it (requests from before raises were recorded have none). */
+    private function snapshotIncreases(array $snapshot): array
+    {
+        return collect($snapshot)
+            ->filter(fn ($item) => !empty($item['product_id']) && (float) ($item['price_increase'] ?? 0) > 0)
+            ->mapWithKeys(fn ($item) => [(int) $item['product_id'] => number_format((float) $item['price_increase'], 2, '.', '')])
+            ->sortKeys()
+            ->toArray();
+    }
+
+    /**
+     * Puts back the raises an approval request recorded on lines that have none yet: the cart reloaded
+     * from the patient's saved lines does not carry them. Only where this person may still raise that price.
+     */
+    private function restoreSnapshotPriceIncreases(array $snapshot): void
+    {
+        $raised = collect($snapshot)->filter(fn ($item) => !empty($item['product_id']) && (float) ($item['price_increase'] ?? 0) > 0);
+        if ($raised->isEmpty()) {
+            return;
+        }
+
+        $this->cachedCartProducts = null;
+        $products = $this->fetchCartProducts();
+        foreach ($this->cart as $cartKey => $cartItem) {
+            if (!is_array($cartItem) || (float) ($cartItem['price_increase'] ?? 0) > 0) {
+                continue;
+            }
+            $productId = (int) $this->getCartItemProductId($cartKey, $cartItem);
+            $cartId = (int) ($cartItem['cart_id'] ?? 0);
+            $item = $raised->first(fn ($i) => $cartId && (int) ($i['cart_id'] ?? 0) === $cartId)
+                ?? $raised->first(fn ($i) => (int) $i['product_id'] === $productId && empty($i['cart_id']));
+            if (!$item || !$this->canRaisePriceOf($products[$productId] ?? null)) {
+                continue;
+            }
+            $this->cart[$cartKey]['price_increase'] = round((float) $item['price_increase'], 2);
+            $this->cart[$cartKey]['price_increase_reason'] = $item['price_increase_reason'] ?? null;
+        }
+
+        $this->calculateTotal();
+    }
+
+    /** The request still describes what is on the till: same cart, raises and discount, and it is this cashier's. */
+    private function discountRequestFitsTill(DiscountApprovalRequest $request): bool
+    {
+        return (int) $request->cashier_id === (int) Auth::id()
+            && $request->discount_type === $this->discountType
+            && abs((float) $request->discount_value - (float) $this->discountValue) <= 0.009
+            && abs((float) $request->discount_amount - (float) $this->discountAmount) <= 0.009
+            && $this->currentCartMatchesDiscountRequest($request);
+    }
+
+    /**
+     * A request whose cart is gone (sold, removed, or a walk-in older than a working day). A pending one
+     * is deleted as before; an approved one stays on record, unused, and simply no longer applies.
+     */
+    private function dropStaleDiscountRequest(DiscountApprovalRequest $request): void
+    {
+        if ($request->status === DiscountApprovalRequest::STATUS_PENDING) {
+            $request->delete();
+        }
     }
 
     private function currentCartIds()

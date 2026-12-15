@@ -28,6 +28,13 @@ class DiscountApprovalRequest extends Model
      */
     public const DIRECT_PURCHASE_OPEN_HOURS = 12;
 
+    /** GHS the cashier added to prices on this bill (Raise price), as the approver saw it. 0 on older requests. */
+    public function priceIncreaseTotal(): float
+    {
+        return round((float) collect($this->cart_snapshot ?? [])
+            ->sum(fn ($item) => (float) ($item['price_increase'] ?? 0) * (int) ($item['quantity'] ?? 1)), 2);
+    }
+
     public function isDirectPurchaseStillOpen(): bool
     {
         return ! $this->patient_id && $this->created_at && $this->created_at->gt(now()->subHours(self::DIRECT_PURCHASE_OPEN_HOURS));
