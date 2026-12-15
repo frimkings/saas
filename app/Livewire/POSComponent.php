@@ -2052,9 +2052,13 @@ class POSComponent extends Component
             return false;
         }
 
+        // No saved cart lines: the items live only on the till (a walk-in, or a registered patient
+        // billed at the till without a doctor's lines). The request is good for a working day.
+        if ($request->isTillOnlyStillOpen()) {
+            return true;
+        }
         if (!$request->patient_id) {
-            // A walk-in's items live only on the till: its request is good for a working day, as on the approvals page.
-            return $request->isDirectPurchaseStillOpen();
+            return false;
         }
 
         $openProductIds = Cart::where('patient_id', $request->patient_id)
