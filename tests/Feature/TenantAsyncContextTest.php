@@ -83,6 +83,43 @@ class TenantAsyncContextTest extends TestCase
         TenantContextSnapshot::restore($snapshot);
     }
 
+    /**
+     * A broadcast started during a support visit: its batch job queues the next batch and each SMS from
+     * the worker, where there is no web session. Those jobs must still restore as support (15 Dec 2026:
+     * they were refused and the send stopped after the first batch).
+     */
+    public function test_a_job_queued_by_a_support_job_in_the_worker_is_support_too(): void
+    {
+        [$user, $memberClinic, $memberBranch] = $this->tenantUser('Member Clinic', 'member-clinic');
+        app(TenantContext::class)->clear();
+        config()->set('tenancy.enabled', true);
+        $admin = User::factory()->create(['is_platform_admin' => true]);
+        $clinic = Clinic::create(['name' => 'Inspected Clinic', 'slug' => 'inspected-clinic-2']);
+        $branch = $clinic->branches()->create(['code' => 'MAIN', 'name' => 'Main', 'is_default' => true]);
+        $this->actingAs($admin);
+        session([\App\Support\SupportSession::KEY => $clinic->id]);
+        $this->setContext($admin, $clinic, $branch);
+        $snapshot = TenantContextSnapshot::capture();
+
+        // In the worker: no signed-in user, no session; only the restored context.
+        session()->flush();
+        $this->app['auth']->forgetGuards();
+        app(TenantContext::class)->clear();
+        TenantContextSnapshot::forgetRestored();
+        TenantContextSnapshot::restore($snapshot);
+
+        $next = TenantContextSnapshot::capture();
+        $this->assertTrue($next['support']);
+        app(TenantContext::class)->clear();
+        TenantContextSnapshot::restore($next);
+        $this->assertSame($clinic->id, app(TenantContext::class)->clinicId());
+
+        // The next job is a clinic member's: it does not inherit the support flag.
+        TenantContextSnapshot::forgetRestored();
+        $this->setContext($user, $memberClinic, $memberBranch);
+        $this->assertFalse(TenantContextSnapshot::capture()['support']);
+    }
+
     public function test_queued_context_is_rejected_after_membership_is_revoked(): void
     {
         [$user, $clinic, $branch] = $this->tenantUser('Revoked Clinic', 'revoked-clinic');

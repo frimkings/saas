@@ -84,6 +84,7 @@ class AppServiceProvider extends ServiceProvider
             try { \Illuminate\Support\Facades\Cache::forever('platform.queue_worker_last_seen', now()->toIso8601String()); } catch (\Throwable) {}
             $snapshot = $event->job->payload()['tenant_context'] ?? null;
             app(TenantContext::class)->clear();
+            TenantContextSnapshot::forgetRestored();
 
             if (is_array($snapshot)) {
                 TenantContextSnapshot::restore($snapshot);

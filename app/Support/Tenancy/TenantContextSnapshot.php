@@ -7,6 +7,19 @@ use LogicException;
 
 class TenantContextSnapshot
 {
+    /**
+     * The clinic of a support context restored in this worker for the current job. A job that queues
+     * more jobs (a broadcast queuing its next batch and each SMS) has no web session to show it is
+     * support, so the restored context passes that on.
+     */
+    private static ?int $restoredSupportClinic = null;
+
+    /** Called before each job: what the previous job restored says nothing about the next. */
+    public static function forgetRestored(): void
+    {
+        self::$restoredSupportClinic = null;
+    }
+
     /** Capture only server-resolved IDs; never accept tenant IDs from job arguments. */
     public static function capture(): ?array
     {
@@ -22,7 +35,9 @@ class TenantContextSnapshot
             'branch_id' => $context->branchId(),
             // A platform admin inspecting the clinic has no membership there; say so, so the worker
             // checks the admin instead of a membership that does not exist.
-            'support' => self::supportSessionFor($context->clinicId()),
+            'support' => self::supportSessionFor($context->clinicId())
+                || (self::$restoredSupportClinic !== null && self::$restoredSupportClinic === $context->clinicId()
+                    && (bool) $context->user()?->is_platform_admin),
         ];
     }
 
@@ -36,7 +51,10 @@ class TenantContextSnapshot
         }
 
         if (! empty($snapshot['support'])) {
-            return self::restoreSupport($user, $snapshot);
+            $context = self::restoreSupport($user, $snapshot);
+            self::$restoredSupportClinic = $context->clinicId();
+
+            return $context;
         }
 
         $clinic = $user->clinics()
