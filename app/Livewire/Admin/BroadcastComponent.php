@@ -4,10 +4,12 @@ namespace App\Livewire\Admin;
 
 use App\Livewire\Concerns\RequiresSuperAdmin;
 use App\Models\Branch;
-use App\Models\Patient;
 use App\Models\Setting;
+use App\Models\SmsBroadcast;
+use App\Models\SmsLog;
 use App\Models\SmsTemplate;
-use App\Services\SmsService;
+use App\Services\Messaging\MessageDispatcher;
+use App\Services\Messaging\SmsBroadcastRunner;
 use App\Support\Messaging\ClinicLinks;
 use App\Support\Messaging\SmsAvailability;
 use App\Support\Messaging\SmsSegments;
@@ -32,6 +34,8 @@ class BroadcastComponent extends Component
     /** Credits left when counted (null: the clinic's own gateway, no prepaid credits). */
     public ?int $broadcastCredits = null;
     public int $broadcastCreditsNeeded = 0;
+    /** Patients in the group whose number already got this exact text lately (skipped); null when it cannot be told ahead. */
+    public ?int $broadcastAlreadyHad = null;
     /** Patients in each fixed group, counted once when the page opens. */
     public array $groupCounts = [];
 
@@ -253,6 +257,10 @@ class BroadcastComponent extends Component
 
     public function prepareBroadcast(): void
     {
+        if (SmsBroadcastRunner::current()) {
+            $this->addError('message', 'A broadcast is still sending. Wait for it to finish, or stop it, before sending another.');
+            return;
+        }
         if (! $this->validMessage()) return;
         if (! $this->occasionGiven($this->message)) return;
         if ($this->broadcastFilter === 'custom' && (empty($this->broadcastCustomMonths) || $this->broadcastCustomMonths < 1)) {
@@ -285,6 +293,11 @@ class BroadcastComponent extends Component
         $this->broadcastRecipientCount = $cost['recipients'];
         $this->broadcastCredits        = $availability['credits'];
         $this->broadcastCreditsNeeded  = $cost['total'];
+        $this->broadcastAlreadyHad     = $this->alreadyHadCount(trim($this->message));
+        if ($this->broadcastAlreadyHad) {
+            // Each of them would have cost the same as the rest (no name in the text).
+            $this->broadcastCreditsNeeded = max(0, $cost['total'] - $this->broadcastAlreadyHad * max(1, $cost['max']));
+        }
         $this->broadcastConfirmStep    = true;
     }
 
@@ -305,37 +318,82 @@ class BroadcastComponent extends Component
             $this->broadcastConfirmStep = false;
             return;
         }
+        if (SmsBroadcastRunner::current()) {
+            $this->broadcastConfirmStep = false;
+            $this->dispatch('notify', ...['type' => 'warning', 'message' => 'A broadcast is still sending.']);
+            return;
+        }
 
-        $patients = $this->buildBroadcastQuery()->with('homeBranch')->get(['id', 'name', 'contact', 'home_branch_id']);
-        $clinic   = Setting::getSettings()->clinic_name ?? 'the clinic';
-        $smsService = new SmsService();
-        $sent = $queued = $failed = 0;
-        $reasons = [];
-
-        // Hosted clinics hand each message to the queue (one job per patient), so a big list no longer
-        // runs out the request's time; offline installs still send them here, one by one.
-        foreach ($patients as $patient) {
-            // Each patient hears from their own branch: its name, address, phone and links.
-            $msg = SmsTemplate::fillMessage($text, ['[NAME]' => $patient->name, '[CLINIC]' => $clinic, '[OCCASION]' => trim($this->occasion)], $patient->homeBranch);
-            $result = $smsService->send($patient->contact, $msg, $patient->id, 'custom_broadcast');
-            if (!$result['success']) {
-                $failed++;
-                $reasons[$result['error'] ?? 'Unknown error.'] = true;
-            } elseif ($result['queued'] ?? false) {
-                $queued++;
-            } else {
-                $sent++;
-            }
+        // The send runs in batches in the background (or, with no queue, as this page asks for them),
+        // so a big list no longer dies with this request. Progress shows on the page.
+        $runner = app(SmsBroadcastRunner::class);
+        $broadcast = $runner->start($text, trim($this->occasion), $this->broadcastFilter, $this->broadcastCustomMonths, auth()->id());
+        if (! app(MessageDispatcher::class)->queues()) {
+            $runner->runBatch($broadcast, SmsBroadcastRunner::PAGE_BATCH);
         }
 
         $this->broadcastConfirmStep = false;
-        $done = array_filter(["Sent: {$sent}" => $sent, "Queued to send: {$queued}" => $queued, "Failed: {$failed}" => $failed]);
-        $this->dispatch('notify', ...[
-            'type'    => $failed === 0 ? 'success' : 'warning',
-            'message' => 'Broadcast ' . ($queued ? 'on its way' : 'complete') . ' — ' . (implode(', ', array_keys($done)) ?: 'Sent: 0') . '.'
-                . ($reasons ? ' Why: ' . implode(' ', array_keys($reasons)) . ' Each one is in SMS Logs.' : '')
-                . ($queued ? ' Delivery shows in SMS logs within a few minutes.' : ''),
-        ]);
+        $this->dispatch('notify', ...['type' => 'success', 'message' => 'Broadcast started for '
+            . number_format($broadcast->total) . ' patient(s). Progress shows below; you can leave this page.']);
+    }
+
+    /** The page's poll while a send runs: with no queue it sends the next batch, otherwise it restarts a lost one. */
+    public function tick(): void
+    {
+        $broadcast = SmsBroadcastRunner::current();
+        if (! $broadcast) return;
+        $runner = app(SmsBroadcastRunner::class);
+        if (! app(MessageDispatcher::class)->queues()) {
+            $runner->runBatch($broadcast, SmsBroadcastRunner::PAGE_BATCH);
+        } elseif (SmsBroadcastRunner::stalled($broadcast)) {
+            $runner->carryOn($broadcast);
+        }
+    }
+
+    public function stopBroadcast(int $id): void
+    {
+        $broadcast = SmsBroadcast::findOrFail($id);
+        app(SmsBroadcastRunner::class)->stop($broadcast, 'Stopped by ' . (auth()->user()?->name ?? 'staff') . '.');
+        $this->dispatch('notify', ...['type' => 'info', 'message' => 'Broadcast stopped. Messages already handed over still go out.']);
+    }
+
+    public function resumeBroadcast(int $id): void
+    {
+        if (SmsBroadcastRunner::current()) return;
+        $broadcast = SmsBroadcast::findOrFail($id);
+        $availability = SmsAvailability::check();
+        if (! $availability['available']) {
+            $this->dispatch('notify', ...['type' => 'warning', 'message' => $availability['reason']]);
+            return;
+        }
+        $runner = app(SmsBroadcastRunner::class);
+        $runner->resume($broadcast);
+        if (! app(MessageDispatcher::class)->queues()) {
+            $runner->runBatch($broadcast, SmsBroadcastRunner::PAGE_BATCH);
+        }
+    }
+
+    /**
+     * How many in the group already got this exact text as a broadcast lately. Only known ahead when
+     * the text has no [NAME] (then every patient of a branch gets the same words).
+     */
+    private function alreadyHadCount(string $text): ?int
+    {
+        if (str_contains($text, '[NAME]') || $text === '') return null;
+        $occasion = trim($this->occasion);
+        $count = 0;
+        foreach (array_keys($this->people()) as $branchId) {
+            $filled = SmsTemplate::fillMessage($text, ['[CLINIC]' => Setting::getSettings()->clinic_name ?? 'the clinic', '[OCCASION]' => $occasion],
+                $branchId ? Branch::find($branchId) : null);
+            $numbers = SmsLog::where('template_key', 'custom_broadcast')->where('message', $filled)->whereIn('status', ['queued', 'sent'])
+                ->where('created_at', '>=', now()->subDays(SmsBroadcastRunner::ALREADY_HAD_DAYS))->distinct()->pluck('recipient');
+            if ($numbers->isEmpty()) continue;
+            $patients = $this->buildBroadcastQuery()->where('home_branch_id', $branchId ?: null)->get(['contact']);
+            $set = array_flip($numbers->all());
+            $count += $patients->filter(fn ($p) => isset($set[\App\Support\Messaging\PhoneNumber::normalize($p->contact)]))->count();
+        }
+
+        return $count;
     }
 
     /** The message is there, short enough, and uses only placeholders a broadcast fills. */
@@ -370,22 +428,7 @@ class BroadcastComponent extends Component
     /** Patients in the chosen group with a number, leaving out those who asked for no SMS or no marketing. */
     private function buildBroadcastQuery(?string $filter = null)
     {
-        $filter ??= $this->broadcastFilter;
-        $query = Patient::whereNotNull('contact')->where('contact', '!=', '')
-            ->where(fn ($q) => $q->whereNull('sms_opt_out')->orWhere('sms_opt_out', false))
-            ->where(fn ($q) => $q->whereNull('marketing_opt_out')->orWhere('marketing_opt_out', false));
-        $today = now();
-
-        if ($filter === 'this_year') {
-            $query->whereHas('consultations', fn ($q) => $q->whereYear('created_at', $today->year));
-        } elseif ($filter === 'last_24_months') {
-            $query->whereHas('consultations', fn ($q) => $q->where('created_at', '>=', $today->copy()->subMonths(24)));
-        } elseif ($filter === 'custom') {
-            $months = max(1, (int) ($this->broadcastCustomMonths ?? 24));
-            $query->whereHas('consultations', fn ($q) => $q->where('created_at', '>=', $today->copy()->subMonths($months)));
-        }
-
-        return $query;
+        return SmsBroadcastRunner::audience($filter ?? $this->broadcastFilter, $this->broadcastCustomMonths);
     }
 
     public function render()
@@ -395,6 +438,9 @@ class BroadcastComponent extends Component
             'linkPlaceholders' => array_values(array_diff($this->placeholders(), ['[NAME]', '[CLINIC]', '[OCCASION]', '[BRANCH]', '[BRANCH_ADDRESS]', '[BRANCH_PHONE]'])),
             'cost' => $this->costSummary(),
             'sampleName' => self::SAMPLE_NAME,
+            // The send going now, or the last one from the past two days.
+            'broadcast' => SmsBroadcast::where(fn ($q) => $q->where('status', 'running')->orWhere('created_at', '>=', now()->subDays(2)))
+                ->with('user:id,name')->latest('id')->first(),
         ])->layout('layouts.admin.admin-layout');
     }
 }

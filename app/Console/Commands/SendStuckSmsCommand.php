@@ -2,7 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\Models\SmsBroadcast;
 use App\Models\SmsLog;
+use App\Services\Messaging\MessageDispatcher;
+use App\Services\Messaging\SmsBroadcastRunner;
 use App\Services\SmsService;
 use Illuminate\Console\Command;
 
@@ -36,6 +39,17 @@ class SendStuckSmsCommand extends Command
             });
 
         if ($sent || $failed) $this->line("Stuck SMS sent directly: {$sent} sent, {$failed} failed.");
+
+        // A broadcast whose next batch got lost (worker restarted, job dropped) carries on from where it stopped.
+        $runner = app(SmsBroadcastRunner::class);
+        SmsBroadcast::where('status', 'running')->get()->filter(fn ($b) => SmsBroadcastRunner::stalled($b))
+            ->each(function (SmsBroadcast $broadcast) use ($runner) {
+                if (app(MessageDispatcher::class)->queues()) {
+                    $runner->carryOn($broadcast);
+                } elseif ($runner->runBatch($broadcast, SmsBroadcastRunner::QUEUE_BATCH)) {
+                    $this->line("Broadcast {$broadcast->id}: sent a batch directly ({$broadcast->done()} of {$broadcast->total}).");
+                }
+            });
 
         return self::SUCCESS;
     }
