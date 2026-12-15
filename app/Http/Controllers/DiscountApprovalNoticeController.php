@@ -55,6 +55,7 @@ class DiscountApprovalNoticeController extends Controller
             'discount_value' => number_format((float) $request->discount_value, 2),
             'discount_amount' => number_format((float) $request->discount_amount, 2),
             'gross_amount' => number_format((float) $request->gross_amount, 2),
+            'price_increase' => $request->priceIncreaseTotal() > 0 ? number_format($request->priceIncreaseTotal(), 2) : null,
             'final_amount' => number_format((float) $request->final_amount, 2),
             'created_at' => optional($request->created_at)->format('d M Y, h:i A'),
         ];

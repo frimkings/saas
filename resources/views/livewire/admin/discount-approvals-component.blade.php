@@ -40,13 +40,21 @@
                                             @foreach(($request->cart_snapshot ?? []) as $item)
                                                 <div>
                                                     <small>{{ $item['name'] ?? 'Item' }} x{{ $item['quantity'] ?? 1 }}</small>
+                                                    @if((float) ($item['price_increase'] ?? 0) > 0)
+                                                        <small class="text-amber-700 font-semibold" title="{{ $item['price_increase_reason'] ?? 'No reason given' }}">· price raised {{ currency() }} {{ number_format((float) $item['price'], 2) }} → {{ number_format((float) ($item['charged_price'] ?? ((float) $item['price'] + (float) $item['price_increase'])), 2) }}</small>
+                                                    @endif
                                                 </div>
                                             @endforeach
                                             @if(($pendingDuplicateProductIds[$request->id] ?? collect())->isNotEmpty())
                                                 <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-red-100 text-red-800 mt-1">Duplicate product discount</span>
                                             @endif
                                         </td>
-                                        <td class="text-right">{{ currency() }} {{ number_format($request->gross_amount, 2) }}</td>
+                                        <td class="text-right">
+                                            {{ currency() }} {{ number_format($request->gross_amount, 2) }}
+                                            @if($request->priceIncreaseTotal() > 0)
+                                                <div class="text-xs text-amber-700">incl. {{ currency() }} {{ number_format($request->priceIncreaseTotal(), 2) }} raised at the till</div>
+                                            @endif
+                                        </td>
                                         <td class="text-center">
                                             <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800">
                                                 @if($request->discount_type === 'percentage')

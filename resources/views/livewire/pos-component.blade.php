@@ -1149,7 +1149,7 @@ window.printReceiptFromDom = function(event) {
                                         <p class="text-xs text-slate-500"><i class="fas fa-id-card mr-1" aria-hidden="true"></i><span x-text="discount.patient_number"></span></p>
                                     </div>
                                     <div><span class="block text-xs text-slate-500">Approved by</span><span class="text-sm" x-text="discount.approver_name"></span></div>
-                                    <div><span class="block text-xs text-slate-500">Gross</span><span class="text-sm" x-text="'{{ currency() }} ' + discount.gross_amount.toFixed(2)"></span></div>
+                                    <div><span class="block text-xs text-slate-500">Gross</span><span class="text-sm" x-text="'{{ currency() }} ' + discount.gross_amount.toFixed(2)"></span><span class="block text-xs text-amber-700" x-show="discount.price_increase > 0" x-text="'incl. {{ currency() }} ' + discount.price_increase.toFixed(2) + ' raised'"></span></div>
                                     <div><span class="block text-xs text-slate-500">Discount</span><span class="text-lg font-semibold text-green-700" x-text="'{{ currency() }} ' + discount.discount_amount.toFixed(2)"></span></div>
                                     <div class="text-xs text-slate-500" x-text="discount.approved_at_human"></div>
                                     <div class="flex justify-end gap-1">

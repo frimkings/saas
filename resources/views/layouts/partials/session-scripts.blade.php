@@ -254,7 +254,7 @@ window.appPulse = (function () {
                     <table class="table table-sm mb-0">
                         <tr>
                             <th>Full Amount:</th>
-                            <td>GH\u20B5 ${request.gross_amount}</td>
+                            <td>GH\u20B5 ${request.gross_amount}${request.price_increase ? `<br><small style="color:#b45309">incl. GH\u20B5 ${request.price_increase} raised at the till</small>` : ''}</td>
                         </tr>
                         <tr>
                             <th>Discount:</th>
