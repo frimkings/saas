@@ -196,9 +196,13 @@ class DiscountApprovalsComponent extends Component
             return false;
         }
 
-        // Direct purchase: no saved cart to check (it was deleted here as stale before).
+        // No saved cart lines: the items live only on the till (a walk-in, or a registered patient
+        // billed at the till without a doctor's lines). The request is good for a working day.
+        if ($request->isTillOnlyStillOpen()) {
+            return true;
+        }
         if (!$request->patient_id) {
-            return $request->isDirectPurchaseStillOpen();
+            return false;
         }
 
         $openProductIds = Cart::where('patient_id', $request->patient_id)

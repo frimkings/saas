@@ -181,6 +181,47 @@ class DiscountApprovalGapsTest extends TestCase
         $this->assertSame(0, Sales::count());
     }
 
+    /** The Bright Mensah case (2026-12-15): a registered patient billed at the till, no doctor's lines. */
+    public function test_a_registered_patients_till_bill_reaches_the_manager_and_sells_at_the_approved_price(): void
+    {
+        $lenses = Category::create(['user_id' => $this->desk->id, 'name' => 'Lenses', 'type' => 'lens', 'price_increase' => true]);
+        $lens = Product::factory()->create(['user_id' => $this->desk->id, 'category_id' => $lenses->id, 'name' => 'Single Distance Blueblock Photochromic', 'quantity' => 10, 'cost_price' => 200, 'selling_price' => 780]);
+        $this->frame->update(['selling_price' => 680]);
+        // As at Advanced Eye Care: the owner lets the front desk add lenses (Settings → Prescribing).
+        \App\Models\Setting::getSettings()->update(['desk_adds_rx_items' => true]);
+        \App\Models\Setting::forgetCached();
+        $patient = Patient::createWithGeneratedPxNumber(['user_id' => $this->desk->id, 'name' => 'Bright Mensah', 'contact' => '0244868990', 'gender' => 'Male']);
+
+        $till = Livewire::test(POSComponent::class)->call('selectPatient', $patient->id)
+            ->call('addToCart', $this->frame->id)->call('updateQuantity', (string) $this->frame->id, 2)
+            ->call('addToCart', $lens->id)
+            ->call('raisePrice', (string) $lens->id, 300)
+            ->set('discountType', 'fixed')->set('discountValue', 680)
+            ->assertSet('totalAmount', 2440.0)->assertSet('finalAmount', 1760.0)
+            ->call('requestDiscountApproval');
+        $requestId = $till->get('pendingDiscountApprovalId');
+        $this->assertNotNull($requestId);
+
+        // The Manager's pop-up and approvals page see it (they used to delete it as "already sold").
+        $this->actAs($this->manager);
+        $this->assertSame($requestId, (new DiscountApprovalNoticeController())->pendingNotice()['id'] ?? null);
+        Livewire::test(\App\Livewire\Admin\DiscountApprovalsComponent::class)
+            ->assertSee('Bright Mensah')->assertSee('300.00 raised at the till')
+            ->call('approveRequest', $requestId);
+        $this->assertSame(DiscountApprovalRequest::STATUS_APPROVED, DiscountApprovalRequest::findOrFail($requestId)->status);
+
+        $this->actAs($this->desk);
+        $till->call('checkDiscountApprovalStatus')->assertSet('discountApproved', true)->assertSet('amountDue', 1760.0)
+            ->set('newPaymentMethod', 'cash')->set('newPaymentAmount', 1760)->call('addPayment');
+        $key = $till->get('checkoutIdempotencyKey');
+        $till->call('checkout')->assertHasNoErrors();
+
+        $sale = Sales::where('idempotency_key', $key)->firstOrFail();
+        $this->assertSame([1760.0, 680.0, 1760.0, (int) $this->manager->id],
+            [(float) $sale->total_amount, (float) $sale->discount_amount, (float) $sale->amount_paid, (int) $sale->discount_approved_by]);
+        $this->assertSame(DiscountApprovalRequest::STATUS_USED, DiscountApprovalRequest::findOrFail($requestId)->status);
+    }
+
     public function test_applying_an_approved_walk_in_discount_puts_back_the_raised_price(): void
     {
         $till = $this->walkInTill()
