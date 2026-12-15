@@ -132,9 +132,11 @@ class DiscountApprovalGapsTest extends TestCase
         $this->assertSame(50.0, $first->priceIncreaseTotal());
         $this->assertEquals(250.0, (float) $first->gross_amount);
 
-        // The approver sees the raise.
+        // The approver sees the raise: on the pop-up and on the approvals page.
         $this->actAs($this->manager);
         $this->assertSame('50.00', (new DiscountApprovalNoticeController())->pendingNotice()['price_increase'] ?? null);
+        Livewire::test(\App\Livewire\Admin\DiscountApprovalsComponent::class)
+            ->assertSee('price raised')->assertSee('200.00 → 250.00')->assertSee('50.00 raised at the till');
         $this->actAs($this->desk);
         $this->managerApproves($first->id);
         $till->call('checkDiscountApprovalStatus')->assertSet('discountApproved', true);
