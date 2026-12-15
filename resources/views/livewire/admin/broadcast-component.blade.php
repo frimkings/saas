@@ -195,6 +195,10 @@
                     <div class="bc-row"><span class="text-slate-500">Patients</span><strong>{{ number_format($cost['recipients']) }}</strong></div>
                     <div class="bc-row"><span class="text-slate-500">Per patient</span>
                         <strong>{{ $cost['min'] === $cost['max'] ? $cost['max'] : $cost['min'] . '–' . $cost['max'] }} {{ $cost['max'] === 1 ? 'credit' : 'credits' }}</strong></div>
+                    @if($cost['alreadyHad'] > 0)
+                        <div class="bc-row" title="Their number already got this same message in the last {{ \App\Services\Messaging\SmsBroadcastRunner::ALREADY_HAD_DAYS }} days, so they are skipped.">
+                            <span class="text-slate-500">Already got it (skipped)</span><strong>−{{ number_format($cost['alreadyHad']) }}</strong></div>
+                    @endif
                     <div class="bc-row"><span class="text-slate-500">Total</span><strong class="text-base">{{ number_format($cost['total']) }} credits</strong></div>
                     @if($cost['credits'] !== null)
                         <div class="bc-row"><span class="text-slate-500">Your balance</span>

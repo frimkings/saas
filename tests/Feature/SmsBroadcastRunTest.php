@@ -89,7 +89,12 @@ class SmsBroadcastRunTest extends TestCase
         SmsLog::create(['template_key' => 'custom_broadcast', 'channel' => 'sms', 'recipient' => '233241100002',
             'message' => 'Xmas deals at Main. Buy 1 get 1 free.', 'status' => 'sent', 'success' => true, 'segments' => 1]);
 
-        $page = Livewire::test(BroadcastComponent::class)->set('message', $text)->call('prepareBroadcast')
+        $page = Livewire::test(BroadcastComponent::class)->set('message', $text);
+        // The cost card already leaves out the number that got it, so no false "credits short".
+        $cost = $page->instance()->costSummary();
+        $this->assertSame([5, 1, 4], [$cost['recipients'], $cost['alreadyHad'], $cost['total']]);
+        $page->assertSee('Already got it (skipped)');
+        $page->call('prepareBroadcast')
             ->assertSet('broadcastRecipientCount', 5)->assertSet('broadcastAlreadyHad', 1)->assertSet('broadcastCreditsNeeded', 4)
             ->assertSee('already got this same message');
         $page->call('sendCustomBroadcast');

@@ -89,9 +89,14 @@ class BroadcastComponent extends Component
         $preview = $this->sampleOf($text);
         $sample = SmsSegments::analyse($preview);
         $cost = $this->countCost($text, $occasion);
+        // Numbers that already got this exact text are skipped when it sends, so they cost nothing.
+        $alreadyHad = $cost['recipients'] > 0 ? (int) $this->alreadyHadCount(trim($text)) : 0;
+        $everyone = $cost['total'];
+        $cost['total'] = max(0, $cost['total'] - $alreadyHad * max(1, $cost['max']));
+        $cost['alreadyHad'] = $alreadyHad;
 
         $swappable = array_values(array_intersect($sample['special'], array_keys(SmsSegments::SWAPS)));
-        $swapSaves = $swappable ? max(0, $cost['total'] - $this->countCost(strtr($text, SmsSegments::SWAPS), strtr($occasion, SmsSegments::SWAPS))['total']) : 0;
+        $swapSaves = $swappable ? max(0, $everyone - $this->countCost(strtr($text, SmsSegments::SWAPS), strtr($occasion, SmsSegments::SWAPS))['total']) : 0;
 
         $availability = SmsAvailability::check();
         // Close to a part boundary: say how much to cut and what it saves.
@@ -122,7 +127,7 @@ class BroadcastComponent extends Component
             $proposedCost = $this->countCost($this->proposal, $occasion);
             $proposal = ['text' => $this->proposal, 'reason' => $this->proposalReason, 'preview' => $proposedPreview,
                 'sample' => SmsSegments::analyse($proposedPreview), 'total' => $proposedCost['total'],
-                'saves' => $cost['total'] - $proposedCost['total'], 'charsSaved' => mb_strlen($preview) - mb_strlen($proposedPreview)];
+                'saves' => $everyone - $proposedCost['total'], 'charsSaved' => mb_strlen($preview) - mb_strlen($proposedPreview)];
         }
 
         return $cost + ['credits' => $availability['credits'], 'available' => $availability['available'], 'reason' => $availability['reason'],
@@ -293,11 +298,7 @@ class BroadcastComponent extends Component
         $this->broadcastRecipientCount = $cost['recipients'];
         $this->broadcastCredits        = $availability['credits'];
         $this->broadcastCreditsNeeded  = $cost['total'];
-        $this->broadcastAlreadyHad     = $this->alreadyHadCount(trim($this->message));
-        if ($this->broadcastAlreadyHad) {
-            // Each of them would have cost the same as the rest (no name in the text).
-            $this->broadcastCreditsNeeded = max(0, $cost['total'] - $this->broadcastAlreadyHad * max(1, $cost['max']));
-        }
+        $this->broadcastAlreadyHad     = str_contains($this->message, '[NAME]') ? null : $cost['alreadyHad'];
         $this->broadcastConfirmStep    = true;
     }
 
