@@ -24,6 +24,53 @@
         <p class="ui-muted">Send one message to a group of patients — a holiday greeting, a new service, a screening day. Patients who opted out of marketing messages are skipped.</p>
     </div>
 
+    @if($broadcast)
+        @php
+            $running = $broadcast->status === 'running';
+            $tone = match ($broadcast->status) { 'running' => 'border-color:#99f6e4;background:#f0fdfa', 'finished' => 'border-color:#e2e8f0;background:#fff', default => 'border-color:#fde68a;background:#fffbeb' };
+        @endphp
+        <div class="ui-panel mb-4 border" style="{{ $tone }}" @if($running) wire:poll.3s="tick" @endif data-broadcast-status="{{ $broadcast->status }}">
+            <div class="p-4">
+                <div class="flex flex-wrap items-center gap-2 mb-2">
+                    <strong class="text-sm">
+                        @if($running) <i class="fas fa-spinner fa-spin mr-1 text-teal-600"></i> Broadcast sending
+                        @elseif($broadcast->status === 'finished') <i class="fas fa-check-circle mr-1 text-teal-600"></i> Last broadcast finished
+                        @else <i class="fas fa-pause-circle mr-1 text-amber-600"></i> Broadcast stopped part-way
+                        @endif
+                    </strong>
+                    <span class="ui-muted text-xs">started {{ $broadcast->created_at->diffForHumans() }}{{ $broadcast->user ? ' by ' . $broadcast->user->name : '' }}</span>
+                    <span class="ml-auto text-sm font-semibold">{{ number_format($broadcast->done()) }} of {{ number_format($broadcast->total) }} ({{ $broadcast->percent() }}%)</span>
+                </div>
+                <div class="rounded-full overflow-hidden mb-2" style="height:.5rem;background:#e2e8f0">
+                    <div style="height:.5rem;background:#14b8a6;width:{{ max($broadcast->percent(), $broadcast->done() > 0 ? 1 : 0) }}%"></div>
+                </div>
+                <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                    <span><strong>{{ number_format($broadcast->sent) }}</strong> sent</span>
+                    <span title="Their number already got this same message in the last {{ \App\Services\Messaging\SmsBroadcastRunner::ALREADY_HAD_DAYS }} days, so no credit was used.">
+                        <strong>{{ number_format($broadcast->already_had) }}</strong> already had it</span>
+                    <span><strong>{{ number_format($broadcast->failed) }}</strong> failed <a href="{{ route('admin.sms-logs') }}" class="text-xs">(SMS Logs)</a></span>
+                    @if(! $running && $broadcast->status !== 'finished')
+                        <span class="text-amber-900">{{ number_format(max(0, $broadcast->total - $broadcast->done())) }} still to send</span>
+                    @endif
+                </div>
+                <p class="ui-muted text-xs mt-2 mb-0">“{{ \Illuminate\Support\Str::limit($broadcast->message, 90) }}”</p>
+                @if($broadcast->stop_reason && ! $running)
+                    <p class="text-sm text-amber-900 mt-2 mb-0">{{ $broadcast->stop_reason }}</p>
+                @endif
+                <div class="mt-3 flex gap-2">
+                    @if($running)
+                        <button type="button" wire:click="stopBroadcast({{ $broadcast->id }})" wire:confirm="Stop this broadcast? Patients not reached yet get nothing until you resume it."
+                                class="ui-button ui-button-sm ui-button-secondary"><i class="fas fa-stop mr-1"></i> Stop</button>
+                        <span class="ui-muted text-xs self-center">It keeps going if you leave this page.</span>
+                    @elseif($broadcast->status === 'stopped')
+                        <button type="button" wire:click="resumeBroadcast({{ $broadcast->id }})" class="ui-button ui-button-sm ui-button-primary">
+                            <i class="fas fa-play mr-1"></i> Resume — send to the rest</button>
+                    @endif
+                </div>
+            </div>
+        </div>
+    @endif
+
     <div class="bc-grid">
         {{-- Left: write the message and choose who gets it --}}
         <div>
@@ -205,6 +252,11 @@
                             <div class="rounded-lg text-sm border border-amber-200 bg-amber-50 text-amber-900 py-2 px-3 mb-2">
                                 <i class="fas fa-exclamation-triangle mr-1"></i> Send to <strong>{{ number_format($broadcastRecipientCount) }} patient(s)</strong>
                                 using <strong>{{ number_format($broadcastCreditsNeeded) }}</strong> credits?
+                                @if($broadcastAlreadyHad)
+                                    <br><strong>{{ number_format($broadcastAlreadyHad) }}</strong> of them already got this same message and are skipped.
+                                @else
+                                    <br>Anyone who already got this same message in the last {{ \App\Services\Messaging\SmsBroadcastRunner::ALREADY_HAD_DAYS }} days is skipped.
+                                @endif
                             </div>
                             <button type="button" wire:click="sendCustomBroadcast" wire:loading.attr="disabled" wire:target="sendCustomBroadcast" class="ui-button ui-button-sm ui-button-danger font-semibold mr-2">
                                 <span wire:loading.remove wire:target="sendCustomBroadcast"><i class="fas fa-paper-plane mr-1"></i> Yes, send now</span>
