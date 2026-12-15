@@ -37,7 +37,17 @@ class DiscountApprovalRequest extends Model
 
     public function isDirectPurchaseStillOpen(): bool
     {
-        return ! $this->patient_id && $this->created_at && $this->created_at->gt(now()->subHours(self::DIRECT_PURCHASE_OPEN_HOURS));
+        return ! $this->patient_id && $this->isTillOnlyStillOpen();
+    }
+
+    /**
+     * Items with no saved cart line live only on the till: a walk-in's, or a registered patient's
+     * billed at the till without a doctor's lines (2026-12-15: those requests were deleted as stale
+     * the moment a Manager looked). Either counts as open for DIRECT_PURCHASE_OPEN_HOURS.
+     */
+    public function isTillOnlyStillOpen(): bool
+    {
+        return $this->created_at !== null && $this->created_at->gt(now()->subHours(self::DIRECT_PURCHASE_OPEN_HOURS));
     }
 
     protected $fillable = [
