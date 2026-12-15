@@ -234,6 +234,20 @@ class SmsTemplateSwitchTest extends TestCase
         $page->call('proposeWithout', '[NAME]')->assertStatus(422);
     }
 
+    public function test_built_in_messages_use_plain_characters_and_saved_dashes_are_swapped(): void
+    {
+        // Every built-in message stays in the cheap 160-character alphabet.
+        foreach (\App\Support\Messaging\DefaultSmsTemplates::TEMPLATES as $key => $template) {
+            $this->assertSame([], \App\Support\Messaging\SmsSegments::analyse($template['message'])['special'], "$key has special characters");
+        }
+
+        $this->clinicAdmin(['clinical', '*']);
+        SmsTemplate::ensureDefaults();
+        SmsTemplate::where('key', 'patient_recall')->update(['message' => 'Hi [NAME] — come back – soon!']);
+        (require database_path('migrations/2026_12_15_000001_plain_dashes_in_sms_templates.php'))->up();
+        $this->assertSame('Hi [NAME] - come back - soon!', SmsTemplate::where('key', 'patient_recall')->value('message'));
+    }
+
     /** The platform gateway (faked) and 100 credits in the clinic's wallet. */
     private function withCredits(int $credits = 100): void
     {

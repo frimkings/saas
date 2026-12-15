@@ -12,12 +12,12 @@ class DefaultSmsTemplates
     public const TEMPLATES = [
         'appointment_booking' => [
             'label'        => 'Appointment Booking Confirmation',
-            'message'      => 'Hello [NAME], your appointment at [CLINIC] is confirmed for [DATE] at [TIME] – [REASON].',
+            'message'      => 'Hello [NAME], your appointment at [CLINIC] is confirmed for [DATE] at [TIME] - [REASON].',
             'placeholders' => ['[NAME]', '[DATE]', '[TIME]', '[REASON]', '[CLINIC]'],
         ],
         'appointment_reminder' => [
             'label'        => 'Appointment Reminder',
-            'message'      => 'Hello [NAME], this is a reminder of your appointment at [CLINIC] on [DATE] at [TIME] – [REASON]. Please be on time.',
+            'message'      => 'Hello [NAME], this is a reminder of your appointment at [CLINIC] on [DATE] at [TIME] - [REASON]. Please be on time.',
             'placeholders' => ['[NAME]', '[DATE]', '[TIME]', '[REASON]', '[CLINIC]'],
         ],
         'appointment_auto_reminder' => [
@@ -131,7 +131,7 @@ class DefaultSmsTemplates
         ],
         'patient_recall' => [
             'label'        => 'Patient Recall',
-            'message'      => "Hello [NAME], it's been a while since your last visit to [CLINIC]. Your eyes deserve regular care — book your next check-up today. Call us anytime!",
+            'message'      => "Hello [NAME], it's been a while since your last visit to [CLINIC]. Your eyes deserve regular care - book your next check-up today. Call us anytime!",
             'placeholders' => ['[NAME]', '[CLINIC]'],
         ],
         'spectacle_renewal' => [
