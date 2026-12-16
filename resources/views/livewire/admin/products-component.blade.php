@@ -198,6 +198,7 @@
                                     @elseif($epExpired)<span class="oo-badge oo-b-red">Expired</span>
                                     @elseif((int) $editingProduct->quantity <= 0)<span class="oo-badge oo-b-red">Out of stock</span>
                                     @else<span class="oo-badge oo-b-green">{{ $editingProduct->quantity }} in stock</span>@endif
+                                    @if($editingProduct->refundable_after_consultation)<span class="oo-badge oo-b-amber">Refundable after consultation</span>@endif
                                     <span>Part payment: {{ $editingProduct->category?->part_payment ? ((int) $editingProduct->category->part_payment_min_percent > 0 ? 'on, '.$editingProduct->category->part_payment_min_percent.'% now' : 'on') : 'off' }} (set on the category)</span>
                                 </div>
                             @endif
@@ -308,6 +309,21 @@
                                         @if($this->isService)
                                             <span class="block">Quantity</span>
                                             <p class="block w-full py-2 text-slate-500">A service is not stocked: no batch, quantity or expiry needed.</p>
+                                            <div class="mt-2 rounded-lg border border-slate-200 p-3" data-tour="product-service-refund">
+                                                @if($this->canSetServiceRefunds)
+                                                    <div class="flex items-center gap-2">
+                                                        <input type="checkbox" class="rounded border-slate-300 text-teal-700" id="refund-after-consultation" wire:model="state.refundable_after_consultation">
+                                                        <label class="font-semibold" for="refund-after-consultation">Refundable after the doctor has seen the patient</label>
+                                                    </div>
+                                                    <small class="mt-1 block text-xs text-slate-500">
+                                                        Off: once the doctor saves a consultation, this fee is locked and can't be refunded. On: it can still be refunded on Sales Records,
+                                                        with the usual approval, and each refund is recorded for you. To allow it for every service at once, use Settings &rarr; Receipts &amp; Payments.
+                                                    </small>
+                                                @else
+                                                    <span class="text-sm">Refund after the doctor has seen the patient: <strong>{{ !empty($state['refundable_after_consultation']) ? 'allowed' : 'not allowed' }}</strong></span>
+                                                    <small class="mt-1 block text-xs text-slate-500">The owner sets this.</small>
+                                                @endif
+                                            </div>
                                         @else
                                         @if(empty($state['made_to_order']))
                                             <label for="products-state-quantity">Quantity <span class="text-red-700">*</span></label>

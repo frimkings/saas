@@ -213,10 +213,24 @@ public static function earnedServiceRefundsAllowed(): bool
     return (bool) (Setting::getSettings()->refund_earned_services ?? false);
 }
 
-/** Earned consultation fees that can't be refunded now: none while the owner allows it. */
+/**
+ * Earned consultation fees that can't be refunded now: none while the owner allows it for every
+ * service; otherwise all but the services the owner marked refundable on Products.
+ */
 public function refundLockedItemIds(): array
 {
-    return self::earnedServiceRefundsAllowed() ? [] : $this->lockedConsultationFeeItemIds();
+    if (self::earnedServiceRefundsAllowed()) {
+        return [];
+    }
+    $locked = $this->lockedConsultationFeeItemIds();
+    if ($locked === []) {
+        return [];
+    }
+    $this->loadMissing('items.product');
+
+    return $this->items->whereIn('id', $locked)
+        ->reject(fn ($item) => (bool) ($item->product?->refundable_after_consultation ?? false))
+        ->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
 }
 
 /**

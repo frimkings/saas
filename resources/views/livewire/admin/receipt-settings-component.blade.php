@@ -49,8 +49,8 @@
                                 <label for="refundEarnedServices" class="font-semibold"><i class="fas fa-undo text-amber-700"></i> Allow refunds of services (consultation fees) after the doctor has seen the patient</label>
                             </div>
                             <small class="mt-1 block text-xs text-slate-500">
-                                Off: once the doctor saves a consultation, its fee is locked on Sales Records and can't be refunded. On: it can be ticked and refunded
-                                like other items. The refund still needs a manager's approval (on plans with approvals), the insurer's share comes off its claim as usual,
+                                On: every service's fee can still be ticked and refunded on Sales Records after the doctor saves a consultation. Off: those fees are
+                                locked, except the services you mark "Refundable after the doctor has seen the patient" under Clinical Inventory &rarr; Products. The refund still needs a manager's approval (on plans with approvals), the insurer's share comes off its claim as usual,
                                 and each one is recorded in the audit trail.
                             </small>
                         </div>
