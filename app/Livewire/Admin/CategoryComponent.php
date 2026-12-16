@@ -24,6 +24,7 @@ class CategoryComponent extends Component
         'part_payment' => false,
         'part_payment_min_percent' => 0,
         'price_increase' => false,
+        'refundable' => '',
     ];
 
     public $category;
@@ -88,9 +89,11 @@ class CategoryComponent extends Component
 
         $partPayment = $this->partPaymentFields($validatedData);
         $priceIncrease = $this->priceIncreaseFields($validatedData);
+        $refundable = $this->refundableFields($validatedData);
         $created = Category::create(array_merge($validatedData, [
             'user_id' => Auth::id(),
-        ], $partPayment ?? [], $priceIncrease ?? []));
+        ], $partPayment ?? [], $priceIncrease ?? [], $refundable ?? []));
+        $this->auditRefundable($created, null);
 
         $this->resetCategoryForm();
         $this->showForm = false;
@@ -111,6 +114,7 @@ class CategoryComponent extends Component
             'part_payment' => (bool) $category->part_payment,
             'part_payment_min_percent' => (int) $category->part_payment_min_percent,
             'price_increase' => (bool) $category->price_increase,
+            'refundable' => $category->refundable === null ? '' : ($category->refundable ? '1' : '0'),
         ];
         $this->showEditModal = true;
         $this->viewCategoryId = $category->id;
@@ -130,8 +134,11 @@ class CategoryComponent extends Component
 
         $priceIncreaseBefore = (bool) $this->category->price_increase;
         $priceIncrease = $this->priceIncreaseFields($validatedData);
+        $refundableBefore = $this->category->refundable;
+        $refundable = $this->refundableFields($validatedData);
 
-        $this->category->update(array_merge($validatedData, $partPayment ?? [], $priceIncrease ?? []));
+        $this->category->update(array_merge($validatedData, $partPayment ?? [], $priceIncrease ?? [], $refundable ?? []));
+        $this->auditRefundable($this->category, $refundableBefore);
         if ($partPayment !== null && $partPayment !== $before) {
             \App\Models\AuditTrail::record('category.part_payment', "Part payment for {$this->category->name}: "
                 . ($partPayment['part_payment'] ? 'on, at least ' . $partPayment['part_payment_min_percent'] . '% now' : 'off'), $this->category, $before, $partPayment);
@@ -220,6 +227,25 @@ class CategoryComponent extends Component
         return $this->canSetPartPayment && $this->hasPriceIncreaseAddon ? ['price_increase' => $on] : null;
     }
 
+    /** Refunds for the category ('' = the usual rule): owner only, like part payment. */
+    private function refundableFields(array &$validated): ?array
+    {
+        $choice = (string) ($validated['refundable'] ?? '');
+        unset($validated['refundable']);
+
+        return $this->canSetPartPayment ? ['refundable' => $choice === '' ? null : $choice === '1'] : null;
+    }
+
+    private function auditRefundable(Category $category, ?bool $before): void
+    {
+        $after = $category->fresh()->refundable;
+        if ($after !== $before) {
+            $words = fn (?bool $v) => $v === null ? 'the usual rule' : ($v ? 'can be refunded' : 'can\'t be refunded');
+            \App\Models\AuditTrail::record('category.refundable', "Refunds for {$category->name}: ".$words($after).' (was '.$words($before).')',
+                $category, ['refundable' => $before], ['refundable' => $after]);
+        }
+    }
+
     private function partPaymentFields(array &$validated): ?array
     {
         $on = (bool) ($validated['part_payment'] ?? false);
@@ -247,6 +273,7 @@ class CategoryComponent extends Component
             'state.part_payment' => 'boolean',
             'state.part_payment_min_percent' => 'nullable|integer|min:0|max:100',
             'state.price_increase' => 'boolean',
+            'state.refundable' => 'nullable|in:0,1',
         ], [], [
             'state.name' => 'category name',
             'state.type' => 'category type',
@@ -274,6 +301,7 @@ class CategoryComponent extends Component
             'part_payment' => false,
             'part_payment_min_percent' => 0,
             'price_increase' => false,
+            'refundable' => '',
         ];
     }
 

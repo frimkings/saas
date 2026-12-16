@@ -31,7 +31,7 @@ final class TourCatalog
         'clinic.clearance' => 4,
         'clinic.pos' => 9,
         'clinic.queue' => 9,
-        'clinic.sales' => 9,
+        'clinic.sales' => 10,
         'clinic.day-close' => 3,
         'clinic.cash-book' => 3,
         'clinic.settings' => 1,
@@ -451,7 +451,7 @@ final class TourCatalog
             ['target' => 'sales-list', 'title' => 'Look closer or put it right', 'body' => 'The eye shows the items, discount and receipt'.(($c['whatsapp'] ?? false) ? ', and can send the receipt to the patient by WhatsApp' : '').'. The red arrow refunds a sale, or voids one entered by mistake today; on plans with approvals a manager decides first.'],
             ['title' => 'Refund some items, not all', 'body' => 'The refund dialog lists every item on the sale: tick the ones to refund. '.(($c['earnedRefunds'] ?? false)
                 ? 'Your clinic allows refunding a consultation fee even after the doctor has saved the consultation: such a line says so, and each one is recorded for the owner.'
-                : 'Once the doctor has saved a consultation, its fee shows with a lock and can\'t be refunded, but the other items still can. The owner can allow it for chosen services on Products, or for all under Settings → Receipts & Payments; such a line then says so.').' On a part-paid bill the ticked items come off the bill and only what was paid above the new bill goes back; the dialog shows the money back and the balance left. Glasses ordered from a refunded frame or lens are cancelled with it, unless they were already collected.'],
+                : 'Once the doctor has saved a consultation, its fee shows with a lock and can\'t be refunded, but the other items still can. The owner can allow it for chosen services on Categories or Products, or for all under Settings → Receipts & Payments; such a line then says so.').' Items the owner set as not refundable show a lock too.'.' On a part-paid bill the ticked items come off the bill and only what was paid above the new bill goes back; the dialog shows the money back and the balance left. Glasses ordered from a refunded frame or lens are cancelled with it, unless they were already collected.'],
             ($c['previous'] ?? false) ? ['target' => 'sales-previous', 'title' => 'Before you moved here', 'body' => 'What patients paid in your previous software, for reference. Those payments are not sales here and stay out of these totals and your reports.'] : null,
             ['target' => 'tour-replay', 'title' => 'That is it', 'body' => 'Take this tour again at any time from here.'],
         ]];

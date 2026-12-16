@@ -200,7 +200,7 @@
                 @if($initiatingRefundSale)
                     <p class="rounded-md bg-sky-50 px-2 py-1 text-xs text-sky-900">
                         <strong>#{{ $initiatingRefundSale->transaction_id }}</strong> ({{ currency() }} {{ number_format($initiatingRefundSale->total_amount, 2) }}) · a manager approves it first.@if($refundFeeExcluded)
-                        <span class="text-amber-800"><i class="fas fa-lock" aria-hidden="true"></i> The consultation fee is not included (consultation saved).</span>@endif
+                        <span class="text-amber-800"><i class="fas fa-lock" aria-hidden="true"></i> {{ $refundLockNote }}</span>@endif
                     </p>
                     @php($preview = $this->refundPreview())
                     <fieldset data-tour="sales-refund-lines">

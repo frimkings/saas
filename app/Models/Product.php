@@ -13,7 +13,7 @@ class Product extends Model
 
     protected $fillable = [
         'user_id',
-        'refundable_after_consultation',
+        'refundable',
         'name',
         'category_id',
         'dosage_form',
@@ -34,7 +34,7 @@ class Product extends Model
     protected $casts = [
         'quantity' => 'integer',
         'made_to_order' => 'boolean',
-        'refundable_after_consultation' => 'boolean',
+        'refundable' => 'boolean',
         'cost_price' => 'decimal:2',
         'selling_price' => 'decimal:2',
         'manufacture_date' => 'date',
@@ -312,6 +312,12 @@ class Product extends Model
         return $query->whereNotNull('expiry_date')->where('expiry_date', '<', now());
     }
 
-  
+    /**
+     * The owner's refund choice: the product's own, else its category's; null is the usual rule
+     * (can be refunded; a service fee locks once the doctor saves a consultation). See Sales::refundLockedItemIds().
+     */
+    public function refundChoice(): ?bool
+    {
+        return $this->refundable ?? $this->category?->refundable;
+    }
 }
-

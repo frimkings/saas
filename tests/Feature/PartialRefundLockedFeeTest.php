@@ -376,13 +376,13 @@ class PartialRefundLockedFeeTest extends TestCase
         $this->assertNotNull(CashierPatientClearance::find($clearanceId), 'The clearance stays.');
     }
 
-    public function test_a_service_the_owner_marked_is_refundable_with_the_clinic_switch_off(): void
+    public function test_a_service_set_refundable_on_its_product_is_refundable_with_the_clinic_switch_off(): void
     {
         $this->allowEarnedRefunds(false);
         [$sale, $feeItem, $lensItem] = $this->visitBill(1000);
         $this->assertSame([$feeItem->id], $sale->refundLockedItemIds(), 'Not marked: locked.');
 
-        Product::whereKey($feeItem->product_id)->update(['refundable_after_consultation' => true]);
+        Product::whereKey($feeItem->product_id)->update(['refundable' => true]);
         $sale = $sale->fresh();
         $this->assertSame([], $sale->refundLockedItemIds());
 
@@ -398,5 +398,37 @@ class PartialRefundLockedFeeTest extends TestCase
         $this->assertDatabaseHas('audit_trails', ['event' => 'refund.earned_service_refunded', 'auditable_id' => $refund->id]);
 
         $this->assertNotContains($feeItem->id, $sale->fresh()->refundableItems()->pluck('id')->all(), 'Never refunded twice.');
+    }
+
+    public function test_an_item_the_owner_set_as_not_refundable_is_locked_everywhere(): void
+    {
+        $this->allowEarnedRefunds(true);
+        [$sale, $feeItem, $lensItem] = $this->visitBill(1900);
+        // The whole lens category is set "Can't be refunded".
+        Category::whereKey($lensItem->product->category_id)->update(['refundable' => false]);
+        $sale = $sale->fresh();
+
+        $this->assertSame([$lensItem->id => 'owner'], $sale->refundLockReasons());
+        $page = Livewire::test(SalesRecordsComponent::class)->call('initiateRefund', $sale->id)
+            ->assertSee('Items the owner set as not refundable are not included.');
+        $lens = collect($page->instance()->refundPreview()['lines'])->firstWhere('id', $lensItem->id);
+        $this->assertFalse($lens['refundable']);
+        $this->assertSame("not refundable (owner's setting)", $lens['short']);
+
+        // A request made before the owner's choice is refused at Process.
+        $log = RefundLog::create(['sale_id' => $sale->id, 'sale_item_ids' => [$lensItem->id], 'request_type' => RefundLog::TYPE_REFUND,
+            'reason_code' => 'other', 'reason' => 'Lens back', 'status' => RefundLog::STATUS_APPROVED,
+            'initiated_by' => $this->cashier->id, 'approved_by' => $this->cashier->id]);
+        try {
+            app(\App\Services\Finance\RefundProcessor::class)->process($log);
+            $this->fail('A not-refundable item was refunded.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('not refundable', $e->getMessage());
+        }
+
+        // The product's own choice wins over its category; "No" on a service wins over the clinic switch.
+        Product::whereKey($lensItem->product_id)->update(['refundable' => true]);
+        Product::whereKey($feeItem->product_id)->update(['refundable' => false]);
+        $this->assertSame([$feeItem->id => 'owner'], $sale->fresh()->refundLockReasons());
     }
 }
