@@ -211,8 +211,10 @@ class DiscountApprovalGapsTest extends TestCase
         $this->assertSame(DiscountApprovalRequest::STATUS_APPROVED, DiscountApprovalRequest::findOrFail($requestId)->status);
 
         $this->actAs($this->desk);
+        // The payment box follows the discounted bill (it was filled with 2,440 before the discount).
         $till->call('checkDiscountApprovalStatus')->assertSet('discountApproved', true)->assertSet('amountDue', 1760.0)
-            ->set('newPaymentMethod', 'cash')->set('newPaymentAmount', 1760)->call('addPayment');
+            ->assertSet('newPaymentAmount', 1760.0)
+            ->set('newPaymentMethod', 'cash')->call('addPayment')->assertSet('change', 0);
         $key = $till->get('checkoutIdempotencyKey');
         $till->call('checkout')->assertHasNoErrors();
 
@@ -220,6 +222,16 @@ class DiscountApprovalGapsTest extends TestCase
         $this->assertSame([1760.0, 680.0, 1760.0, (int) $this->manager->id],
             [(float) $sale->total_amount, (float) $sale->discount_amount, (float) $sale->amount_paid, (int) $sale->discount_approved_by]);
         $this->assertSame(DiscountApprovalRequest::STATUS_USED, DiscountApprovalRequest::findOrFail($requestId)->status);
+    }
+
+    public function test_the_payment_box_follows_the_discount_unless_the_cashier_typed_a_figure(): void
+    {
+        $this->actAs($this->manager);
+        $till = $this->walkInTill()->set('newPaymentAmount', 200)
+            ->set('discountType', 'fixed')->set('discountValue', 30)
+            ->assertSet('newPaymentAmount', 170.0);
+
+        $till->set('newPaymentAmount', 500)->set('discountValue', 40)->assertSet('newPaymentAmount', 500);
     }
 
     public function test_applying_an_approved_walk_in_discount_puts_back_the_raised_price(): void
