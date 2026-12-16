@@ -60,6 +60,15 @@
                         <span class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-sky-100 text-sky-800">{{ $statuses[$order->status] ?? $order->status }}</span>
                     @endif
                 </div>
+                @if($order->documents->isNotEmpty())
+                    <div class="flex w-full flex-wrap gap-2">
+                        @foreach($order->documents as $file)
+                            <a href="{{ $file->url }}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 rounded border border-teal-200 bg-teal-50 px-2 py-1 text-xs font-semibold text-teal-800"><i class="fas {{ str_starts_with((string) $file->mime_type, 'image/') ? 'fa-image' : 'fa-file-pdf' }}" aria-hidden="true"></i> {{ $file->title ?: $file->original_name }}</a>
+                        @endforeach
+                    </div>
+                @elseif(in_array($order->status, ['scanned', 'reported', 'sent'], true))
+                    <div class="w-full text-xs text-amber-800">No result file attached yet: the scan room adds it on the Scan Desk.</div>
+                @endif
             </div>
         @empty
             @unless($open)<p class="text-sm text-slate-500 mb-0">No scans ordered for this patient in the last 90 days.</p>@endunless

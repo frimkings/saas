@@ -3869,6 +3869,16 @@ public function deleteAppointment($appointmentId)
         $historyDocuments = $this->activeTab === 'history'
             ? PatientDocument::withoutGlobalScope('branch')->with('uploadedBy:id,name')->where('patient_id', $this->patient->id)->latest()->limit(12)->get()
             : collect();
+        // Scan orders from the Scan Desk, with their result files: a scan marked done shows even without a file.
+        $patientScanOrders = in_array($this->activeTab, ['history', 'bills'], true) && LicenseService::has(Feature::DIAGNOSTIC_SCANS)
+            ? \App\Models\ScanOrder::withoutGlobalScope('branch')->where('patient_id', $this->patient->id)->where('status', '!=', 'cancelled')
+                ->with(['items:id,scan_order_id,scan_name,eye', 'orderedBy:id,name', 'partner:id,name',
+                    'documents' => fn ($q) => $q->withoutGlobalScope('branch')])
+                ->latest()->limit(12)->get()
+            : collect();
+        $scanTabCount = $this->activeTab === 'history'
+            ? $patientScanOrders->count() + PatientDocument::withoutGlobalScope('branch')->where('patient_id', $this->patient->id)->whereNull('scan_order_id')->count()
+            : $this->patientDocumentCount;
         $previousMedications = $this->activeTab === 'prescription' ? $this->previousMedications : collect();
         $legacyPayments = $this->activeTab === 'history' && $this->legacyPaymentCount
             ? \App\Models\PatientLegacyPayment::where('patient_id', $this->patient->id)->orderByDesc('paid_at')->get()
@@ -3966,7 +3976,7 @@ public function deleteAppointment($appointmentId)
             DB::disableQueryLog();
         }
 
-        return view('livewire.doctor.patient-records-component', compact('patientRecords', 'documentVisits', 'searchResults', 'clinicalTrendData', 'eyeDiseaseRiskFlags', 'patientDocuments', 'auditTrails', 'upcomingAppointment', 'lensOptions', 'historyRefractions', 'historyDocuments', 'latestHistoryVisit', 'legacyPayments', 'previousMedications', 'historyClassic', 'lastVisitItems', 'visitItems', 'previousIopVisit', 'canCharts', 'canClinicalPdfs', 'canDocuments', 'canAppointments', 'canReferrals', 'canVitals', 'latestVitals', 'folderClassic', 'folderFacts'))
+        return view('livewire.doctor.patient-records-component', compact('patientRecords', 'documentVisits', 'searchResults', 'clinicalTrendData', 'eyeDiseaseRiskFlags', 'patientDocuments', 'auditTrails', 'upcomingAppointment', 'lensOptions', 'historyRefractions', 'historyDocuments', 'patientScanOrders', 'scanTabCount', 'latestHistoryVisit', 'legacyPayments', 'previousMedications', 'historyClassic', 'lastVisitItems', 'visitItems', 'previousIopVisit', 'canCharts', 'canClinicalPdfs', 'canDocuments', 'canAppointments', 'canReferrals', 'canVitals', 'latestVitals', 'folderClassic', 'folderFacts'))
             ->layout('layouts.clinic', ['menu' => 'doctor']);
     }
 }

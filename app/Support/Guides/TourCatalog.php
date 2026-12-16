@@ -43,7 +43,7 @@ final class TourCatalog
         'clinic.optical-sent' => 7,
         'clinic.spectacles' => 7,
         'clinic.optical-owed' => 1,
-        'clinic.patient-history' => 8,
+        'clinic.patient-history' => 9,
         'clinic.consultation' => 4,
         'clinic.refraction' => 1,
         'clinic.management' => 1,
@@ -139,8 +139,8 @@ final class TourCatalog
                 ? ['target' => 'hx-summary', 'title' => 'Key facts', 'body' => 'Eye disease risks, high eye pressure, allergies and other alerts, and general health, on one line. Only what applies to this patient is shown.']
                 : ['target' => 'hx-summary', 'title' => 'At a glance', 'body' => 'General health, eye disease risks worth watching, the latest refraction and allergies, from the patient\'s past visits.'],
             $new
-                ? ['target' => 'hx-views', 'title' => 'More history', 'body' => 'Visits lists every earlier visit'.($charts ? ', Charts shows the eye pressure and vision trends (it opens first for patients with glaucoma or high eye pressure)' : '').', Glasses Rx each prescription with what changed'.($docs ? ', and Diagnostic Scans the uploaded scans and documents' : '').'.']
-                : ['target' => 'hx-views', 'title' => 'More history', 'body' => 'Charts & Refraction History shows the eye pressure and vision trends'.($docs ? ', Diagnostic Scans the uploaded scans and documents,' : ',').' and Past Encounters & Records every earlier visit with its diagnoses: Open Consultation to read it or carry on with it.'],
+                ? ['target' => 'hx-views', 'title' => 'More history', 'body' => 'Visits lists every earlier visit'.($charts ? ', Charts shows the eye pressure and vision trends (it opens first for patients with glaucoma or high eye pressure)' : '').', Glasses Rx each prescription with what changed'.($docs ? ', and Diagnostic Scans the scans done at the Scan Desk with their results, and other uploaded documents' : '').'.']
+                : ['target' => 'hx-views', 'title' => 'More history', 'body' => 'Charts & Refraction History shows the eye pressure and vision trends'.($docs ? ', Diagnostic Scans the scans done at the Scan Desk with their results and other uploaded documents,' : ',').' and Past Encounters & Records every earlier visit with its diagnoses: Open Consultation to read it or carry on with it.'],
             $new ? ['target' => 'hx-visits', 'title' => 'One row per visit', 'body' => 'Click a visit to open its findings, what was prescribed and the plan, with Open consultation and the prints. Eye pressure over 21 is in red. The filters narrow the list to glaucoma visits, high pressure, glasses prescriptions, or hide empty visits imported from other software.'] : null,
             ['target' => 'hx-search', 'title' => 'Find an old visit', 'body' => 'Search past visits by complaint or notes.'],
             $new

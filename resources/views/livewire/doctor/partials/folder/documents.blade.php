@@ -122,6 +122,8 @@
             @endif
         </div>
 
+        @include('livewire.scans.partials.patient-scan-orders', ['scanOrders' => $patientScanOrders])
+
         {{-- 4. Files as pictures, by visit, with side-by-side compare --}}
         <div class="ui-panel mb-4 fx-gal-panel" data-tour="doc-gallery" x-data="{ filter: '', picked: [], pick(id){ if (this.picked.includes(id)) { this.picked = this.picked.filter(x => x !== id) } else { if (this.picked.length === 2) this.picked.shift(); this.picked.push(id) } } }">
             <div class="ui-section-heading">

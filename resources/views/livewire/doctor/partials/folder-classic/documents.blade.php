@@ -1,5 +1,6 @@
 {{-- Classic patient folder: Clinical Documents tab. --}}
                 <div class="tab-content-wrapper">
+                    @include('livewire.scans.partials.patient-scan-orders', ['scanOrders' => $patientScanOrders])
                     <div class="flex justify-between items-center mb-4">
                         <div>
                             <h5 class="mb-1 text-teal-700 font-semibold">

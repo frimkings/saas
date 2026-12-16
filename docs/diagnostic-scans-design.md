@@ -358,6 +358,9 @@ refund voiding, payroll totals), following the existing `tests/Feature` style.
   source); top referring doctors (partner doctors and ours); turnaround (paid → reported, reported →
   sent, average hours); partners with no referral in 60 days. CSV download `frontdesk.scans.report`.
   No PDF yet.
+- **In the patient file** (2026-12-16): Previous Visits → Diagnostic Scans, Clinical Documents and the consultation's
+  scans box list the patient's scan orders (all branches) with their result files; a scan done without a file says
+  so and where to add it. The Diagnostic Scans count = scan orders + other uploaded files.
 - **Mark done** (2026-12-09): tick paid orders on the Scan Desk list and Mark done: `markDoneMany()` marks each
   scanned and reported in one go (a step already done keeps its stamps); unbilled, cancelled or done orders are skipped.
 - **Needs Attention** (clinic list, add-on on): `scan_unreported` (paid 2+ days ago, not reported) and
