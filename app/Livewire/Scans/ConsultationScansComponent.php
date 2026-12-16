@@ -99,7 +99,8 @@ class ConsultationScansComponent extends Component
     public function render()
     {
         $orders = ScanOrder::where('patient_id', $this->patientId)->where('created_at', '>=', now()->subDays(90))
-            ->with(['items:id,scan_order_id,scan_name,eye', 'orderedBy:id,name', 'partner:id,name', 'sale:id,payment_status'])
+            ->with(['items:id,scan_order_id,scan_name,eye', 'orderedBy:id,name', 'partner:id,name', 'sale:id,payment_status',
+                'documents' => fn ($q) => $q->withoutGlobalScope('branch')])
             ->latest()->limit(6)->get();
 
         return view('livewire.scans.consultation-scans-component', [

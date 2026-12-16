@@ -114,6 +114,32 @@ class DiagnosticScanResultsTest extends TestCase
         Storage::disk('local')->assertExists($documents->first()->file_path);
     }
 
+    /** 16 Dec 2026: a finished scan shows in the patient file and the consultation, with its files or a note that none is attached. */
+    public function test_scan_orders_and_their_results_show_in_the_patient_file(): void
+    {
+        $this->actAs('Owner');
+        $withFile = $this->reportedWithFile();
+        $noFile = $this->order(source: 'internal');
+        app(ScanOrderService::class)->markDone($noFile);
+        $patient = Patient::findOrFail($noFile->patient_id);
+        ScanOrder::whereKey($withFile->id)->update(['patient_id' => $patient->id]);
+        PatientDocument::where('scan_order_id', $withFile->id)->update(['patient_id' => $patient->id]);
+        $title = PatientDocument::where('scan_order_id', $withFile->id)->value('title');
+
+        $clearance = \App\Models\CashierPatientClearance::create(['user_id' => $this->user->id, 'patient_id' => $patient->id, 'payment_status' => 'Paid', 'doctor_status' => false, 'clearance_date' => now()->toDateString()]);
+        $page = Livewire::test(\App\Livewire\Doctor\PatientRecordsComponent::class, ['clearance' => $clearance]);
+        foreach (['history', 'bills'] as $tab) {
+            $page->call('switchTab', $tab)->assertSee('Scans from the Scan Desk')
+                ->assertSee($withFile->order_number)->assertSee($title)
+                ->assertSee($noFile->order_number)->assertSee('No result file attached. The scan room adds it');
+        }
+        $page->call('switchTab', 'history')->assertSeeHtml('Diagnostic Scans <span>2</span>');
+
+        $this->actAs('Doctor');
+        Livewire::test(\App\Livewire\Scans\ConsultationScansComponent::class, ['patientId' => $patient->id])
+            ->assertSee($title)->assertSee('No result file attached yet');
+    }
+
     public function test_results_go_to_the_referrer_only_with_consent_once_reported(): void
     {
         Mail::fake();
