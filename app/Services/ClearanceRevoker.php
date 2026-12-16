@@ -31,7 +31,7 @@ class ClearanceRevoker
             return ['ok' => true, 'message' => 'Approved — clearance record no longer exists.', 'clearance' => null];
         }
         if ($clearance->consultation()->exists()) {
-            return ['ok' => false, 'message' => 'Cannot approve — a consultation has since been linked to this clearance.', 'clearance' => $clearance];
+            return ['ok' => false, 'message' => 'Cannot approve — a consultation has since been linked to this clearance.'.self::refundHint(), 'clearance' => $clearance];
         }
 
         [$note, $refund] = DB::transaction(function () use ($log, $clearance, $atOnce) {
@@ -54,6 +54,17 @@ class ClearanceRevoker
         }
 
         return ['ok' => true, 'message' => trim('Clearance revoked. '.($note ?? '')), 'clearance' => $clearance];
+    }
+
+    /**
+     * A clearance the doctor has seen is never revoked (that would leave the consultation without its
+     * visit). When the owner allows refunding earned fees, staff are pointed to the refund instead.
+     */
+    public static function refundHint(): string
+    {
+        return \App\Models\Sales::earnedServiceRefundsAllowed()
+            ? ' Your clinic allows refunding the fee: use Request refund on its sale in Sales Records.'
+            : '';
     }
 
     /**

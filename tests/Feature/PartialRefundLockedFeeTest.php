@@ -344,4 +344,35 @@ class PartialRefundLockedFeeTest extends TestCase
         $this->assertTrue((bool) \App\Models\Setting::getSettings()->fresh()->refund_earned_services);
         $this->assertDatabaseHas('audit_trails', ['event' => 'settings.refund_earned_services']);
     }
+
+    public function test_every_refund_path_reads_the_same_rule(): void
+    {
+        // Sales Records, Reports (showRefundModal / processRefund) and the processor all use these.
+        [$sale, $feeItem, $lensItem] = $this->visitBill(1900);
+
+        $this->allowEarnedRefunds(false);
+        $this->assertSame([$feeItem->id], $sale->refundLockedItemIds());
+        $this->assertSame([$lensItem->id], $sale->refundableItems()->pluck('id')->all());
+
+        $this->allowEarnedRefunds(true);
+        $this->assertSame([], $sale->refundLockedItemIds());
+        $this->assertEqualsCanonicalizing([$feeItem->id, $lensItem->id], $sale->refundableItems()->pluck('id')->all());
+        $this->assertSame([$feeItem->id], $sale->lockedConsultationFeeItemIds(), 'The fee is still known as earned, for the note and the audit.');
+    }
+
+    public function test_a_seen_clearance_is_never_revoked_and_points_to_the_refund_when_allowed(): void
+    {
+        [$sale, , , , $consultation] = $this->visitBill(1900);
+        $clearanceId = $consultation->clearance_id;
+
+        $this->allowEarnedRefunds(false);
+        Livewire::test(\App\Livewire\Cashier\CashierPatientClearanceComponent::class)->call('openRevokeModal', $clearanceId)
+            ->assertDispatched('notify', fn ($name, $params) => str_contains($params['message'] ?? '', 'consultation is already linked')
+                && ! str_contains($params['message'], 'Request refund'));
+
+        $this->allowEarnedRefunds(true);
+        Livewire::test(\App\Livewire\Cashier\CashierPatientClearanceComponent::class)->call('openRevokeModal', $clearanceId)
+            ->assertDispatched('notify', fn ($name, $params) => str_contains($params['message'] ?? '', 'use Request refund on its sale in Sales Records'));
+        $this->assertNotNull(CashierPatientClearance::find($clearanceId), 'The clearance stays.');
+    }
 }
