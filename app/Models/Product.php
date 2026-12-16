@@ -13,6 +13,7 @@ class Product extends Model
 
     protected $fillable = [
         'user_id',
+        'refundable_after_consultation',
         'name',
         'category_id',
         'dosage_form',
@@ -33,6 +34,7 @@ class Product extends Model
     protected $casts = [
         'quantity' => 'integer',
         'made_to_order' => 'boolean',
+        'refundable_after_consultation' => 'boolean',
         'cost_price' => 'decimal:2',
         'selling_price' => 'decimal:2',
         'manufacture_date' => 'date',

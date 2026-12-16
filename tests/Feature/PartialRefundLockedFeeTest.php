@@ -375,4 +375,28 @@ class PartialRefundLockedFeeTest extends TestCase
             ->assertDispatched('notify', fn ($name, $params) => str_contains($params['message'] ?? '', 'use Request refund on its sale in Sales Records'));
         $this->assertNotNull(CashierPatientClearance::find($clearanceId), 'The clearance stays.');
     }
+
+    public function test_a_service_the_owner_marked_is_refundable_with_the_clinic_switch_off(): void
+    {
+        $this->allowEarnedRefunds(false);
+        [$sale, $feeItem, $lensItem] = $this->visitBill(1000);
+        $this->assertSame([$feeItem->id], $sale->refundLockedItemIds(), 'Not marked: locked.');
+
+        Product::whereKey($feeItem->product_id)->update(['refundable_after_consultation' => true]);
+        $sale = $sale->fresh();
+        $this->assertSame([], $sale->refundLockedItemIds());
+
+        $page = Livewire::test(SalesRecordsComponent::class)->call('initiateRefund', $sale->id);
+        $fee = collect($page->instance()->refundPreview()['lines'])->firstWhere('id', $feeItem->id);
+        $this->assertTrue($fee['refundable']);
+        $this->assertSame('consultation saved: owner allows this refund', $fee['note']);
+
+        $refund = $this->requestAndProcess($sale, [$feeItem->id]);
+        $this->assertSame(RefundLog::STATUS_PROCESSED, $refund->status);
+        $this->assertSame(1, $feeItem->fresh()->refunded_quantity);
+        $this->assertEquals(800.0, $sale->fresh()->remaining_balance, 'Part paid: the fee comes off what is owed.');
+        $this->assertDatabaseHas('audit_trails', ['event' => 'refund.earned_service_refunded', 'auditable_id' => $refund->id]);
+
+        $this->assertNotContains($feeItem->id, $sale->fresh()->refundableItems()->pluck('id')->all(), 'Never refunded twice.');
+    }
 }
