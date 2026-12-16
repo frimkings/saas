@@ -211,4 +211,137 @@ class PartialRefundLockedFeeTest extends TestCase
         $this->assertSame(0, $lensItem->fresh()->refunded_quantity);
         $this->assertSame(3, (int) $lens->fresh()->quantity);
     }
+
+    // 16 Dec 2026: the owner may allow refunding a consultation fee already earned
+    // (Settings → Receipts & Payments). Off by default: the fee stays locked, as above.
+
+    private function allowEarnedRefunds(bool $on): void
+    {
+        \App\Models\Setting::getSettings()->update(['refund_earned_services' => $on]);
+        app(\App\Support\RequestMemo::class)->forget('');
+    }
+
+    private function ledgerBalance(Sales $sale): float
+    {
+        $ledger = Livewire::test(PatientLedgerComponent::class, ['patientId' => $sale->patient_id])->instance();
+        $entries = (fn () => $this->allEntries())->call($ledger)->where('sale_id', $sale->id);
+
+        return round($entries->sum('debit') - $entries->sum('credit'), 2);
+    }
+
+    public function test_switch_off_the_earned_fee_stays_locked(): void
+    {
+        $this->allowEarnedRefunds(false);
+        [$sale, $feeItem] = $this->visitBill(1900);
+
+        $page = Livewire::test(SalesRecordsComponent::class)->call('initiateRefund', $sale->id);
+        $fee = collect($page->instance()->refundPreview()['lines'])->firstWhere('id', $feeItem->id);
+        $this->assertFalse($fee['refundable']);
+        $this->assertSame('locked, consultation saved', $fee['short']);
+        $this->assertNull($fee['note']);
+        $page->set('initiateRefundItemIds', [(string) $feeItem->id])
+            ->set('initiateRefundReasonCode', 'customer_return')->set('initiateRefundReason', 'Patient asked for the fee back.')
+            ->call('submitRefundRequest');
+        $this->assertSame(0, RefundLog::where('sale_id', $sale->id)->count());
+
+        // A request approved while the switch was on is refused once the owner turns it off.
+        $log = RefundLog::create(['sale_id' => $sale->id, 'sale_item_ids' => [$feeItem->id], 'request_type' => RefundLog::TYPE_REFUND,
+            'reason_code' => 'other', 'reason' => 'Fee back', 'status' => RefundLog::STATUS_APPROVED,
+            'initiated_by' => $this->cashier->id, 'approved_by' => $this->cashier->id]);
+        try {
+            app(\App\Services\Finance\RefundProcessor::class)->process($log);
+            $this->fail('The locked fee was refunded with the switch off.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('consultation', strtolower($e->getMessage()));
+        }
+        $this->assertSame(0, $feeItem->fresh()->refunded_quantity);
+    }
+
+    public function test_switch_on_the_earned_fee_is_refunded_with_approval_and_an_audit_entry(): void
+    {
+        $this->allowEarnedRefunds(true);
+        [$sale, $feeItem, $lensItem] = $this->visitBill(1900);
+
+        $page = Livewire::test(SalesRecordsComponent::class)->call('initiateRefund', $sale->id);
+        $fee = collect($page->instance()->refundPreview()['lines'])->firstWhere('id', $feeItem->id);
+        $this->assertTrue($fee['refundable']);
+        $this->assertSame('consultation saved: owner allows this refund', $fee['note']);
+
+        $refund = $this->requestAndProcess($sale, [$feeItem->id]);
+
+        $this->assertSame(RefundLog::STATUS_PROCESSED, $refund->status, 'Approve then Process, as for any refund.');
+        $this->assertSame('100.00', $refund->refunded_amount);
+        $this->assertSame(1, $feeItem->fresh()->refunded_quantity);
+        $this->assertSame(0, $lensItem->fresh()->refunded_quantity);
+        $this->assertEquals(0.0, $sale->fresh()->remaining_balance);
+        $this->assertDatabaseHas('audit_trails', ['event' => 'refund.earned_service_refunded', 'auditable_id' => $refund->id]);
+        $this->assertEqualsWithDelta(0.0, $this->ledgerBalance($sale), 0.001);
+    }
+
+    public function test_switch_on_a_part_paid_bill_comes_down_by_the_fee(): void
+    {
+        $this->allowEarnedRefunds(true);
+        // GHS 1,000 paid on 1,900; the lens is held. The fee comes off what is owed: nothing is paid back.
+        [$sale, $feeItem, $lensItem] = $this->visitBill(1000);
+
+        $refund = $this->requestAndProcess($sale, [$feeItem->id]);
+
+        $this->assertSame('0.00', $refund->refunded_amount);
+        $sale = $sale->fresh();
+        $this->assertSame('1800.00', $sale->total_amount);
+        $this->assertEquals(800.0, $sale->remaining_balance);
+        $this->assertSame('partial', $sale->payment_status);
+        $this->assertFalse((bool) $sale->is_refunded, 'The held lens is not refunded.');
+        $this->assertTrue($lensItem->fresh()->is_on_hold);
+        $this->assertDatabaseHas('sale_adjustments', ['sale_id' => $sale->id, 'type' => 'returned_items', 'amount' => 100]);
+        $this->assertEqualsWithDelta(800.0, $this->ledgerBalance($sale), 0.001);
+    }
+
+    public function test_switch_on_fee_and_lens_on_a_part_paid_bill_pay_back_all_that_was_paid(): void
+    {
+        $this->allowEarnedRefunds(true);
+        [$sale2, $fee2, $lens2] = $this->visitBill(1000);
+        $refund2 = $this->requestAndProcess($sale2, [$fee2->id, $lens2->id]);
+        $this->assertSame('1000.00', $refund2->refunded_amount);
+        $this->assertEquals(0.0, $sale2->fresh()->remaining_balance);
+        $this->assertTrue((bool) $sale2->fresh()->is_refunded);
+        $this->assertEqualsWithDelta(0.0, $this->ledgerBalance($sale2), 0.001);
+    }
+
+    public function test_switch_on_the_insurers_share_of_the_fee_comes_off_its_claim(): void
+    {
+        $this->allowEarnedRefunds(true);
+        [$sale, $feeItem] = $this->visitBill(1900);
+        // The insurer pays 60 of the fee; the patient paid the other 1,840.
+        $insurer = \App\Models\Insurer::create(['name' => 'Acacia Health', 'scheme_type' => 'Private', 'active' => true, 'shortfall_action' => 'bill_patient']);
+        $sale->patient->update(['insurer_id' => $insurer->id]);
+        $sale->update(['insurer_id' => $insurer->id, 'insurer_amount' => 60, 'amount_paid' => 1840]);
+        $feeItem->update(['insurer_amount' => 60]);
+        PaymentTransaction::where('sale_id', $sale->id)->update(['amount' => 1840]);
+        app(\App\Services\Insurance\InsuranceBilling::class)->syncDraftClaim($sale->fresh());
+        $this->assertSame('60.00', \App\Models\InsuranceClaim::where('sale_id', $sale->id)->sole()->claim_amount);
+
+        $refund = $this->requestAndProcess($sale->fresh(), [$feeItem->id]);
+
+        $this->assertSame('40.00', $refund->refunded_amount, 'The patient gets back only their part of the fee.');
+        $this->assertSame('0.00', $sale->fresh()->insurer_amount);
+        $this->assertSame(0, \App\Models\InsuranceClaim::where('sale_id', $sale->id)->where('claim_amount', '>', 0)->count(), 'The draft claim no longer asks for the fee.');
+    }
+
+    public function test_the_owner_turns_the_switch_on_in_receipt_settings_and_it_is_audited(): void
+    {
+        $owner = User::factory()->create();
+        Role::firstOrCreate(['name' => 'Super Admin', 'guard_name' => 'web']);
+        $owner->assignRole('Super Admin');
+        $this->actingAs($owner);
+        $this->allowEarnedRefunds(false);
+
+        Livewire::test(\App\Livewire\Admin\ReceiptSettingsComponent::class)
+            ->assertSet('refund_earned_services', false)
+            ->assertSee('Allow refunds of services (consultation fees) after the doctor has seen the patient')
+            ->set('refund_earned_services', true)->call('save')->assertHasNoErrors();
+
+        $this->assertTrue((bool) \App\Models\Setting::getSettings()->fresh()->refund_earned_services);
+        $this->assertDatabaseHas('audit_trails', ['event' => 'settings.refund_earned_services']);
+    }
 }
