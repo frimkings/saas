@@ -33,6 +33,8 @@ class SalesRecordsComponent extends Component
     public $initiatingRefundSale = null;
     /** The visit's consultation fee is left out of the refund: the doctor already saved a consultation. */
     public bool $refundFeeExcluded = false;
+    /** Why locked lines are left out: the consultation fee, the owner's setting, or both. */
+    public string $refundLockNote = '';
     public $initiateRefundReason = '';
     public $initiateRefundReasonCode = '';
     public $initiateRefundType = RefundLog::TYPE_REFUND;
@@ -393,7 +395,7 @@ class SalesRecordsComponent extends Component
         if ($refundable->isEmpty()) {
             $this->dispatch('notify', ...[
                 'type'    => 'warning',
-                'message' => $feeLocked ? Sales::CONSULTATION_FEE_LOCKED : 'Nothing on this sale can still be refunded.',
+                'message' => $feeLocked ? $sale->refundLockMessage() : 'Nothing on this sale can still be refunded.',
             ]);
             return;
         }
@@ -410,6 +412,11 @@ class SalesRecordsComponent extends Component
 
         $this->initiatingRefundSale   = $sale;
         $this->refundFeeExcluded      = $feeLocked;
+        $reasons = array_unique($sale->refundLockReasons());
+        $this->refundLockNote = implode(' ', array_filter([
+            in_array('consultation', $reasons, true) ? 'The consultation fee is not included (consultation saved).' : null,
+            in_array('owner', $reasons, true) ? 'Items the owner set as not refundable are not included.' : null,
+        ]));
         $this->initiateRefundReason   = '';
         $this->initiateRefundReasonCode = '';
         $this->initiateRefundType = RefundLog::TYPE_REFUND;
@@ -431,7 +438,8 @@ class SalesRecordsComponent extends Component
         if (!$sale) {
             return ['lines' => [], 'money' => null];
         }
-        $locked = $sale->refundLockedItemIds();
+        $lockReasons = $sale->refundLockReasons();
+        $locked = array_keys($lockReasons);
         // Earned fees the owner allows refunding: refundable, with a note saying so.
         $allowedEarned = array_diff($sale->lockedConsultationFeeItemIds(), $locked);
         $refundable = $sale->refundableItems()->pluck('id')->all();
@@ -444,10 +452,16 @@ class SalesRecordsComponent extends Component
             'amount' => $item->shown_subtotal,
             'held' => (bool) $item->is_on_hold,
             'refundable' => in_array($item->id, $refundable),
-            'why' => in_array((int) $item->id, $locked, true)
-                ? 'Consultation saved by the doctor: this fee is earned and can\'t be refunded.'
-                : ($item->refundable_quantity > 0 ? null : 'Already refunded.'),
-            'short' => in_array((int) $item->id, $locked, true) ? 'locked, consultation saved' : 'already refunded',
+            'why' => match ($lockReasons[(int) $item->id] ?? null) {
+                'consultation' => 'Consultation saved by the doctor: this fee is earned and can\'t be refunded.',
+                'owner' => 'The owner has set this item as not refundable (Products or Categories).',
+                default => $item->refundable_quantity > 0 ? null : 'Already refunded.',
+            },
+            'short' => match ($lockReasons[(int) $item->id] ?? null) {
+                'consultation' => 'locked, consultation saved',
+                'owner' => 'not refundable (owner\'s setting)',
+                default => 'already refunded',
+            },
             'note' => in_array((int) $item->id, $allowedEarned, true) && $item->refundable_quantity > 0 ? 'consultation saved: owner allows this refund' : null,
         ])->all();
 
@@ -481,7 +495,7 @@ class SalesRecordsComponent extends Component
             $this->dispatch('notify', ...[
                 'type'    => 'error',
                 'message' => $selectedIds->intersect($sale->refundLockedItemIds())->isNotEmpty()
-                    ? Sales::CONSULTATION_FEE_LOCKED
+                    ? $sale->refundLockMessage($selectedIds->all())
                     : 'One or more items were already refunded. Close this dialog and try again.',
             ]);
             return;

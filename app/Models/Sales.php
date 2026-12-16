@@ -214,23 +214,49 @@ public static function earnedServiceRefundsAllowed(): bool
 }
 
 /**
- * Earned consultation fees that can't be refunded now: none while the owner allows it for every
- * service; otherwise all but the services the owner marked refundable on Products.
+ * Lines that can't be refunded now. The owner's choice on the product (else its category) decides:
+ * No locks the line; Yes opens it, an earned consultation fee too. With no choice, an earned
+ * consultation fee is locked unless Settings allows it for every service; other lines are open.
  */
 public function refundLockedItemIds(): array
 {
-    if (self::earnedServiceRefundsAllowed()) {
-        return [];
-    }
-    $locked = $this->lockedConsultationFeeItemIds();
-    if ($locked === []) {
-        return [];
-    }
-    $this->loadMissing('items.product');
+    return array_keys($this->refundLockReasons());
+}
 
-    return $this->items->whereIn('id', $locked)
-        ->reject(fn ($item) => (bool) ($item->product?->refundable_after_consultation ?? false))
-        ->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+/** Locked line id => why: 'consultation' (fee earned) or 'owner' (set as not refundable). */
+public function refundLockReasons(): array
+{
+    $this->loadMissing('items.product.category');
+    $earned = self::earnedServiceRefundsAllowed() ? [] : $this->lockedConsultationFeeItemIds();
+    $reasons = [];
+    foreach ($this->items as $item) {
+        $choice = $item->product?->refundChoice();
+        if ($choice === false) {
+            $reasons[(int) $item->id] = 'owner';
+        } elseif ($choice === null && in_array((int) $item->id, $earned, true)) {
+            $reasons[(int) $item->id] = 'consultation';
+        }
+    }
+
+    return $reasons;
+}
+
+public const OWNER_LOCKED = 'The owner has set these items as not refundable (Products or Categories).';
+
+/** Why the chosen (or, with none given, any) locked lines can't be refunded. */
+public function refundLockMessage(?array $itemIds = null): string
+{
+    $reasons = $this->refundLockReasons();
+    if ($itemIds !== null) {
+        $reasons = array_intersect_key($reasons, array_flip(array_map('intval', $itemIds)));
+    }
+
+    $parts = array_filter([
+        in_array('consultation', $reasons, true) ? self::CONSULTATION_FEE_LOCKED : null,
+        in_array('owner', $reasons, true) ? self::OWNER_LOCKED : null,
+    ]);
+
+    return $parts ? implode(' ', $parts) : self::OWNER_LOCKED;
 }
 
 /**

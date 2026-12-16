@@ -13,6 +13,7 @@ class Category extends Model
 
     protected $fillable = [
         'user_id',
+        'refundable',
         'name',
         'type',
         'tracks_batch_expiry',
@@ -27,6 +28,7 @@ class Category extends Model
         'is_active' => 'boolean',
         'tracks_batch_expiry' => 'boolean',
         'part_payment' => 'boolean',
+        'refundable' => 'boolean',
         'part_payment_min_percent' => 'integer',
         'price_increase' => 'boolean',
     ];

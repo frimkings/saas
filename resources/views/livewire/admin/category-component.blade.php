@@ -81,6 +81,11 @@
                                             @else
                                                 <span class="text-xs text-slate-500">Off · pay in full</span>
                                             @endif
+                                            @if($category->refundable === false)
+                                                <span class="mt-1 inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-red-50 text-red-800 border border-red-200">Not refundable</span>
+                                            @elseif($category->refundable)
+                                                <span class="mt-1 inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">Refundable</span>
+                                            @endif
                                             @if($hasPriceIncreaseAddon && $category->price_increase)
                                                 <span class="mt-1 inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200" title="Till staff may raise prices in this category">Price can be raised</span>
                                             @endif
@@ -233,6 +238,20 @@
                             @endif
                             <small class="mt-2 block text-slate-500">
                                 Off: items in this category are paid in full. The balance of a part payment waits under Outstanding Balances.
+                                @unless($canSetPartPayment) Only the clinic owner can change this. @endunless
+                            </small>
+                        </fieldset>
+
+                        <fieldset class="rounded-lg border border-slate-200 p-3" data-tour="category-refunds" @disabled(! $canSetPartPayment)>
+                            <legend class="px-1 text-sm font-semibold">Refunds</legend>
+                            <select id="category-refundable" wire:model="state.refundable" class="ui-input" style="max-width:420px;">
+                                <option value="">Usual rule</option>
+                                <option value="1">Can be refunded (a service also after the doctor has seen the patient)</option>
+                                <option value="0">Can't be refunded</option>
+                            </select>
+                            <small class="mt-2 block text-slate-500">
+                                Usual rule: items can be refunded; a service fee is locked once the doctor saves a consultation. Each product can set its own choice on Products,
+                                which wins. Refunds still need a manager's approval and are recorded.
                                 @unless($canSetPartPayment) Only the clinic owner can change this. @endunless
                             </small>
                         </fieldset>

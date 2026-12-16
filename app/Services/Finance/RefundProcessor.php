@@ -93,8 +93,8 @@ class RefundProcessor
             }
             // Requests made before the doctor saved a consultation, or by older versions, may include the fee.
             // The owner may allow refunding it (checked now, not when it was asked for).
-            if ($selectedItemIds->intersect($lockedSale->refundLockedItemIds())->isNotEmpty()) {
-                throw new \RuntimeException(Sales::CONSULTATION_FEE_LOCKED.' Reject this request and ask for a new one without the fee.');
+            if (($blocked = $selectedItemIds->intersect($lockedSale->refundLockedItemIds()))->isNotEmpty()) {
+                throw new \RuntimeException($lockedSale->refundLockMessage($blocked->all()).' Reject this request and ask for a new one without them.');
             }
             $earnedRefunded = $selectedItemIds->intersect($lockedSale->lockedConsultationFeeItemIds())->values();
 

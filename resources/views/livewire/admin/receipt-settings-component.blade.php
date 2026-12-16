@@ -50,7 +50,8 @@
                             </div>
                             <small class="mt-1 block text-xs text-slate-500">
                                 On: every service's fee can still be ticked and refunded on Sales Records after the doctor saves a consultation. Off: those fees are
-                                locked, except the services you mark "Refundable after the doctor has seen the patient" under Clinical Inventory &rarr; Products. The refund still needs a manager's approval (on plans with approvals), the insurer's share comes off its claim as usual,
+                                locked, except services set "Can be refunded" under Clinical Inventory &rarr; Categories or Products. A product or category set
+                                "Can't be refunded" stays locked either way. The refund still needs a manager's approval (on plans with approvals), the insurer's share comes off its claim as usual,
                                 and each one is recorded in the audit trail.
                             </small>
                         </div>

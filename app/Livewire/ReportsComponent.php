@@ -895,7 +895,7 @@ class ReportsComponent extends Component
         if ($sale->refundableItems()->isEmpty()) {
             $this->dispatch('notify', ...[
                 'type'    => 'warning',
-                'message' => $sale->refundLockedItemIds() !== [] ? Sales::CONSULTATION_FEE_LOCKED : 'Nothing on this sale can still be refunded.',
+                'message' => $sale->refundLockedItemIds() !== [] ? $sale->refundLockMessage() : 'Nothing on this sale can still be refunded.',
             ]);
             return;
         }
@@ -932,7 +932,7 @@ class ReportsComponent extends Component
         if ($refundable->isEmpty()) {
             $this->dispatch('notify', ...[
                 'type'    => 'warning',
-                'message' => $sale->refundLockedItemIds() !== [] ? Sales::CONSULTATION_FEE_LOCKED : 'Nothing on this sale can still be refunded.',
+                'message' => $sale->refundLockedItemIds() !== [] ? $sale->refundLockMessage() : 'Nothing on this sale can still be refunded.',
             ]);
             return;
         }

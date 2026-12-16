@@ -214,7 +214,7 @@ class ProductsComponent extends Component
             'manufacture_date' => '',
             'quantity'         => '',
             'made_to_order'    => false,
-            'refundable_after_consultation' => false,
+            'refundable'       => '',
             'cost_price'       => '',
             'selling_price'    => '',
             'profit_margin'    => '',
@@ -268,29 +268,42 @@ class ProductsComponent extends Component
     }
 
     /** Whether the chosen category holds services (consultations, tests, procedures), the same test clearance uses. */
-    /** Only the owner (Settings access) chooses which services stay refundable after the consultation. */
-    public function getCanSetServiceRefundsProperty(): bool
+    /** Only the owner (Settings access) decides what can be refunded. */
+    public function getCanSetRefundsProperty(): bool
     {
         return \App\Support\Access\Access::can('settings.manage');
     }
 
-    /** The service refund choice to save: nothing when the user may not set it; never on for a non-service. */
-    private function refundAfterConsultationField(): array
+    /** What "As the category" means for the category chosen in the form, in words. */
+    public function getCategoryRefundTextProperty(): string
     {
-        if (! $this->canSetServiceRefunds) {
-            return [];
-        }
+        $category = empty($this->state['category_id']) ? null : \App\Models\Category::find($this->state['category_id']);
 
-        return ['refundable_after_consultation' => $this->isService && ! empty($this->state['refundable_after_consultation'])];
+        return match ($category?->refundable) {
+            true => 'can be refunded',
+            false => 'can\'t be refunded',
+            default => $this->isService ? 'locked once the doctor saves a consultation' : 'can be refunded',
+        };
     }
 
-    private function auditRefundAfterConsultation(Product $product, bool $before): void
+    /** The refund choice to save ('' = as the category): nothing when the user may not set it. */
+    private function refundableField(): array
     {
-        $after = (bool) $product->fresh()->refundable_after_consultation;
+        if (! $this->canSetRefunds) {
+            return [];
+        }
+        $choice = (string) ($this->state['refundable'] ?? '');
+
+        return ['refundable' => $choice === '' ? null : $choice === '1'];
+    }
+
+    private function auditRefundable(Product $product, ?bool $before): void
+    {
+        $after = $product->fresh()->refundable;
         if ($after !== $before) {
-            \App\Models\AuditTrail::record('product.refundable_after_consultation',
-                "{$product->name}: refunds after the doctor has seen the patient turned ".($after ? 'on' : 'off'),
-                $product, ['refundable_after_consultation' => $before], ['refundable_after_consultation' => $after]);
+            $words = fn (?bool $v) => $v === null ? 'as its category' : ($v ? 'can be refunded' : 'can\'t be refunded');
+            \App\Models\AuditTrail::record('product.refundable', "{$product->name}: refunds set to ".$words($after).' (was '.$words($before).')',
+                $product, ['refundable' => $before], ['refundable' => $after]);
         }
     }
 
@@ -454,8 +467,8 @@ class ProductsComponent extends Component
 
         $reorderLevel = $this->reorderLevelInput();
         unset($validatedData['reorder_level']);
-        $product = Product::create($validatedData + $this->drugFields() + $this->refundAfterConsultationField());
-        $this->auditRefundAfterConsultation($product, false);
+        $product = Product::create($validatedData + $this->drugFields() + $this->refundableField());
+        $this->auditRefundable($product, null);
         app(\App\Services\Inventory\BranchInventoryService::class)->setReorderLevel($product, $reorderLevel);
 
         $this->cancelForm();
@@ -482,7 +495,7 @@ class ProductsComponent extends Component
             'expiry_date'      => $this->editingProduct->expiry_date?->format('Y-m-d') ?? '',
             'quantity'         => $this->editingProduct->quantity,
             'made_to_order'    => (bool) $this->editingProduct->made_to_order,
-            'refundable_after_consultation' => (bool) $this->editingProduct->refundable_after_consultation,
+            'refundable'       => $this->editingProduct->refundable === null ? '' : ($this->editingProduct->refundable ? '1' : '0'),
             'cost_price'       => $cost,
             'selling_price'    => $sell,
             'profit_margin'    => $cost > 0 ? round((($sell - $cost) / $cost) * 100, 2) : '',
@@ -538,9 +551,9 @@ class ProductsComponent extends Component
                         ->update(['quantity' => (int) $validatedData['quantity']]);
                 }
             }
-            $refundableBefore = (bool) $this->editingProduct->refundable_after_consultation;
-            $this->editingProduct->update($validatedData + $this->refundAfterConsultationField());
-            $this->auditRefundAfterConsultation($this->editingProduct, $refundableBefore);
+            $refundableBefore = $this->editingProduct->refundable;
+            $this->editingProduct->update($validatedData + $this->refundableField());
+            $this->auditRefundable($this->editingProduct, $refundableBefore);
             app(\App\Services\Inventory\BranchInventoryService::class)->setReorderLevel($this->editingProduct->fresh(), $reorderLevel);
         });
 
