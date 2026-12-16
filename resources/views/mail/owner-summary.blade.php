@@ -131,6 +131,7 @@
 
   @php
       $watch = [];
+      if (($t['notBoughtPatients'] ?? 0) > 0) $watch[] = ["Didn't buy at the till", $money($t['notBought'] ?? 0), ($t['notBoughtPatients'] ?? 0) . ' ' . \Illuminate\Support\Str::plural('patient', (int) ($t['notBoughtPatients'] ?? 0)) . " left without paying the doctor's bill; staff closed it at the till."];
       if (($t['priceIncreases'] ?? 0) > 0) $watch[] = ['Prices raised at the till', $money($t['priceIncreases']), ($t['priceIncreaseLines'] ?? 0) . ' ' . \Illuminate\Support\Str::plural('item line', (int) ($t['priceIncreaseLines'] ?? 0)) . ' sold above list price. Details under Finances → Price Increases.'];
       if (!empty($s['longView'])) {
           if ($t['owed90'] > 0) $watch[] = ['Owed for more than 90 days', $money($t['owed90']), 'The debts least likely to be paid. Worth a follow-up call.'];

@@ -252,6 +252,8 @@ class OwnerSummaryService
             'insurerWrittenOff' => 0.0,
             'priceIncreases' => 0.0,
             'priceIncreaseLines' => 0,
+            'notBought' => 0.0,
+            'notBoughtPatients' => 0,
         ];
         if ($clinical) {
             // Raise price at the till (add-on): what was charged above list prices, so the owner sees it every day.
@@ -261,6 +263,14 @@ class OwnerSummaryService
                 ->first();
             $figures['priceIncreases'] = round((float) ($raised->extra ?? 0), 2);
             $figures['priceIncreaseLines'] = (int) ($raised->n ?? 0);
+
+            // Till "Didn't buy": doctors' bills closed unpaid (the patient left without buying).
+            $closed = \App\Models\Cart::query()->where('status', \App\Models\Cart::STATUS_NOT_BOUGHT)->where('purchased', false)
+                ->whereBetween('not_bought_at', $range)
+                ->selectRaw('COUNT(DISTINCT patient_id) as n, COALESCE(SUM(total), 0) as amount')
+                ->first();
+            $figures['notBought'] = round((float) ($closed->amount ?? 0), 2);
+            $figures['notBoughtPatients'] = (int) ($closed->n ?? 0);
         }
         $figures['sales'] = round($figures['clinicSales'] + $figures['opticalSales'], 2);
 
@@ -318,7 +328,7 @@ class OwnerSummaryService
             $total['hasOptical'] = $total['hasOptical'] || $row['hasOptical'];
             foreach (['sales', 'clinicSales', 'opticalSales', 'transactions', 'received', 'refunds', 'expenses', 'owed', 'owed90', 'discounts',
                 'claimsWaiting', 'claimsWaitingAmount', 'claimsRejected', 'claimsRejectedAmount',
-                'insurerReceived', 'insurerOwed', 'insurerOwed90', 'insurerWrittenOff', 'oldBalancesCollected', 'priceIncreases', 'priceIncreaseLines'] as $field) {
+                'insurerReceived', 'insurerOwed', 'insurerOwed90', 'insurerWrittenOff', 'oldBalancesCollected', 'priceIncreases', 'priceIncreaseLines', 'notBought', 'notBoughtPatients'] as $field) {
                 $total[$field] = round(($total[$field] ?? 0) + $row[$field], 2);
             }
             foreach ($row['byMethod'] as $method => $amount) {

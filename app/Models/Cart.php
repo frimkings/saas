@@ -39,7 +39,13 @@ class Cart extends Model
         'dosage_form',
         'dose',
         'meal_timing',
+        'not_bought_at',
+        'not_bought_by',
+        'not_bought_reason',
     ];
+
+    /** The till closed this doctor's bill: the patient did not buy (2026-12-16). Opening the bill again restores it. */
+    public const STATUS_NOT_BOUGHT = 'not_bought';
 
     /**
      * The attributes that should be cast.
@@ -53,6 +59,7 @@ class Cart extends Model
         'purchased' => 'boolean',
         'taper' => 'boolean',
         'dispensed_at' => 'datetime',
+        'not_bought_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];

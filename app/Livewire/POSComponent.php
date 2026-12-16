@@ -46,6 +46,10 @@ class POSComponent extends Component
 
     public $patientId;
     public $patientSearchTerm = '';
+    /** The waiting list shows today's patients; 2+ letters here look up unpaid bills from other days. */
+    public string $queueSearch = '';
+    /** The bill just closed with "Didn't buy", for Undo: ['ids' => [...], 'name' => '...']. */
+    public array $lastNotBought = [];
     public $searchResults = [];
     public $showPatientDropdown = false;
     public $purchaseMode = 'patient';
@@ -253,19 +257,41 @@ class POSComponent extends Component
 
     /**
      * Patients waiting to pay (the till's left column): doctors' carts not yet paid, one row per
-     * patient, oldest first, as a queue. Light on purpose: it is read on every render.
+     * patient, oldest first, as a queue. Today's patients only (2026-12-16): bills from other days,
+     * and bills closed with "Didn't buy", are found by typing in the list's search box.
+     * Light on purpose: it is read on every render.
      */
     private function waitingQueue(): array
     {
+        return $this->queueRows(false);
+    }
+
+    /** Unpaid bills from other days (and "Didn't buy" ones) matching the list's search box, newest first. */
+    private function earlierQueue(): array
+    {
+        return mb_strlen(trim($this->queueSearch)) >= 2 ? $this->queueRows(true) : [];
+    }
+
+    private function queueRows(bool $otherDays): array
+    {
+        $today = now()->startOfDay();
+        $term = trim($this->queueSearch);
+        $matches = function ($patient) use ($term) {
+            $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term) . '%';
+            $patient->where(fn ($p) => $p->where('name', 'like', $like)->orWhere('pxnumber', 'like', $like));
+        };
+
         $rows = Cart::with(['patient:id,name,pxnumber', 'dispensedBy:id,name'])
             ->where('purchased', false)
-            ->where('status', 'pending')
+            ->when($otherDays,
+                fn ($q) => $q->whereIn('status', ['pending', Cart::STATUS_NOT_BOUGHT])->where('created_at', '<', $today)->whereHas('patient', $matches),
+                fn ($q) => $q->where('status', 'pending')->where('created_at', '>=', $today))
             ->where('quantity', '>', 0)
             ->whereNotNull('consultation_id')
             ->where('consultation_id', '!=', 0)
-            ->orderBy('created_at')
+            ->when($otherDays, fn ($q) => $q->orderByDesc('created_at'), fn ($q) => $q->orderBy('created_at'))
             ->limit(300)
-            ->get(['id', 'patient_id', 'consultation_id', 'dispensed_by', 'total', 'created_at']);
+            ->get(['id', 'patient_id', 'consultation_id', 'dispensed_by', 'total', 'status', 'created_at']);
 
         // Front desk chooses the lens (Settings → Prescribing): visits whose lens the desk has picked, and their doctors.
         $deskLenses = app(DeskLensRequests::class);
@@ -275,28 +301,40 @@ class POSComponent extends Component
                 ->where('dispensing_required', true)->get()->mapWithKeys(fn ($r) => [(int) $r->consultation_id => $r->dispensingAuthorizedBy?->name])
             : collect();
 
-        $queue = $rows->groupBy('patient_id')->map(function ($items, $patientId) use ($lensChosen, $lensDoctors) {
+        $queue = $rows->groupBy('patient_id')->map(function ($items, $patientId) use ($lensChosen, $lensDoctors, $otherDays) {
             $first = $items->first();
             $chosen = $items->first(fn ($row) => in_array((int) $row->consultation_id, $lensChosen, true));
             // A bill the desk started (only the lens on it) is still the doctor's patient.
             $prescriber = $items->first(fn ($row) => PrescriptionLines::addedByPrescriber($row->dispensed_by))?->dispensedBy?->name;
+            // Other days: one row per patient for their newest unpaid visit (the one the bill opens).
+            $visit = $otherDays ? $items->where('consultation_id', $first->consultation_id) : $items;
 
             return [
                 'patient_id'      => (int) $patientId,
-                'consultation_id' => $items->last()->consultation_id,
+                'consultation_id' => $otherDays ? $first->consultation_id : $items->last()->consultation_id,
                 'name'            => $first->patient?->name ?? 'Patient',
                 'number'          => $first->patient?->pxnumber,
                 'by'              => $prescriber ?? ($chosen ? $lensDoctors->get((int) $chosen->consultation_id) : null) ?? $first->dispensedBy?->name,
-                'items'           => $items->count(),
-                'total'           => (float) $items->sum('total'),
-                'waiting'         => $first->created_at?->diffForHumans(null, true, true),
+                'items'           => $visit->count(),
+                'total'           => (float) $visit->sum('total'),
+                'waiting'         => $otherDays ? $this->queueDay($first->created_at) : $first->created_at?->diffForHumans(null, true, true),
                 'lens'            => null,
                 'lens_chosen'     => (bool) $chosen,
+                'not_bought'      => $visit->every(fn ($row) => $row->status === Cart::STATUS_NOT_BOUGHT),
+                'can_close'       => true,
             ];
         });
 
         // Glasses whose lens the desk chooses (Settings → Prescribing): "Lens to price", even with nothing else on the bill.
         foreach (app(DeskLensRequests::class)->pending() as $refraction) {
+            $authorizedAt = $refraction->dispensing_authorized_at;
+            if ($otherDays ? ($authorizedAt && $authorizedAt->gte($today)) : ($authorizedAt && $authorizedAt->lt($today))) {
+                continue;
+            }
+            $patient = $refraction->consultation->patient;
+            if ($otherDays && ! (mb_stripos((string) $patient?->name, $term) !== false || mb_stripos((string) $patient?->pxnumber, $term) !== false)) {
+                continue;
+            }
             $patientId = (int) $refraction->consultation->patient_id;
             $lens = $refraction->lensType ?: 'Lens';
             if ($queue->has($patientId)) {
@@ -306,18 +344,118 @@ class POSComponent extends Component
             $queue[$patientId] = [
                 'patient_id'      => $patientId,
                 'consultation_id' => (int) $refraction->consultation_id,
-                'name'            => $refraction->consultation->patient->name ?? 'Patient',
-                'number'          => $refraction->consultation->patient->pxnumber ?? null,
+                'name'            => $patient->name ?? 'Patient',
+                'number'          => $patient->pxnumber ?? null,
                 'by'              => $refraction->dispensingAuthorizedBy?->name,
                 'items'           => 0,
                 'total'           => 0.0,
-                'waiting'         => $refraction->dispensing_authorized_at?->diffForHumans(null, true, true),
+                'waiting'         => $otherDays ? $this->queueDay($authorizedAt) : $authorizedAt?->diffForHumans(null, true, true),
                 'lens'            => $lens,
                 'lens_chosen'     => false,
+                'not_bought'      => false,
+                // Nothing is on the bill yet: the lens request ends on its own after DeskLensRequests::DAYS.
+                'can_close'       => false,
             ];
         }
 
-        return $queue->values()->take(50)->all();
+        return $queue->values()->take($otherDays ? 20 : 50)->all();
+    }
+
+    /** "Yesterday", or a date such as "2 Dec", for a bill from another day. */
+    private function queueDay($at): string
+    {
+        if (! $at) {
+            return '';
+        }
+
+        return $at->isYesterday() ? 'Yesterday' : $at->format($at->isCurrentYear() ? 'j M' : 'j M Y');
+    }
+
+    /* ===================== DIDN'T BUY ===================== */
+
+    /**
+     * Close a patient's unpaid bill from the doctor ("Didn't buy"): the lines leave the waiting list but
+     * stay in the patient's file. Opening the bill again (search the list, or Find a patient) brings
+     * them back. The reason is optional.
+     */
+    public function markNotBought($patientId, $consultationId = null, $reason = null): void
+    {
+        if (! \App\Support\Access\Access::can('pos.sell')) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'You cannot close bills at the till.']);
+            return;
+        }
+
+        $patient = Patient::find((int) $patientId);
+        if (! $patient) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'Patient not found.']);
+            return;
+        }
+
+        $lines = Cart::where('patient_id', $patient->id)
+            ->where('purchased', false)
+            ->where('status', 'pending')
+            ->whereNotNull('consultation_id')
+            ->where('consultation_id', '!=', 0)
+            // A row from another day closes that visit's bill; today's row closes today's bills.
+            ->when($consultationId && $this->isEarlierVisit((int) $consultationId, $patient->id),
+                fn ($q) => $q->where('consultation_id', (int) $consultationId),
+                fn ($q) => $q->where('created_at', '>=', now()->startOfDay()))
+            ->get(['id', 'total']);
+
+        if ($lines->isEmpty()) {
+            $this->dispatch('notify', ...['type' => 'info', 'message' => 'Nothing is waiting to pay for ' . $patient->name . '.']);
+            return;
+        }
+
+        $reason = trim(strip_tags((string) $reason));
+        $reason = $reason === '' ? null : Str::limit($reason, 250, '');
+        $ids = $lines->pluck('id')->all();
+
+        Cart::whereIn('id', $ids)->update([
+            'status'            => Cart::STATUS_NOT_BOUGHT,
+            'not_bought_at'     => now(),
+            'not_bought_by'     => Auth::id(),
+            'not_bought_reason' => $reason,
+        ]);
+
+        AuditTrail::record('pos.not_bought', "Didn't buy: closed {$patient->name}'s unpaid bill at the till", $patient, [],
+            ['lines' => count($ids), 'total' => round((float) $lines->sum('total'), 2), 'reason' => $reason], $patient->id);
+
+        // The bill was open on the till: clear it so it cannot be paid by mistake.
+        if ((int) $this->patientId === $patient->id) {
+            $this->cart = [];
+            $this->payments = [];
+            $this->calculateTotal();
+        }
+
+        $this->lastNotBought = ['ids' => $ids, 'name' => $patient->name];
+        $this->dispatch('notify', ...['type' => 'success', 'message' => $patient->name . "'s bill closed: didn't buy."]);
+    }
+
+    /** Undo the last "Didn't buy" (a wrong tap): the bill goes back on the waiting list. */
+    public function undoNotBought(): void
+    {
+        $ids = array_map('intval', $this->lastNotBought['ids'] ?? []);
+        $this->lastNotBought = [];
+        if ($ids === []) {
+            return;
+        }
+
+        // Only lines this person closed, still closed and unpaid (the property comes from the browser).
+        Cart::whereIn('id', $ids)
+            ->where('status', Cart::STATUS_NOT_BOUGHT)
+            ->where('purchased', false)
+            ->where('not_bought_by', Auth::id())
+            ->update(['status' => 'pending', 'not_bought_at' => null, 'not_bought_by' => null, 'not_bought_reason' => null]);
+
+        $this->dispatch('notify', ...['type' => 'success', 'message' => 'Bill back on the waiting list.']);
+    }
+
+    /** The visit is the patient's and was before today. */
+    private function isEarlierVisit(int $consultationId, int $patientId): bool
+    {
+        return Cart::where('consultation_id', $consultationId)->where('patient_id', $patientId)
+            ->where('created_at', '<', now()->startOfDay())->exists();
     }
 
     /**
@@ -2473,6 +2611,17 @@ class POSComponent extends Component
             ->when($consultationId, fn ($query) => $query->where('consultation_id', $consultationId))
             ->get();
 
+        // A bill closed with "Didn't buy" that is opened again: the patient came back, so it is waiting again.
+        $reopened = $items->where('status', Cart::STATUS_NOT_BOUGHT)->pluck('id')->all();
+        if ($reopened !== []) {
+            Cart::whereIn('id', $reopened)->update(['status' => 'pending', 'not_bought_at' => null, 'not_bought_by' => null, 'not_bought_reason' => null]);
+            $items->each(function ($item) use ($reopened) {
+                if (in_array($item->id, $reopened, true)) {
+                    $item->status = 'pending';
+                }
+            });
+        }
+
         $this->cart = [];
         if ($items->isNotEmpty()) {
             foreach ($items as $item) {
@@ -3553,6 +3702,7 @@ class POSComponent extends Component
             : null;
 
         $waitingQueue = $this->waitingQueue();
+        $earlierQueue = $this->earlierQueue();
         $deskLensRequest = $this->deskLensRequest();
         $deskLensOptions = $this->deskLensOptions($deskLensRequest);
         // What the doctor asked for, shown on the lens line the desk picked.
@@ -3565,7 +3715,7 @@ class POSComponent extends Component
             'patientVisit',
             'clinicSettings',
             'cartProducts', 'linePrices', 'discountBlocked', 'canCheckout', 'totalPaid',
-            'pendingPrescriptionCartCount', 'approvedDiscountCount', 'openVisitSale', 'waitingQueue'
+            'pendingPrescriptionCartCount', 'approvedDiscountCount', 'openVisitSale', 'waitingQueue', 'earlierQueue'
         ))->layout('layouts.clinic', ['menu' => 'reception']);
     }
 }

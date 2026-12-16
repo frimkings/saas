@@ -29,7 +29,7 @@ final class TourCatalog
         'clinic.dashboard' => 7,
         'clinic.registry' => 4,
         'clinic.clearance' => 4,
-        'clinic.pos' => 10,
+        'clinic.pos' => 11,
         'clinic.queue' => 9,
         'clinic.sales' => 10,
         'clinic.day-close' => 3,
@@ -462,7 +462,8 @@ final class TourCatalog
     {
         return ['key' => 'clinic.pos', 'title' => 'Point of Sale', 'steps' => array_values(array_filter([
             ['title' => 'The cashier\'s desk', 'body' => 'Three columns: who is waiting to pay, their bill, and the payment.'],
-            ['target' => 'pos-queue', 'title' => 'Waiting to pay', 'body' => 'Patients the doctors have sent, oldest first. Tap one to load their bill. Walk-in sale starts a bill for someone who did not see a doctor; Find a patient looks anyone up.'],
+            ['target' => 'pos-queue', 'title' => 'Waiting to pay', 'body' => 'Today\'s patients the doctors have sent, oldest first. Tap one to load their bill. If a patient leaves without buying, tap the ✕ on their name and choose Didn\'t buy (the reason is optional; Undo puts it back). Walk-in sale starts a bill for someone who did not see a doctor; Find a patient looks anyone up.'],
+            ['target' => 'pos-queue-search', 'title' => 'Bills from other days', 'body' => 'Only today\'s patients are listed. Type two letters of a name or patient number here to find an unpaid bill from another day, or one closed as Didn\'t buy; opening it puts it back on the bill.'],
             ['target' => 'pos-cart', 'title' => 'The bill', 'body' => 'The doctor\'s lines are marked Rx and locked, with the dosing in grey. Lines you add are marked Added and can be removed.'],
             ['target' => 'pos-cart', 'title' => 'Paid at registration already?', 'body' => 'If a service on the bill (a consultation, say) was already paid at registration today, the line turns amber, whether you added it or the doctor did. Choose Charge again when the patient really is having a second one, or take it off: Remove for a line you added, Leave off for the doctor\'s line. The bill can\'t be taken until you choose, and the owner sees each choice.'],
             ($c['deskLens'] ?? false) ? ['title' => 'Lens to price', 'body' => 'When the doctor names only the lens type (for example Bifocal), the patient shows under Waiting to pay with "Lens to price". Open the bill: under "Lens for this prescription" pick the lens with the patient; lenses matching the doctor\'s type come first, with their prices. The lens goes on the bill as Rx lens, one pair, with what the doctor asked for under it; if it is another type (say Progressive for Bifocal) a warning asks you to check with the patient. Change lens swaps it for another before payment. After payment, Reception orders the glasses as usual.'] : null,

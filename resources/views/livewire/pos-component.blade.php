@@ -301,27 +301,59 @@ window.printReceiptFromDom = function(event) {
     <div class="pos-body">
 
         {{-- ==================== LEFT: PATIENTS WAITING TO PAY ==================== --}}
-        <aside class="pos-queue" data-tour="pos-queue" aria-label="Patients waiting to pay">
+        <aside class="pos-queue" data-tour="pos-queue" aria-label="Patients waiting to pay"
+               x-data="{ closing: null, name: '', consultation: null, reason: '', other: '',
+                         ask(id, who, visit) { this.closing = id; this.name = who; this.consultation = visit; this.reason = ''; this.other = ''; },
+                         confirm() { $wire.markNotBought(this.closing, this.consultation, this.reason === 'other' ? this.other : this.reason); this.closing = null; } }">
             <div class="pos-queue__head">
-                <span>Waiting to pay · {{ count($waitingQueue) }}</span>
+                <span>Waiting to pay · today {{ count($waitingQueue) }}</span>
                 <button type="button" class="pos-icon-btn pos-icon-btn--ghost" wire:click="$refresh" title="Refresh the queue" aria-label="Refresh the queue"><i class="fas fa-sync-alt"></i></button>
             </div>
+            <div class="pos-queue__search" data-tour="pos-queue-search">
+                <i class="fas fa-search" aria-hidden="true"></i>
+                <input type="search" wire:model.live.debounce.300ms="queueSearch" placeholder="Find an unpaid bill from another day" aria-label="Find an unpaid bill from another day">
+            </div>
+
+            {{-- Didn't buy: close a bill the patient will not pay (the reason is optional) --}}
+            <div class="pos-queue__dialog" x-show="closing !== null" x-cloak role="dialog" aria-modal="false" aria-labelledby="pos-not-bought-title">
+                <p id="pos-not-bought-title" class="pos-queue__dialog-title">Didn't buy: <span x-text="name"></span></p>
+                <p class="pos-queue__dialog-text">The bill leaves the list. The doctor's prescription stays in the patient's file, and opening the bill again brings it back.</p>
+                <fieldset>
+                    <legend>Reason (optional)</legend>
+                    <label><input type="radio" value="Bought elsewhere" x-model="reason"> Bought elsewhere</label>
+                    <label><input type="radio" value="Too expensive" x-model="reason"> Too expensive</label>
+                    <label><input type="radio" value="Will come back later" x-model="reason"> Will come back later</label>
+                    <label><input type="radio" value="other" x-model="reason"> Other</label>
+                    <input type="text" x-show="reason === 'other'" x-model="other" maxlength="250" placeholder="Type the reason" aria-label="Other reason">
+                </fieldset>
+                <div class="pos-queue__dialog-actions">
+                    <button type="button" class="pos-queue__dialog-btn" @click="closing = null">Keep waiting</button>
+                    <button type="button" class="pos-queue__dialog-btn pos-queue__dialog-btn--danger" @click="confirm()">Didn't buy</button>
+                </div>
+            </div>
+
+            @if(!empty($lastNotBought['ids']))
+                <div class="pos-queue__undo" role="status">
+                    <span>{{ $lastNotBought['name'] ?? 'Bill' }}: didn't buy.</span>
+                    <button type="button" wire:click="undoNotBought">Undo</button>
+                </div>
+            @endif
+
             <div class="pos-queue__list">
+                @php $queueSearching = mb_strlen(trim($queueSearch)) >= 2; @endphp
+                @if($queueSearching)
+                    <div class="pos-queue__label">Other days · {{ count($earlierQueue) }}</div>
+                    @forelse($earlierQueue as $waiting)
+                        @include('livewire.partials.pos-queue-item', ['waiting' => $waiting, 'earlier' => true])
+                    @empty
+                        <p class="pos-queue__none">No unpaid bill from another day matches.</p>
+                    @endforelse
+                    <div class="pos-queue__label">Today</div>
+                @endif
                 @forelse($waitingQueue as $waiting)
-                    <button type="button" wire:key="queue-{{ $waiting['patient_id'] }}"
-                            class="pos-queue__item {{ (int) $patientId === $waiting['patient_id'] && $hasPrescriptionCart ? 'pos-queue__item--active' : '' }}"
-                            wire:click="loadCartFromList({{ $waiting['patient_id'] }}, {{ (int) $waiting['consultation_id'] }})">
-                        <span class="pos-queue__name">{{ $waiting['name'] }}</span>
-                        <span class="pos-queue__meta"><span>{{ $waiting['number'] }}</span><span>{{ $waiting['waiting'] }}</span></span>
-                        <span class="pos-queue__meta"><span>{{ $waiting['by'] ? 'From '.$waiting['by'] : '' }} · {{ $waiting['items'] }} {{ \Illuminate\Support\Str::plural('item', $waiting['items']) }}</span><strong>{{ number_format($waiting['total'], 2) }}</strong></span>
-                        @if($waiting['lens'] ?? null)
-                            <span class="mt-1 inline-flex w-fit items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800"><i class="fas fa-glasses" aria-hidden="true"></i> Lens to price: {{ $waiting['lens'] }}</span>
-                        @elseif($waiting['lens_chosen'] ?? false)
-                            <span class="mt-1 inline-flex w-fit items-center gap-1 rounded bg-green-100 px-1.5 py-0.5 text-[11px] font-semibold text-green-800"><i class="fas fa-glasses" aria-hidden="true"></i> Lens chosen</span>
-                        @endif
-                    </button>
+                    @include('livewire.partials.pos-queue-item', ['waiting' => $waiting, 'earlier' => false])
                 @empty
-                    <div class="pos-queue__empty"><i class="fas fa-mug-hot"></i><br>No one is waiting. Carts the doctors send appear here.</div>
+                    <div class="pos-queue__empty"><i class="fas fa-mug-hot"></i><br>No one is waiting today. Bills the doctors send appear here; search above for one from another day.</div>
                 @endforelse
             </div>
             <div class="pos-queue__foot">
@@ -2649,6 +2681,31 @@ window.printReceiptFromDom = function(event) {
 .pos-queue__meta strong { color:#0f766e; }
 .pos-queue__empty { color:#94a3b8; font-size:.78rem; padding:1.5rem .5rem; text-align:center; }
 .pos-queue__empty i { font-size:1.6rem; margin-bottom:.4rem; }
+.pos-queue__row { position:relative; }
+.pos-queue__row .pos-queue__item { padding-right:1.6rem; }
+.pos-queue__item--earlier { background:#f8fafc; }
+.pos-queue__close { background:none; border:0; border-radius:4px; color:#94a3b8; cursor:pointer; font-size:.75rem; padding:.15rem .3rem; position:absolute; right:.3rem; top:.3rem; }
+.pos-queue__close:hover, .pos-queue__close:focus-visible { background:#fef2f2; color:#b91c1c; }
+.pos-queue__day { background:#fef3c7; border-radius:6px; color:#92400e; font-size:.65rem; font-weight:700; padding:0 .35rem; }
+.pos-queue__tag { background:#fee2e2; border-radius:6px; color:#991b1b; display:inline-block; font-size:.65rem; font-weight:700; margin-top:.25rem; padding:0 .35rem; }
+.pos-queue__search { padding:.5rem .5rem 0; position:relative; }
+.pos-queue__search i { color:#94a3b8; font-size:.7rem; left:1.05rem; position:absolute; top:1.05rem; }
+.pos-queue__search input { border:1px solid #cbd5e1; border-radius:8px; font-size:.75rem; padding:.4rem .5rem .4rem 1.7rem; width:100%; }
+.pos-queue__search input:focus { border-color:#14b8a6; outline:2px solid #99f6e4; }
+.pos-queue__label { color:#64748b; font-size:.65rem; font-weight:800; letter-spacing:.07em; margin:.4rem .2rem .3rem; text-transform:uppercase; }
+.pos-queue__none { color:#94a3b8; font-size:.72rem; margin:0 .2rem .5rem; }
+.pos-queue__dialog { background:#fff; border:1px solid #fca5a5; border-radius:8px; margin:.5rem .5rem 0; padding:.6rem; font-size:.75rem; }
+.pos-queue__dialog-title { color:#0f172a; font-weight:800; margin:0 0 .2rem; }
+.pos-queue__dialog-text { color:#64748b; margin:0 0 .4rem; }
+.pos-queue__dialog fieldset { border:0; margin:0; padding:0; }
+.pos-queue__dialog legend { color:#475569; font-weight:700; margin-bottom:.2rem; }
+.pos-queue__dialog label { align-items:center; display:flex; gap:.35rem; margin:.15rem 0; }
+.pos-queue__dialog input[type=text] { border:1px solid #cbd5e1; border-radius:6px; margin-top:.2rem; padding:.3rem .4rem; width:100%; }
+.pos-queue__dialog-actions { display:flex; gap:.4rem; justify-content:flex-end; margin-top:.5rem; }
+.pos-queue__dialog-btn { background:#fff; border:1px solid #cbd5e1; border-radius:6px; cursor:pointer; font-weight:700; padding:.3rem .55rem; }
+.pos-queue__dialog-btn--danger { background:#b91c1c; border-color:#b91c1c; color:#fff; }
+.pos-queue__undo { align-items:center; background:#f1f5f9; border-radius:8px; display:flex; font-size:.72rem; gap:.4rem; justify-content:space-between; margin:.5rem .5rem 0; padding:.35rem .5rem; }
+.pos-queue__undo button { background:none; border:0; color:#0f766e; cursor:pointer; font-weight:800; }
 .pos-queue__foot { border-top:1px solid #e2e8f0; display:grid; gap:.4rem; padding:.6rem; }
 .pos-queue__btn { background:transparent; border:1px dashed #94a3b8; border-radius:8px; color:#0f766e; cursor:pointer; font-size:.78rem; font-weight:700; padding:.45rem; }
 .pos-queue__btn:hover { background:#f0fdfa; border-color:#14b8a6; }
@@ -2679,7 +2736,9 @@ window.printReceiptFromDom = function(event) {
 .pos-product__icon--lens { background:#eff6ff; color:#2563eb; }
 .pos-product__icon--service { background:#fffbeb; color:#b45309; }
 .pos-product__icon--other { background:#f1f5f9; color:#475569; }
-.pos-shell--dark .pos-queue, .pos-shell--dark .pos-queue__item { background:#1e293b; border-color:#334155; }
+.pos-shell--dark .pos-queue, .pos-shell--dark .pos-queue__item, .pos-shell--dark .pos-queue__dialog { background:#1e293b; border-color:#334155; }
+.pos-shell--dark .pos-queue__search input, .pos-shell--dark .pos-queue__dialog input[type=text] { background:#0f172a; border-color:#334155; color:#e2e8f0; }
+.pos-shell--dark .pos-queue__dialog-title { color:#e2e8f0; }
 .pos-shell--dark .pos-queue__name { color:#e2e8f0; }
 .pos-shell--dark .pos-queue__item--active { background:#134e4a; }
 .pos-shell--dark .pos-paystrip div { border-color:#334155; }
