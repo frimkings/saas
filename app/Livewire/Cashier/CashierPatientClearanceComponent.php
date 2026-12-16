@@ -637,7 +637,7 @@ class CashierPatientClearanceComponent extends Component
         if ($clearance->consultation()->exists()) {
             $this->dispatch('notify', ...[
                 'type'    => 'error',
-                'message' => 'Cannot request revoke — a consultation is already linked to this clearance.',
+                'message' => 'Cannot request revoke — a consultation is already linked to this clearance.'.\App\Services\ClearanceRevoker::refundHint(),
             ]);
             return;
         }
@@ -674,7 +674,7 @@ class CashierPatientClearanceComponent extends Component
         if ($clearance->consultation()->exists()) {
             $this->dispatch('notify', ...[
                 'type'    => 'error',
-                'message' => 'Cannot request revoke — a consultation is already linked to this clearance.',
+                'message' => 'Cannot request revoke — a consultation is already linked to this clearance.'.\App\Services\ClearanceRevoker::refundHint(),
             ]);
             $this->cancelRevokeRequest();
             return;
