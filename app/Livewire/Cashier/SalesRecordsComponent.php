@@ -389,7 +389,7 @@ class SalesRecordsComponent extends Component
 
         // A consultation fee is earned once the doctor saves a consultation; other items stay refundable.
         $refundable = $sale->refundableItems();
-        $feeLocked = $sale->lockedConsultationFeeItemIds() !== [];
+        $feeLocked = $sale->refundLockedItemIds() !== [];
         if ($refundable->isEmpty()) {
             $this->dispatch('notify', ...[
                 'type'    => 'warning',
@@ -431,7 +431,9 @@ class SalesRecordsComponent extends Component
         if (!$sale) {
             return ['lines' => [], 'money' => null];
         }
-        $locked = $sale->lockedConsultationFeeItemIds();
+        $locked = $sale->refundLockedItemIds();
+        // Earned fees the owner allows refunding: refundable, with a note saying so.
+        $allowedEarned = array_diff($sale->lockedConsultationFeeItemIds(), $locked);
         $refundable = $sale->refundableItems()->pluck('id')->all();
         $ticked = collect($this->initiateRefundItemIds)->map(fn ($id) => (int) $id)->intersect($refundable);
 
@@ -446,6 +448,7 @@ class SalesRecordsComponent extends Component
                 ? 'Consultation saved by the doctor: this fee is earned and can\'t be refunded.'
                 : ($item->refundable_quantity > 0 ? null : 'Already refunded.'),
             'short' => in_array((int) $item->id, $locked, true) ? 'locked, consultation saved' : 'already refunded',
+            'note' => in_array((int) $item->id, $allowedEarned, true) && $item->refundable_quantity > 0 ? 'consultation saved: owner allows this refund' : null,
         ])->all();
 
         return ['lines' => $lines, 'money' => $sale->refundSummary($sale->items->whereIn('id', $ticked->all()))];
@@ -477,7 +480,7 @@ class SalesRecordsComponent extends Component
         if ($selectedIds->isEmpty() || $selectedIds->diff($allowedIds)->isNotEmpty()) {
             $this->dispatch('notify', ...[
                 'type'    => 'error',
-                'message' => $sale->lockedConsultationFeeItemIds() !== [] && $selectedIds->intersect($sale->lockedConsultationFeeItemIds())->isNotEmpty()
+                'message' => $selectedIds->intersect($sale->refundLockedItemIds())->isNotEmpty()
                     ? Sales::CONSULTATION_FEE_LOCKED
                     : 'One or more items were already refunded. Close this dialog and try again.',
             ]);

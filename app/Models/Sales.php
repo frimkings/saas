@@ -207,13 +207,25 @@ public function lockedConsultationFeeItemIds(): array
         ->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
 }
 
+/** Owner switch (Settings → Receipts & Payments): a consultation fee already earned may be refunded too. */
+public static function earnedServiceRefundsAllowed(): bool
+{
+    return (bool) (Setting::getSettings()->refund_earned_services ?? false);
+}
+
+/** Earned consultation fees that can't be refunded now: none while the owner allows it. */
+public function refundLockedItemIds(): array
+{
+    return self::earnedServiceRefundsAllowed() ? [] : $this->lockedConsultationFeeItemIds();
+}
+
 /**
  * Items that can still be refunded: not yet refunded (a line held for a part payment counts),
- * and not a consultation fee already earned.
+ * and not a consultation fee already earned, unless the owner allows refunding those.
  */
 public function refundableItems()
 {
-    $locked = $this->lockedConsultationFeeItemIds();
+    $locked = $this->refundLockedItemIds();
 
     return $this->items->filter(fn ($item) => $item->refundable_quantity > 0
         && !in_array((int) $item->id, $locked, true))->values();

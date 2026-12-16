@@ -11,7 +11,7 @@
             <h1>{{ ucfirst($businessLine) }} sales records</h1>
             <p class="ui-muted">Viewing records for period: {{ $fromDate }} to {{ $toDate }}</p>
             <div class="mt-2 flex flex-wrap gap-2">
-                <x-guide-tour page="clinic.sales" :context="['previous' => $hasLegacyPayments, 'scans' => $showScanFilter, 'old' => $oldBalancesCollected > 0, 'whatsapp' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled()]" />
+                <x-guide-tour page="clinic.sales" :context="['previous' => $hasLegacyPayments, 'scans' => $showScanFilter, 'old' => $oldBalancesCollected > 0, 'whatsapp' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled(), 'earnedRefunds' => \App\Models\Sales::earnedServiceRefundsAllowed()]" />
                 @if($hasLegacyPayments)<x-ui.button :href="route('admin.sales-records.previous')" data-tour="sales-previous">Previous software payments</x-ui.button>@endif
             </div>
         </div>
@@ -216,6 +216,7 @@
                                     <label for="refund-line-{{ $line['id'] }}" class="min-w-0 flex-1 truncate" @if($line['why']) title="{{ $line['why'] }}" @endif>
                                         {{ $line['name'] }} &times; {{ $line['quantity'] }}@if($line['held'])<span class="ml-1 text-xs text-amber-700">(on hold)</span>@endif
                                         @if($line['why'])<span class="ml-1 text-xs">· {{ $line['short'] }}</span>@endif
+                                        @if($line['note'] ?? null)<span class="ml-1 text-xs text-amber-700">· {{ $line['note'] }}</span>@endif
                                     </label>
                                     <span class="ui-number whitespace-nowrap">{{ currency() }} {{ number_format($line['amount'], 2) }}</span>
                                 </li>

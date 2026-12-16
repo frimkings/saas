@@ -18,6 +18,8 @@ class ReceiptSettingsComponent extends Component
     public bool $whatsapp_receipt_links = false;
     /** Owner switch, on by default: receipt SMS for bills an insurer pays part of (co-pay too). */
     public bool $insured_receipt_sms = true;
+    /** Owner switch, off by default: a consultation fee the doctor has already seen the patient for may be refunded. */
+    public bool $refund_earned_services = false;
     /** Thank-you SMS after a till sale (ThankYouSms): also for part-paid bills, also for insurance patients. */
     public bool $thank_you_sms_part_paid = true;
     public bool $thank_you_sms_insured = true;
@@ -38,6 +40,7 @@ class ReceiptSettingsComponent extends Component
             'visit_receipts_enabled' => 'boolean',
             'whatsapp_receipt_links' => 'boolean',
             'insured_receipt_sms'    => 'boolean',
+            'refund_earned_services' => 'boolean',
             'thank_you_sms_part_paid' => 'boolean',
             'thank_you_sms_insured'  => 'boolean',
             'closing_time'           => 'required|date_format:H:i',
@@ -46,10 +49,12 @@ class ReceiptSettingsComponent extends Component
 
         $setting = Setting::getSettings();
         $insuredSmsBefore = (bool) ($setting->insured_receipt_sms ?? true);
+        $earnedRefundsBefore = (bool) ($setting->refund_earned_services ?? false);
         $setting->update([
             'visit_receipts_enabled' => $this->visit_receipts_enabled,
             'whatsapp_receipt_links' => $this->whatsapp_receipt_links,
             'insured_receipt_sms'    => $this->insured_receipt_sms,
+            'refund_earned_services' => $this->refund_earned_services,
             'thank_you_sms_part_paid' => $this->thank_you_sms_part_paid,
             'thank_you_sms_insured'  => $this->thank_you_sms_insured,
             'closing_time'           => VisitReceiptSms::normalizeClosingTime($this->closing_time),
@@ -64,6 +69,15 @@ class ReceiptSettingsComponent extends Component
                 ['insured_receipt_sms' => $this->insured_receipt_sms]
             );
         }
+        if ($earnedRefundsBefore !== $this->refund_earned_services) {
+            \App\Models\AuditTrail::record(
+                'settings.refund_earned_services',
+                'Refunds of consultation fees after the doctor has seen the patient turned '.($this->refund_earned_services ? 'on' : 'off'),
+                $setting,
+                ['refund_earned_services' => $earnedRefundsBefore],
+                ['refund_earned_services' => $this->refund_earned_services]
+            );
+        }
         $this->loadFrom($setting->fresh());
 
         $this->dispatch('notify', ...['type' => 'success', 'message' => 'Receipt settings saved.']);
@@ -74,6 +88,7 @@ class ReceiptSettingsComponent extends Component
         $this->visit_receipts_enabled = (bool) $setting->visit_receipts_enabled;
         $this->whatsapp_receipt_links = (bool) $setting->whatsapp_receipt_links;
         $this->insured_receipt_sms = (bool) ($setting->insured_receipt_sms ?? true);
+        $this->refund_earned_services = (bool) ($setting->refund_earned_services ?? false);
         $this->thank_you_sms_part_paid = (bool) ($setting->thank_you_sms_part_paid ?? true);
         $this->thank_you_sms_insured = (bool) ($setting->thank_you_sms_insured ?? true);
         $this->closing_time = VisitReceiptSms::normalizeClosingTime($setting->closing_time);

@@ -92,9 +92,11 @@ class RefundProcessor
                 throw new \RuntimeException('One or more selected items are invalid or were already refunded.');
             }
             // Requests made before the doctor saved a consultation, or by older versions, may include the fee.
-            if ($selectedItemIds->intersect($lockedSale->lockedConsultationFeeItemIds())->isNotEmpty()) {
+            // The owner may allow refunding it (checked now, not when it was asked for).
+            if ($selectedItemIds->intersect($lockedSale->refundLockedItemIds())->isNotEmpty()) {
                 throw new \RuntimeException(Sales::CONSULTATION_FEE_LOCKED.' Reject this request and ask for a new one without the fee.');
             }
+            $earnedRefunded = $selectedItemIds->intersect($lockedSale->lockedConsultationFeeItemIds())->values();
 
             // The insurer's share of these items was never paid by the patient, so it is
             // not refunded to them; it comes off the insurer's draft claim instead.
@@ -169,8 +171,9 @@ class RefundProcessor
             // Never more than was paid and not refunded yet; on a bill with a balance owing, only what
             // was paid above what the bill comes down to.
             $refundedAmount = $money['cash'];
+            // A line still held for a part payment (nothing handed over yet) is not refunded.
             $allItemsRefunded = $lockedSale->items->every(fn ($item) =>
-                $item->refunded_quantity >= $item->dispensed_quantity
+                ! $item->is_on_hold && $item->refunded_quantity >= $item->dispensed_quantity
             );
 
             $lockedSale->update([
@@ -239,6 +242,14 @@ class RefundProcessor
                 'stock_restoration' => $stockRestoration,
                 'sale_item_ids' => $selectedItemIds->values()->all(),
             ]);
+
+            if ($earnedRefunded->isNotEmpty()) {
+                AuditTrail::record('refund.earned_service_refunded',
+                    "Consultation fee refunded after the doctor saved a consultation ({$refundNumber}, sale {$lockedSale->transaction_id}): the owner allows it",
+                    $lockedLog, [], ['sale_item_ids' => $earnedRefunded->all(), 'refund_number' => $refundNumber,
+                        'items' => $lockedSale->items->whereIn('id', $earnedRefunded->all())->map(fn ($item) => $item->display_product_name)->values()->all()],
+                    $lockedSale->patient_id, true);
+            }
 
             AuditTrail::record(
                 'refund.processed',
