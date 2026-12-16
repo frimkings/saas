@@ -1356,6 +1356,31 @@ class POSComponent extends Component
 
     private function calculateTotal()
     {
+        // What the payment box was filled with, to refresh it below if the cashier left it as filled.
+        $remainingBefore = round(max(0, (float) $this->amountDue - $this->getTotalPaid()), 2);
+        $this->recalculateTotal();
+        $this->refreshFilledPaymentAmount($remainingBefore);
+    }
+
+    /**
+     * The payment box is filled with what is left to pay. When the bill changes (a discount applied or
+     * approved, an item added, a price raised), a box still holding the old figure follows the new one,
+     * so a cashier pressing Add does not take the pre-discount amount. A figure the cashier typed stays.
+     */
+    private function refreshFilledPaymentAmount(float $remainingBefore): void
+    {
+        $typed = $this->newPaymentAmount;
+        $leftAsFilled = $typed === '' || $typed === null
+            || (is_numeric($typed) && abs((float) $typed - $remainingBefore) < 0.005);
+        if (!$leftAsFilled) {
+            return;
+        }
+        $remaining = round(max(0, (float) $this->amountDue - $this->getTotalPaid()), 2);
+        $this->newPaymentAmount = $remaining > 0 ? $remaining : '';
+    }
+
+    private function recalculateTotal(): void
+    {
         $this->totalAmount = 0;
 
         $this->lineSplits = [];
