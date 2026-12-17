@@ -14,6 +14,9 @@ class CsvTableReader
         $handle = @fopen($path, 'r');
         if (! $handle) throw new RuntimeException('The .csv file could not be opened.');
         try {
+            // Skip a UTF-8 BOM before parsing: left in place it precedes the first field's opening quote,
+            // so fgetcsv cannot unquote that field (e.g. a PowerShell Export-Csv header "PatientsID").
+            if (fread($handle, 3) !== "\xEF\xBB\xBF") rewind($handle);
             $headers = fgetcsv($handle, null, ',', '"', '');
             if (! $headers) throw new RuntimeException('The .csv file is empty.');
             $headers[0] = preg_replace('/^\x{FEFF}/u', '', (string) $headers[0]);

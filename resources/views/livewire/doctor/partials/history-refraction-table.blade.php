@@ -12,7 +12,7 @@
                     <td>{{ $rx->{'subjective_'.$eye.'_cylinder'} !== null ? \App\Models\Refractions::formatPower($rx->{'subjective_'.$eye.'_cylinder'}) : '—' }}</td>
                     <td>{{ $rx->{'subjective_'.$eye.'_axis'} !== null ? $rx->{'subjective_'.$eye.'_axis'}.'°' : '—' }}</td>
                     <td>{{ $rx->{'subjective_'.$eye.'_bcva'} ?: ($rx->{'refraction'.strtoupper($eye).'_distance_va'} ?: '—') }}</td>
-                    @if($loop->first)<td rowspan="2"><span class="diag-chip">{{ $rx->lensType ?: 'Not recorded' }}</span><small class="block text-slate-500">{{ $rx->lensOrder ? 'Order '.$rx->lensOrder->order_id : 'No spectacle order' }}</small></td><td rowspan="2">{{ $rx->user?->name ?: 'Not recorded' }}</td>@endif
+                    @if($loop->first)<td rowspan="2"><span class="diag-chip">{{ $rx->lensType ?: 'Not recorded' }}</span>@if($rx->lens_change_note)<small class="block text-amber-800" data-lens-changed>{{ $rx->lens_change_note }}</small>@endif<small class="block text-slate-500">{{ $rx->lensOrder ? 'Order '.$rx->lensOrder->order_id : 'No spectacle order' }}</small></td><td rowspan="2">{{ $rx->user?->name ?: 'Not recorded' }}</td>@endif
                 </tr>
             @endforeach
         @empty

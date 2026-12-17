@@ -52,15 +52,23 @@ class LensLines
      *
      * @param array<string, string> $choices from choices()
      */
-    public static function match(array $choices, ?string $text, array $rx = []): ?string
+    /** The design a lens name or the doctor's words name (Single Vision, Bifocal, Progressive), or null. */
+    public static function design(?string $text): ?string
     {
         $text = strtolower(trim((string) $text));
-        $design = match (true) {
+
+        return match (true) {
             str_contains($text, 'prog') || str_contains($text, 'varifocal') || (bool) preg_match('/\bpal\b/', $text) => 'Progressive',
             str_contains($text, 'bif') || (bool) preg_match('/\bbf\b|flat.?top|\bft\b|kryptok|executive/', $text) => 'Bifocal',
             str_contains($text, 'single') || (bool) preg_match('/\bsv\b|distance|reading|near/', $text) => 'Single Vision',
             default => null,
         };
+    }
+
+    public static function match(array $choices, ?string $text, array $rx = []): ?string
+    {
+        $text = strtolower(trim((string) $text));
+        $design = self::design($text);
         $hasAdd = (float) data_get($rx, 'od.add') > 0 || (float) data_get($rx, 'os.add') > 0;
         if ($design === null) {
             if ($text === '' || $hasAdd) return null;

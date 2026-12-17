@@ -898,6 +898,65 @@
     </div>
 @endif
 
+@if($balanceOrderId && ($balanceOrder = \App\Models\LensOrder::with('refraction.consultation.patient')->find($balanceOrderId)))
+    @php($balanceBills = $this->balanceBills($balanceOrder))
+    @php($balanceTotal = round($balanceBills->sum(fn ($sale) => (float) $sale->remaining_balance), 2))
+    <div class="so-modal-backdrop" wire:click.self="closeBalance">
+        <section class="so-modal so-modal-sm" role="dialog" aria-modal="true" aria-label="Take the balance and hand over" data-tour="sp-take-balance">
+            <header class="so-modal-header">
+                <div>
+                    <span>Collected · {{ $balanceOrder->order_id }}</span>
+                    <h2>Take the balance first</h2>
+                </div>
+                <button type="button" wire:click="closeBalance" class="so-close-btn" aria-label="Close"><i class="fas fa-times"></i></button>
+            </header>
+            <div class="so-modal-body">
+                <p class="!mb-2 text-sm">{{ $balanceOrder->refraction?->consultation?->patient?->name }} still owes</p>
+                <p class="!mb-3 text-2xl font-bold" data-balance-total>{{ currency() }} {{ number_format($balanceTotal, 2) }}</p>
+                @if($balanceBills->count() > 1)
+                    <ul class="!mb-3 text-xs text-slate-600">
+                        @foreach($balanceBills as $sale)<li>{{ $sale->transaction_id }}: {{ currency() }} {{ number_format((float) $sale->remaining_balance, 2) }}</li>@endforeach
+                    </ul>
+                @endif
+                <label class="so-form-field">
+                    <span>Paid by</span>
+                    <select wire:model="balanceMethod" aria-label="How the patient paid">
+                        @foreach(\App\Support\PaymentMethods::active(\App\Support\PaymentMethods::CLINIC) as $methodKey => $methodLabel)
+                            <option value="{{ $methodKey }}">{{ $methodLabel }}</option>
+                        @endforeach
+                    </select>
+                </label>
+                @error('balanceMethod')<p class="ui-error" role="alert">{{ $message }}</p>@enderror
+                <label class="so-form-field mt-2">
+                    <span>Note (optional)</span>
+                    <input type="text" wire:model="balanceNotes" maxlength="500" placeholder="e.g. MoMo reference">
+                </label>
+                <p class="!mb-0 mt-2 text-xs text-slate-600">The whole balance is recorded on the bill, the receipt prints and the glasses are marked Collected. To take part of it only, use Outstanding Balances.</p>
+            </div>
+            <footer class="so-modal-footer">
+                <button type="button" wire:click="closeBalance" class="so-btn so-btn-light">Not now</button>
+                <button type="button" wire:click="takeBalanceAndCollect" wire:loading.attr="disabled" wire:target="takeBalanceAndCollect" class="so-btn so-btn-primary">
+                    <i class="fas fa-hand-holding-usd"></i>
+                    Take {{ currency() }} {{ number_format($balanceTotal, 2) }} &amp; hand over
+                </button>
+            </footer>
+        </section>
+    </div>
+@endif
+
+<script>
+(function () {
+    if (window.soReceiptListener) return;
+    window.soReceiptListener = true;
+    window.addEventListener('print-released-receipt', function (event) {
+        const receiptWindow = window.open('about:blank', '_blank', 'width=302,height=650');
+        if (!receiptWindow) { window.appAlert && window.appAlert('Pop-up blocked', 'Please allow pop-ups for this site to print the receipt.', 'warning'); return; }
+        receiptWindow.location.href = event.detail.url;
+        receiptWindow.onload = function () { setTimeout(function () { receiptWindow.focus(); receiptWindow.print(); }, 500); };
+    });
+})();
+</script>
+
 @if($cancelConfirmId)
     <div class="so-modal-backdrop" wire:click.self="closeCancelConfirm">
         <section class="so-modal so-modal-sm" role="dialog" aria-modal="true" aria-label="Cancel spectacle order">

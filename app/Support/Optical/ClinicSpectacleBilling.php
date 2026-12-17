@@ -31,6 +31,33 @@ class ClinicSpectacleBilling
     }
 
     /** The clinic's rule before glasses are ordered here or sent to an optical centre: a part or full payment at POS. */
+    /**
+     * Frame and lens the patient bought on the till sale, with the sold prices. The till takes their
+     * stock, so an order reuses them rather than asking staff to pick (and deduct) them again.
+     * Refunded lines are ignored.
+     */
+    public static function dispensedProducts(array $summary): array
+    {
+        $items = collect($summary['items'] ?? [])->filter(function ($item) {
+            $refunded = (int) ($item->refunded_quantity ?? 0);
+            return $item->product && ! ($refunded > 0 && $refunded >= (int) ($item->dispensed_quantity ?? 0));
+        });
+        $category = fn ($item) => strtolower((string) optional($item->product->category)->name);
+        $frames = $items->filter(fn ($item) => str_contains($category($item), 'frame'));
+        $lenses = $items->reject(fn ($item) => str_contains($category($item), 'frame'))
+            ->filter(fn ($item) => str_contains($category($item), 'lens'));
+        // Sale lines held on a part-paid bill have no subtotal yet: value them at their price.
+        $price = fn ($group) => $group->isEmpty() ? null : (float) $group->sum(fn ($item) => $item->getAttribute('subtotal') !== null
+            ? self::lineValue($item) : (float) $item->total);
+
+        return [
+            'frame'       => $frames->first()?->product,
+            'lens'        => $lenses->first()?->product,
+            'frame_price' => $price($frames),
+            'lens_price'  => $price($lenses),
+        ];
+    }
+
     public static function paidEnough(array $summary): bool
     {
         return in_array($summary['status'] ?? null, ['partial', 'sold'], true) || (float) ($summary['paid'] ?? 0) > 0;

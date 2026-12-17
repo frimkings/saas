@@ -9,6 +9,15 @@
         "dev"
       ],
       "port": 5173
+    },
+    {
+      "name": "demo-8899",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set QUEUE_CONNECTION=null&& set MAIL_MAILER=log&& set EAZISMS_API_KEY=&& set EAZISMS_API_URL=http://127.0.0.1:9/disabled&& set PHP_CLI_SERVER_WORKERS=6&& php artisan serve --port=8899"
+      ],
+      "port": 8899
     }
   ]
 }

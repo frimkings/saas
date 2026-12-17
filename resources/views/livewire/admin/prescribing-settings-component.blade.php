@@ -30,6 +30,47 @@
                     </small>
                 </div>
 
+                <div class="mb-5" data-tour="settings-desk-changes-lens">
+                    <div class="flex items-center gap-2">
+                        <input type="checkbox" wire:model="desk_changes_doctor_lens" id="deskChangesDoctorLens" class="rounded border-slate-300 text-teal-700">
+                        <label for="deskChangesDoctorLens" class="font-semibold">Front desk may change the lens the doctor chose</label>
+                    </div>
+                    <small class="mt-1 block text-xs text-slate-500">
+                        The doctor still chooses the lens and it goes on the bill by itself. With this ticked, staff at the till can press
+                        <b>Change lens</b> on it with the patient, pick another lens and give a short reason (for example "patient wanted Photo Gray").
+                        The doctor's choice and the reason stay on the prescription, the spectacle order and the audit trail, and the doctor sees the change on Previous Visits.
+                        Left unticked, the doctor's lens is fixed at the till: to change it, the doctor edits the prescription. Not used while the front desk chooses the lens.
+                    </small>
+                </div>
+
+                <div class="mb-5" data-tour="settings-lens-stock">
+                    <div class="flex items-center gap-2">
+                        <input type="checkbox" wire:model="doctors_see_lens_stock" id="doctorsSeeLensStock" class="rounded border-slate-300 text-teal-700">
+                        <label for="doctorsSeeLensStock" class="font-semibold">Doctors see lens availability</label>
+                    </div>
+                    <small class="mt-1 block text-xs text-slate-500">
+                        On the Refraction tab, a <b>Lens availability</b> box lists which lenses for the patient's powers are In stock, One eye in stock or Order in,
+                        at your optical shop or lab, and at a linked optical centre that shares its stock with you. It never shows how many are left and holds nothing.
+                        Its prices follow "Doctors see Optical Suite lens prices" below; a linked centre's trade prices never show.
+                        Left unticked, doctors don't see it; the front desk still checks lenses when the glasses are sent.
+                    </small>
+                </div>
+
+                <div class="mb-5" data-tour="settings-lens-prices">
+                    <p class="font-semibold mb-1">Lens prices doctors see on the Refraction tab</p>
+                    <small class="block text-xs text-slate-500 mb-2">Each is separate, so staff need not learn what lenses cost. Owners and managers always see prices; with "Doctors see prices" unticked, doctors see none of these.</small>
+                    <div class="flex items-center gap-2">
+                        <input type="checkbox" wire:model="doctors_see_inhouse_lens_prices" id="doctorsSeeInhouseLensPrices" class="rounded border-slate-300 text-teal-700">
+                        <label for="doctorsSeeInhouseLensPrices" class="font-semibold">Doctors see in-house lens prices</label>
+                    </div>
+                    <small class="mt-1 mb-2 block text-xs text-slate-500">The clinic's own lenses sold at the till (Inventory → Products), in the doctor's lens list.</small>
+                    <div class="flex items-center gap-2">
+                        <input type="checkbox" wire:model="doctors_see_optical_lens_prices" id="doctorsSeeOpticalLensPrices" class="rounded border-slate-300 text-teal-700">
+                        <label for="doctorsSeeOpticalLensPrices" class="font-semibold">Doctors see Optical Suite lens prices</label>
+                    </div>
+                    <small class="mt-1 block text-xs text-slate-500">Your optical shop's or lab's lens prices, in the Lens availability box.</small>
+                </div>
+
                 <div class="mb-5">
                     <div class="flex items-center gap-2">
                         <input type="checkbox" wire:model="desk_adds_rx_items" id="deskAddsRxItems" class="rounded border-slate-300 text-teal-700">

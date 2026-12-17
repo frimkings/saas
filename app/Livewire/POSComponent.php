@@ -64,6 +64,8 @@ class POSComponent extends Component
     public string $deskLensSearch = '';
     /** The bill line of the lens being changed ("Change lens"), or null. */
     public ?string $changingDeskLens = null;
+    /** Changing the lens the doctor chose (Settings → Prescribing, 14 Dec 2026): why, kept with the prescription. */
+    public string $lensChangeReason = '';
     #[Locked]
     public $visitClearanceUuid = null;
     /**
@@ -467,6 +469,11 @@ class POSComponent extends Component
         if (!$this->patientId || $this->purchaseMode === 'direct') return null;
         // Changing the lens already picked: the same prescription, although it now has a lens.
         if ($this->changingDeskLens !== null) {
+            if ($this->changesDoctorsChoice($this->changingDeskLens)) {
+                // Changing the doctor's lens (Settings → Prescribing): the visit's prescription, whatever the desk-lens switch.
+                return \App\Models\Refractions::with('dispensingAuthorizedBy:id,name')->where('consultation_id', (int) $this->prescriptionConsultationId)
+                    ->where('dispensing_required', true)->latest('id')->first();
+            }
             if (($this->cart[$this->changingDeskLens]['desk_lens'] ?? false) && $this->prescriptionConsultationId) {
                 return app(DeskLensRequests::class)->prescriptionFor((int) $this->prescriptionConsultationId);
             }
@@ -509,15 +516,44 @@ class POSComponent extends Component
     /** "Change lens" on the bill: the lens list opens again; the next pick replaces this line. */
     public function startChangeDeskLens(string $cartKey): void
     {
-        if (!($this->cart[$cartKey]['desk_lens'] ?? false)) return;
+        if (!($this->cart[$cartKey]['desk_lens'] ?? false) && !$this->canChangeDoctorLens($cartKey)) return;
         $this->changingDeskLens = $cartKey;
         $this->deskLensSearch = '';
+        $this->lensChangeReason = '';
     }
 
     public function cancelChangeDeskLens(): void
     {
         $this->changingDeskLens = null;
         $this->deskLensSearch = '';
+        $this->lensChangeReason = '';
+    }
+
+    /** The lens line the doctor put on this bill (not one picked at the desk). */
+    public function isDoctorLens(?string $cartKey): bool
+    {
+        $line = $cartKey !== null ? ($this->cart[$cartKey] ?? null) : null;
+        if (!is_array($line) || !($line['from_prescription'] ?? false) || ($line['is_frame'] ?? false) || ($line['desk_lens'] ?? false)) return false;
+        $product = Product::with('category')->find($line['product_id'] ?? 0);
+
+        return $product && \App\Support\Clinical\PrescribingRules::isLens($product);
+    }
+
+    /**
+     * Changing this line changes the doctor's choice: the doctor's own lens line, or one already changed at the
+     * till, while the doctor picks lenses and the owner lets the desk change them.
+     */
+    public function changesDoctorsChoice(?string $cartKey): bool
+    {
+        if ($cartKey === null || !$this->prescriptionConsultationId || !\App\Support\Clinical\PrescribingRules::deskChangesDoctorLens()) return false;
+
+        return $this->isDoctorLens($cartKey) || (bool) ($this->cart[$cartKey]['desk_lens'] ?? false);
+    }
+
+    /** "Change lens" on the doctor's lens: only where the owner allows it, and before payment. */
+    public function canChangeDoctorLens(string $cartKey): bool
+    {
+        return \App\Support\Clinical\PrescribingRules::deskChangesDoctorLens() && $this->prescriptionConsultationId && $this->isDoctorLens($cartKey);
     }
 
     /** Takes the desk-picked lens off the bill (its saved line too), before another one goes on. */
@@ -554,13 +590,31 @@ class POSComponent extends Component
         }
 
         // "Change lens": the new pick replaces the old line, at its own price.
+        $doctorLens = null;
         if ($this->changingDeskLens !== null) {
             $oldKey = $this->changingDeskLens;
-            $this->changingDeskLens = null;
             if ((int) ($this->cart[$oldKey]['product_id'] ?? 0) === (int) $product->id) {
+                $this->changingDeskLens = null;
                 $this->deskLensSearch = '';
                 return;
             }
+            // The doctor's own choice: only with the owner's switch, and with a reason kept on the prescription.
+            if ($this->isDoctorLens($oldKey) || $this->changesDoctorsChoice($oldKey)) {
+                if (!$this->changesDoctorsChoice($oldKey)) {
+                    $this->dispatch('notify', ...['type' => 'error', 'message' => 'Only the doctor can change this lens.']);
+                    return;
+                }
+                $reason = trim($this->lensChangeReason);
+                if (mb_strlen($reason) < 3) {
+                    $this->addError('lensChangeReason', 'Say why the lens is changed, for example "patient wanted Photo Gray".');
+                    return;
+                }
+                // Changed twice: the doctor's choice is still the first one.
+                $earlier = (string) ($request->lens_change_note ?? '');
+                $doctorChose = str_starts_with($earlier, 'Doctor chose ') ? \Illuminate\Support\Str::between($earlier, 'Doctor chose ', ';') : null;
+                $doctorLens = ['name' => $doctorChose ?: (Product::find($this->cart[$oldKey]['product_id'])?->name ?? 'the doctor\'s lens'), 'reason' => mb_substr($reason, 0, 150)];
+            }
+            $this->changingDeskLens = null;
             $this->dropDeskLensLine($oldKey);
         }
 
@@ -589,6 +643,19 @@ class POSComponent extends Component
         $this->resetDiscountApprovalForCartChange();
         $this->calculateTotal();
         $this->persistCart($key);
+
+        if ($doctorLens) {
+            // The doctor's choice stays on the record: the doctor sees it, and the spectacle order carries it.
+            $note = 'Doctor chose '.$doctorLens['name'].'; changed at the till to '.$product->name.' by '.(Auth::user()->name ?? 'staff')
+                .' on '.now()->format('d M Y H:i').': '.$doctorLens['reason'];
+            $request->forceFill(['lens_change_note' => mb_substr($note, 0, 300)])->save();
+            \App\Models\AuditTrail::record('prescription.lens_changed_at_till', $note, $request, ['lens' => $doctorLens['name']], ['lens' => $product->name, 'reason' => $doctorLens['reason']],
+                (int) $this->patientId);
+            $this->lensChangeReason = '';
+            $this->resetErrorBag('lensChangeReason');
+            $this->dispatch('notify', ...['type' => 'success', 'message' => 'Lens changed to '.$product->name.'. The doctor will see why.']);
+            return;
+        }
 
         $this->dispatch('notify', ...['type' => 'success', 'message' => $product->name.' added for '.($request->lensType ?: 'the prescription').'.']);
     }
@@ -3340,6 +3407,9 @@ class POSComponent extends Component
             } catch (\Throwable $e) {
                 Log::warning('Thank-you SMS failed after checkout.', ['sale_id' => $sale->id, 'error' => $e->getMessage()]);
             }
+
+            // Glasses paid for with frame and lens on the sale: the spectacle order is made now, not re-confirmed at Reception.
+            app(\App\Services\Optical\InHouseSpectacleOrderService::class)->afterSale($sale);
 
             // Low-stock alerts — fire after commit so stock values are final in DB
             $lowStockThreshold = 5;

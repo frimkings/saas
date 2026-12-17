@@ -205,6 +205,14 @@
                                 <p class="text-sm m-0">Trade discount: {{ $viewPartner->tradeSummary() }} · Credit limit: {{ $limitNow !== null ? currency().' '.number_format($limitNow, 2) : 'none' }}</p>
                             @endif
                         </div>
+                        @if($canManage)
+                            <label class="flex items-start gap-2 mt-2.5 text-sm" style="cursor:pointer" data-tour="partner-share-lens-stock">
+                                <input type="checkbox" class="mt-1" @checked($viewPartner->share_lens_stock) wire:click="toggleShareLensStock({{ $viewPartner->id }})">
+                                <span><b>Let their doctors see our lens stock</b> <span class="pc-hint">On their Refraction tab, for the patient's powers: In stock, One eye in stock or Order in. Never how many, never your prices or trade prices, and nothing is held. Their front desk's Check lenses when sending is not affected.</span></span>
+                            </label>
+                        @elseif($viewPartner->share_lens_stock)
+                            <p class="pc-hint" style="margin:8px 0 0">Their doctors see which of your lenses are in stock.</p>
+                        @endif
                         @if($canManage && ! $viewPartner->link_paused_by_platform)
                             <div class="flex flex-wrap gap-2 mt-2.5">
                                 @if($viewPartner->link_status === 'active')

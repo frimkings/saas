@@ -37,6 +37,36 @@ final class PrescribingRules
     }
 
     /** The front desk may add drugs and lenses to a patient's bill at the till, not only the doctor. */
+    /** 14 Dec 2026: the owner shows doctors the Lens availability box on the Refraction tab (off until turned on). */
+    public static function doctorsSeeLensStock(?Setting $settings = null): bool
+    {
+        $settings ??= Setting::getSettings();
+
+        return (bool) ($settings?->doctors_see_lens_stock ?? false);
+    }
+
+    /**
+     * 14 Dec 2026: lens prices on the doctor's Refraction tab are the owner's choice, in-house and Optical Suite apart
+     * (so staff need not learn what lenses cost). Owners and managers always see them; nobody else when "Doctors see prices" is off.
+     */
+    public static function showInHouseLensPricesToMe(): bool
+    {
+        return Access::can('dashboard.view') || (self::doctorsSeePrices() && (bool) (Setting::getSettings()?->doctors_see_inhouse_lens_prices ?? false));
+    }
+
+    public static function showOpticalLensPricesToMe(): bool
+    {
+        return Access::can('dashboard.view') || (self::doctorsSeePrices() && (bool) (Setting::getSettings()?->doctors_see_optical_lens_prices ?? false));
+    }
+
+    /** 14 Dec 2026: the front desk may change the lens the doctor chose, with a reason (the doctor's choice is kept). */
+    public static function deskChangesDoctorLens(?Setting $settings = null): bool
+    {
+        $settings ??= Setting::getSettings();
+
+        return ! self::deskPricesLenses($settings) && (bool) ($settings?->desk_changes_doctor_lens ?? false);
+    }
+
     public static function deskAddsRxItems(?Setting $settings = null): bool
     {
         $settings ??= Setting::getSettings();

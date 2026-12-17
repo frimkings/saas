@@ -3704,6 +3704,78 @@ public function deleteAppointment($appointmentId)
         }
     }
 
+    /**
+     * "Lens wanted" (14 Dec 2026): one list of the clinic's lenses with their stock. A lens ("p{id}") goes on the
+     * visit's bill and names the lens type; "t{name}" names a lens type only, with no lens on the bill.
+     */
+    public function chooseLensWanted(string $value): void
+    {
+        if (str_starts_with($value, 'p') && ctype_digit(substr($value, 1))) {
+            $product = Product::find((int) substr($value, 1));
+            if (! $product) return;
+            if (! $product->canSupply()) {
+                $this->dispatch('notify', ...['type' => 'warning', 'message' => $product->name.' is out of stock. Choose another lens, or the lens type only.']);
+                return;
+            }
+            $this->state['lensType'] = $product->name;
+            $this->loadLensProductsForRefraction();
+            $this->selectLensProduct($product->id);
+            return;
+        }
+        if (str_starts_with($value, 't')) {
+            if ($this->refractionLensProductId) $this->selectLensProduct('');
+            $this->state['lensType'] = substr($value, 1);
+            $this->loadLensProductsForRefraction();
+        }
+    }
+
+    /** The till changed the doctor's lens on this visit: what it was, what it became and why (Settings → Prescribing). */
+    public function lensChangeNote(): ?string
+    {
+        return $this->consultationID ? Refractions::where('consultation_id', $this->consultationID)->value('lens_change_note') : null;
+    }
+
+    /** Under "Lens wanted": the chosen lens's stock here and, for these powers, at the clinic's lab branch. */
+    public function lensWantedSummary(): ?string
+    {
+        $product = $this->refractionLensProductId ? Product::find($this->refractionLensProductId) : null;
+
+        return $product ? app(\App\Services\Optical\InHouseLensService::class)->summary($product, \App\Services\Optical\InHouseLensService::rx($this->state)) : null;
+    }
+
+    /** Lens availability (14 Dec 2026): where the doctor looks, the result, and the prescription it was for. A look only: nothing is held. */
+    public string $lensCheckSource = '';
+    public array $lensAvailability = [];
+    public string $lensAvailabilityFor = '';
+
+    /** The prescription and place the shown availability belongs to; a new one means check again. */
+    public function lensAvailabilityKey(): string
+    {
+        $rx = \App\Services\Optical\InHouseLensService::rx($this->state);
+        unset($rx['pd']);
+
+        return md5(json_encode([$this->lensCheckSource, $rx, (string) ($this->state['lensType'] ?? '')]));
+    }
+
+    public function checkLensAvailability(bool $again = false): void
+    {
+        $service = app(\App\Services\Optical\DoctorLensAvailability::class);
+        $sources = collect($service->sources());
+        if ($sources->isEmpty()) { $this->lensAvailability = []; return; }
+        if (! $sources->contains('id', $this->lensCheckSource)) $this->lensCheckSource = (string) $sources->first()['id'];
+        $key = $this->lensAvailabilityKey();
+        if (! $again && $key === $this->lensAvailabilityFor && $this->lensAvailability) return;
+
+        $this->lensAvailability = $service->check($this->lensCheckSource, \App\Services\Optical\InHouseLensService::rx($this->state), (string) ($this->state['lensType'] ?? ''))
+            + ['checked_at' => now()->format('H:i')];
+        $this->lensAvailabilityFor = $key;
+    }
+
+    public function updatedLensCheckSource(): void
+    {
+        $this->checkLensAvailability(true);
+    }
+
     public function selectLensProduct($productId)
     {
         // The refraction picks one lens: choosing another swaps the earlier pick instead of adding a second line.

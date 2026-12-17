@@ -271,7 +271,7 @@ window.printReceiptFromDom = function(event) {
         <div class="pos-topbar__actions">
             <div class="pos-chip"><i class="fas fa-user-circle"></i> {{ Auth::user()->name }}</div>
             <div class="pos-chip"><i class="fas fa-clock"></i> <span id="currentTime"></span></div>
-            <x-guide-tour page="clinic.pos" :context="['raise' => $this->canRaisePrices(), 'deskLens' => \App\Support\Clinical\PrescribingRules::deskPricesLenses(), 'deskAddsRx' => \App\Support\Clinical\PrescribingRules::deskAddsRxItems(), 'whatsapp' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled()]" />
+            <x-guide-tour page="clinic.pos" :context="['raise' => $this->canRaisePrices(), 'deskLens' => \App\Support\Clinical\PrescribingRules::deskPricesLenses(), 'deskAddsRx' => \App\Support\Clinical\PrescribingRules::deskAddsRxItems(), 'deskChangesLens' => \App\Support\Clinical\PrescribingRules::deskChangesDoctorLens(), 'whatsapp' => \App\Http\Controllers\Cashier\ReceiptWhatsAppController::enabled()]" />
             <button class="pos-topbtn" data-tour="pos-doctor-carts" wire:click="loadAllPendingCarts" {{ $purchaseMode === 'direct' ? 'disabled' : '' }}>
                 <i class="fas fa-layer-group"></i>
                 <span>Doctor Carts</span>
@@ -554,6 +554,12 @@ window.printReceiptFromDom = function(event) {
                                         @elseif($isLocked)
                                             {{-- Locked: quantity read-only --}}
                                             <span class="pos-qty-locked">Qty: {{ $quantity }}</span>
+                                            @if($this->canChangeDoctorLens($cartKey))
+                                                {{-- Settings → Prescribing: the desk may change the doctor's lens, with a reason. --}}
+                                                <button type="button" class="ui-button ui-button-secondary ui-button-sm" wire:click="startChangeDeskLens('{{ $wireCartKey }}')" data-tour="pos-change-doctor-lens">
+                                                    <i class="fas fa-sync-alt mr-1" aria-hidden="true"></i> Change lens
+                                                </button>
+                                            @endif
                                         @else
                                             <div class="pos-qty">
                                                 <button wire:click="updateQuantity('{{ $wireCartKey }}', {{ $quantity - 1 }})">−</button>
@@ -660,6 +666,13 @@ window.printReceiptFromDom = function(event) {
                                 <p class="text-xs text-slate-600">{{ $deskLensSearch !== '' ? 'No lens matches "'.$deskLensSearch.'".' : 'No lenses in stock with a price. Add them on the Products page (Lenses).' }}</p>
                             @endforelse
                         </div>
+                        @if($changingDeskLens && $this->changesDoctorsChoice($changingDeskLens))
+                            <label class="mt-2 block text-xs font-semibold text-amber-900" for="pos-lens-change-reason">Why change the doctor's lens? <span class="text-red-700">*</span></label>
+                            <input id="pos-lens-change-reason" type="text" maxlength="150" class="ui-input ui-input-sm mt-1 !w-full @error('lensChangeReason') is-invalid @enderror"
+                                   wire:model="lensChangeReason" placeholder="e.g. patient wanted Photo Gray">
+                            @error('lensChangeReason')<p class="ui-error !mb-0 text-xs" role="alert">{{ $message }}</p>@enderror
+                            <small class="mt-1 block text-[11px] text-amber-800">The doctor's choice and your reason stay on the prescription and the spectacle order; the doctor sees them.</small>
+                        @endif
                         @if($changingDeskLens)
                             <div class="mt-2 flex items-center justify-between gap-2">
                                 <small class="text-[11px] text-amber-800">The lens you pick replaces the one on the bill, at its own price.</small>

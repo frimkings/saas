@@ -316,4 +316,139 @@ class PrescribingSwitchesTest extends TestCase
         $this->assertContains('Glasses: name the lens type', $titles('clinic.patient-history', ['deskLens' => true]));
         $this->assertNotContains('No prices here', $titles('clinic.patient-history', []));
     }
+
+    /** A visit whose doctor put a lens on the bill (as Lens wanted does), waiting at the till. */
+    private function doctorsLensVisit(Product $lens, User $doctor, User $cashier): array
+    {
+        $patient = Patient::factory()->create(['user_id' => $cashier->id, 'name' => 'Ama Lenschange']);
+        $clearance = CashierPatientClearance::create(['user_id' => $cashier->id, 'patient_id' => $patient->id, 'clearance_date' => now()->toDateString(), 'payment_status' => 'Paid']);
+        $consultation = Consultations::create(['user_id' => $doctor->id, 'patient_id' => $patient->id, 'clearance_id' => $clearance->id, 'chiefComplaint' => 'Blur']);
+        $refraction = Refractions::create(['user_id' => $doctor->id, 'consultation_id' => $consultation->id, 'refractionOD' => '-1.00', 'refractionOS' => '-1.00', 'refractionOD_distance_va' => '6/6', 'refractionOS_distance_va' => '6/6',
+            'dispensing_required' => true, 'dispensing_authorized_by' => $doctor->id, 'dispensing_authorized_at' => now(), 'pd' => '62', 'lensType' => $lens->name]);
+        Cart::create(['patient_id' => $patient->id, 'dispensed_by' => $doctor->id, 'consultation_id' => $consultation->id, 'product_id' => $lens->id,
+            'quantity' => 1, 'price' => $lens->selling_price, 'total' => $lens->selling_price, 'status' => 'pending', 'is_dispensed' => false, 'purchased' => false]);
+
+        return [$patient, $consultation, $refraction];
+    }
+
+    public function test_the_desk_changes_the_doctors_lens_only_when_the_owner_allows_it_and_says_why(): void
+    {
+        $this->startOfflineTrial();
+        Role::firstOrCreate(['name' => 'Cashier', 'guard_name' => 'web']);
+        $cashier = User::factory()->create(['name' => 'Desk Cashier']);
+        $cashier->assignRole('Cashier');
+        Role::firstOrCreate(['name' => 'Doctor', 'guard_name' => 'web']);
+        $doctor = User::factory()->create(['name' => 'Dr Clear']);
+        $doctor->assignRole('Doctor');
+        $this->actingAs($cashier);
+        $lenses = Category::create(['user_id' => $cashier->id, 'name' => 'Lenses '.uniqid(), 'type' => 'lens']);
+        $clear = Product::factory()->create(['user_id' => $cashier->id, 'category_id' => $lenses->id, 'name' => 'SV CLEAR AR', 'quantity' => 10, 'selling_price' => 250]);
+        $photo = Product::factory()->create(['user_id' => $cashier->id, 'category_id' => $lenses->id, 'name' => 'SV PHOTO GRAY', 'quantity' => 10, 'selling_price' => 480]);
+        [$patient, $consultation, $refraction] = $this->doctorsLensVisit($clear, $doctor, $cashier);
+
+        // Off (the default): the doctor's lens is fixed at the till.
+        $this->assertFalse(PrescribingRules::deskChangesDoctorLens());
+        $till = Livewire::test(POSComponent::class)->call('loadCartFromList', $patient->id, $consultation->id)
+            ->assertSee('SV CLEAR AR')->assertDontSeeHtml('data-tour="pos-change-doctor-lens"');
+        $key = array_key_first($till->get('cart'));
+        $till->call('startChangeDeskLens', $key)->assertSet('changingDeskLens', null);
+
+        // The owner allows it (Settings → Prescribing).
+        $owner = User::factory()->create();
+        Role::firstOrCreate(['name' => 'Super Admin', 'guard_name' => 'web']);
+        $owner->assignRole('Super Admin');
+        $this->actingAs($owner);
+        Livewire::test(PrescribingSettingsComponent::class)->assertSee('Front desk may change the lens the doctor chose')
+            ->set('desk_changes_doctor_lens', true)->call('save');
+        $this->assertTrue(PrescribingRules::deskChangesDoctorLens());
+        $this->actingAs($cashier);
+
+        $till = Livewire::test(POSComponent::class)->call('loadCartFromList', $patient->id, $consultation->id)
+            ->assertSeeHtml('data-tour="pos-change-doctor-lens"');
+        $key = array_key_first($till->get('cart'));
+        $till->call('startChangeDeskLens', $key)->assertSet('changingDeskLens', $key)->assertSeeHtml('id="pos-lens-change-reason"')
+            ->call('addDeskLens', $photo->id)->assertHasErrors('lensChangeReason');
+        $this->assertSame($clear->id, (int) Cart::where('patient_id', $patient->id)->sole()->product_id);
+
+        $till->set('lensChangeReason', 'patient wanted Photo Gray')->call('addDeskLens', $photo->id)->assertHasNoErrors()->assertSet('changingDeskLens', null);
+        $this->assertSame($photo->id, (int) Cart::where('patient_id', $patient->id)->sole()->product_id);
+        $this->assertEquals(480, $till->get('amountDue'));
+        $note = $refraction->fresh()->lens_change_note;
+        $this->assertStringStartsWith('Doctor chose SV CLEAR AR; changed at the till to SV PHOTO GRAY by Desk Cashier', $note);
+        $this->assertStringEndsWith(': patient wanted Photo Gray', $note);
+        $this->assertTrue(\App\Models\AuditTrail::where('event', 'prescription.lens_changed_at_till')->exists());
+
+        // Changed again: still the doctor's first choice in the note.
+        $key = array_key_first($till->get('cart'));
+        $till->call('startChangeDeskLens', $key)->set('lensChangeReason', 'price')->call('addDeskLens', $clear->id)->assertHasNoErrors();
+        $this->assertStringStartsWith('Doctor chose SV CLEAR AR; changed at the till to SV CLEAR AR', $refraction->fresh()->lens_change_note);
+
+        // While the front desk chooses lenses, this switch does nothing.
+        Setting::getSettings()->update(['desk_prices_lenses' => true]);
+        $this->assertFalse(PrescribingRules::deskChangesDoctorLens());
+    }
+
+    public function test_the_doctor_picks_one_lens_from_one_list_with_its_stock(): void
+    {
+        $this->startOfflineTrial();
+        $doctor = User::factory()->create();
+        $this->actingAs($doctor);
+        $lenses = Category::factory()->create(['user_id' => $doctor->id, 'name' => 'Lenses']);
+        $clear = Product::factory()->create(['user_id' => $doctor->id, 'category_id' => $lenses->id, 'name' => 'SINGLE VISION CLEAR AR', 'selling_price' => 250, 'quantity' => 5]);
+        $out = Product::factory()->create(['user_id' => $doctor->id, 'category_id' => $lenses->id, 'name' => 'PROGRESSIVE PHOTO', 'selling_price' => 900, 'quantity' => 0]);
+        $this->switches(true, false);
+
+        $choices = app(\App\Services\Optical\InHouseLensService::class)->choices();
+        $this->assertSame(['Single Vision', 'Progressive'], $choices->keys()->all());
+        $this->assertSame('in_stock', $choices['Single Vision']->firstWhere('id', $clear->id)['stock']);
+        $this->assertSame('out', $choices['Progressive']->firstWhere('id', $out->id)['stock']);
+
+        $component = new PatientRecordsComponent;
+        $component->chooseLensWanted('p'.$out->id);
+        $this->assertNull($component->refractionLensProductId);
+
+        $component->chooseLensWanted('p'.$clear->id);
+        $this->assertSame($clear->id, (int) $component->refractionLensProductId);
+        $this->assertSame('SINGLE VISION CLEAR AR', $component->state['lensType']);
+        $this->assertSame([$clear->id], collect($component->productsList)->pluck('product_id')->map(fn ($id) => (int) $id)->all());
+        $this->assertSame('Here: in stock', $component->lensWantedSummary());
+
+        // A lens type only: the lens leaves the bill.
+        $component->chooseLensWanted('tBifocal');
+        $this->assertNull($component->refractionLensProductId);
+        $this->assertSame('Bifocal', $component->state['lensType']);
+        $this->assertSame([], collect($component->productsList)->pluck('product_id')->all());
+    }
+
+    public function test_lens_prices_for_doctors_are_two_separate_owner_switches(): void
+    {
+        $this->ownerOn('clinic-starter');
+        $owner = auth()->user();
+        $this->signIn($this->staff('Doctor'));
+        Setting::getSettings()->update(['doctors_see_prices' => true]);
+
+        // Off by default: doctors see drug prices but no lens prices.
+        $this->assertTrue(PrescribingRules::showPricesToMe());
+        $this->assertFalse(PrescribingRules::showInHouseLensPricesToMe());
+        $this->assertFalse(PrescribingRules::showOpticalLensPricesToMe());
+        $this->assertFalse(PrescribingRules::doctorsSeeLensStock());
+
+        Setting::getSettings()->update(['doctors_see_inhouse_lens_prices' => true]);
+        $this->assertTrue(PrescribingRules::showInHouseLensPricesToMe());
+        $this->assertFalse(PrescribingRules::showOpticalLensPricesToMe());
+
+        // "Doctors see prices" off hides every price from doctors.
+        Setting::getSettings()->update(['doctors_see_prices' => false, 'doctors_see_optical_lens_prices' => true]);
+        $this->assertFalse(PrescribingRules::showInHouseLensPricesToMe());
+        $this->assertFalse(PrescribingRules::showOpticalLensPricesToMe());
+
+        // The owner always sees them and saves the switches.
+        $this->signIn($owner);
+        $this->assertTrue(PrescribingRules::showInHouseLensPricesToMe());
+        Livewire::test(PrescribingSettingsComponent::class)->assertSee('Doctors see lens availability')->assertSee('Doctors see in-house lens prices')
+            ->assertSee('Doctors see Optical Suite lens prices')
+            ->set('doctors_see_lens_stock', true)->set('doctors_see_inhouse_lens_prices', false)->call('save');
+        $this->assertTrue(PrescribingRules::doctorsSeeLensStock());
+        $this->assertFalse((bool) Setting::getSettings()->fresh()->doctors_see_inhouse_lens_prices);
+    }
 }

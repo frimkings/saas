@@ -1341,6 +1341,69 @@ class OpticalLinksTest extends TestCase
     /* ---------------------------------------------------------------- Check lenses on the ordering page (19 Nov 2026) */
 
     /** Stock lenses at the optical centre: "Clear" has both eyes of the page order, "Blue" only the right one. */
+    public function test_the_doctor_sees_lens_availability_without_holding_counts_or_trade_prices(): void
+    {
+        $partner = $this->linked();
+        $partner->forceFill(['trade_lens_pct' => 10])->save();
+        $this->as('optical');
+        $this->pageLensStock();
+        $rx = ['od' => ['sph' => '-1.25', 'cyl' => '-0.50', 'axis' => '180'], 'os' => ['sph' => '-1.00', 'cyl' => null]];
+        $service = app(\App\Services\Optical\DoctorLensAvailability::class);
+
+        // Off until the owner turns it on.
+        $this->assertSame([], $service->sources());
+        \App\Models\Setting::getSettings()->update(['doctors_see_lens_stock' => true]);
+
+        // Its own shop: prices for the owner; a doctor sees them only with "Doctors see Optical Suite lens prices".
+        $this->assertSame([['id' => 'here', 'name' => 'Our optical shop']], $service->sources());
+        $own = collect($service->check('here', $rx, 'Single Vision')['rows'])->keyBy('stock');
+        $this->assertSame(110.0, $own['in_stock']['price']);
+        [$opticalClinic, $opticalBranch] = $this->clinics['optical'];
+        $doctor = $this->staff($opticalClinic, $opticalBranch, 'Doctor', 'Dr Optics');
+        $this->as('optical', $doctor);
+        \App\Models\Setting::getSettings()->update(['doctors_see_prices' => true, 'doctors_see_inhouse_lens_prices' => true]);
+        $this->assertNull(collect($service->check('here', $rx)['rows'])->first()['price']);
+        \App\Models\Setting::getSettings()->update(['doctors_see_optical_lens_prices' => true]);
+        $this->assertSame(110.0, collect($service->check('here', $rx)['rows'])->keyBy('stock')['in_stock']['price']);
+        \App\Models\Setting::getSettings()->update(['doctors_see_prices' => false]);
+        $this->assertNull(collect($service->check('here', $rx)['rows'])->first()['price']);
+
+        // The linked clinic: its owner turns the box on; the centre must also share its stock with this clinic.
+        $this->as('clinic');
+        \App\Models\Setting::getSettings()->update(['doctors_see_lens_stock' => true]);
+        $this->assertSame([], $service->sources());
+        $this->as('optical');
+        Livewire::test(PartnerClinicsComponent::class)->call('toggleShareLensStock', $partner->id);
+        $this->assertTrue($partner->fresh()->share_lens_stock);
+        $this->as('clinic');
+
+        // Its doctor: the centre, In stock / One eye in stock, no trade prices, no counts.
+        $this->assertSame([['id' => 'p:'.$partner->id, 'name' => 'Bright Optics']], $service->sources());
+        $result = $service->check('p:'.$partner->id, $rx, 'Single Vision');
+        $this->assertSame('Bright Optics', $result['source']);
+        $this->assertNull($result['error']);
+        $this->assertSame(['in_stock', 'one_eye'], array_column($result['rows'], 'stock'));
+        $this->assertSame([null, null], array_column($result['rows'], 'price'));
+        $this->assertSame(['label', 'stock', 'eye', 'price'], array_keys($result['rows'][0]));
+        // One eye in stock names which: here the right eye's lens is in stock, the left is ordered in.
+        $this->assertSame('od', $result['rows'][1]['eye']);
+        $this->assertSame('OD in stock · OS order in', \App\Services\Optical\DoctorLensAvailability::stockText('one_eye', 'od'));
+
+        // On the Refraction tab it runs by itself for the powers entered, once per prescription, and holds nothing.
+        $component = new \App\Livewire\Doctor\PatientRecordsComponent;
+        $component->state = ['subjective_od_sphere' => '-1.25', 'subjective_od_cylinder' => '-0.50', 'subjective_os_sphere' => '-1.00', 'lensType' => 'Single Vision', 'dispensing_required' => true];
+        $component->checkLensAvailability();
+        $this->assertSame('p:'.$partner->id, $component->lensCheckSource);
+        $this->assertCount(2, $component->lensAvailability['rows']);
+        $this->assertSame($component->lensAvailabilityKey(), $component->lensAvailabilityFor);
+        $this->assertSame(0, \App\Models\OpticalOrderLensLine::withoutGlobalScopes()->count());
+        $this->assertSame(0, OpticalOrderRequest::withoutGlobalScopes()->count());
+
+        // No sphere yet: nothing to check. A place that is gone: a plain message.
+        $this->assertSame([], $service->check('p:'.$partner->id, ['od' => ['sph' => null], 'os' => ['sph' => '-1.00']])['rows']);
+        $this->assertSame('This optical centre is not available any more.', $service->check('p:999999', $rx)['error']);
+    }
+
     private function pageLensStock(): void
     {
         $receive = fn (string $range, string $sphere, string $power, int $price) => app(\App\Services\OpticalLensReceivingService::class)->receive(

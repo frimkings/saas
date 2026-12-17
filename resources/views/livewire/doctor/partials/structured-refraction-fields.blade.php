@@ -96,14 +96,20 @@
     @php
         // Owner switches (Settings → Prescribing): the front desk may choose and price the lens, and prices may be hidden from doctors.
         $deskPricesLens = \App\Support\Clinical\PrescribingRules::deskPricesLenses();
-        $showLensPrices = \App\Support\Clinical\PrescribingRules::showPricesToMe();
+        $showLensPrices = \App\Support\Clinical\PrescribingRules::showInHouseLensPricesToMe();
         $familyOnly = $deskPricesLens ? \App\Models\LensOption::FAMILIES : [];
+        // 14 Dec 2026: the doctor picks the lens itself from one list, with its stock (InHouseLensService).
+        $lensChoices = $deskPricesLens ? collect() : app(\App\Services\Optical\InHouseLensService::class)->choices();
+        $pickOneLens = $lensChoices->isNotEmpty();
     @endphp
     <div class="flex flex-wrap -mx-2">
      <div class="w-full md:w-4/12 px-2 mb-4">
       <label for="structured-r-state-pd" class="font-semibold">P.D. (mm) <span class="text-red-700">*</span></label>
       <input id="structured-r-state-pd" type="number" min="35" max="85" step="0.1" wire:model="state.pd" class="ui-input @error('state.pd') is-invalid @enderror" placeholder="e.g. 62.0">
      </div>
+     @if($pickOneLens)
+     @include('livewire.doctor.partials.lens-wanted', ['wrapClass' => 'mb-4'])
+     @else
      <div class="w-full md:w-8/12 px-2 mb-4">
       <label for="structured-r-state-lenstype" class="font-semibold">Lens Type &amp; Coating <span class="text-red-700">*</span></label>
       <select id="structured-r-state-lenstype" wire:model.live="state.lensType" class="ui-input @error('state.lensType') is-invalid @enderror">
@@ -137,9 +143,11 @@
         @else Ask the owner or a manager to open Products → Lens catalog and press "Add common lens types".@endif</small>
       @endif
      </div>
+     @endif
     </div>
 
-    @if(count($lensProducts) > 0 && !$deskPricesLens)
+    @include('livewire.doctor.partials.lens-availability')
+    @if(count($lensProducts) > 0 && !$deskPricesLens && !$pickOneLens)
      <div class="mb-4">
       <label for="structured-r-available-lens-product" class="font-semibold">Available Lens Product <small class="font-normal text-slate-500">(optional)</small></label>
       <select id="structured-r-available-lens-product" class="ui-input" wire:change="selectLensProduct($event.target.value)">

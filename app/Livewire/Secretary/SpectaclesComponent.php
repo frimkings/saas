@@ -95,6 +95,15 @@ class SpectaclesComponent extends Component
 
     // Cancel confirmation
     public $cancelConfirmId = null;
+
+    // "Take the balance": Collected with money still owed opens one dialog that takes it, prints the receipt and hands over.
+    public ?int $balanceOrderId = null;
+    public string $balanceMethod = 'cash';
+    public string $balanceNotes = '';
+    /** One payment key per bill, made when the dialog opens: a double click records nothing twice. */
+    #[\Livewire\Attributes\Locked]
+    public array $balanceKeys = [];
+    private bool $inBulk = false;
     public $cancelReason    = '';
 
     // Print preview
@@ -250,6 +259,7 @@ class SpectaclesComponent extends Component
         $updated = 0;
         $skipped = [];
         $overrideReason = $this->statusOverrideReason;
+        $this->inBulk = true;
         foreach ($orders as $order) {
             $old = $order->status;
             $this->statusOverrideReason = $overrideReason;
@@ -258,6 +268,7 @@ class SpectaclesComponent extends Component
             elseif ($old !== $this->bulkStatus) $skipped[] = ['name' => $order->order_id, 'reason' => "still {$old}: this move isn't allowed from there"];
         }
 
+        $this->inBulk = false;
         $this->statusOverrideReason = '';
         $this->clearSelection();
         $this->bulkSkipped = $skipped;
@@ -300,6 +311,7 @@ class SpectaclesComponent extends Component
             $this->selectedFrameId = $this->selectedLensId = null;
             $this->orderNotes = $this->labName = $this->labReference = $this->ownFrameDescription = '';
             $this->labCost = 0;
+            $this->makeAt = '';
             try {
                 $this->createOrder();
                 LensOrder::where('refraction_id', $refraction->id)->exists() ? $created++ : $skipped[] = ['name' => $name, 'reason' => 'could not be created'];
@@ -489,8 +501,12 @@ class SpectaclesComponent extends Component
             $bill = $this->posOrderSummary($order->refraction);
             $owed = (float) ($bill['bill_balance'] ?? $bill['balance'] ?? 0);
             if ($owed > 0.004) {
+                if (!$this->inBulk && $this->canTakeBalance()) {
+                    $this->openBalance($order);
+                    return;
+                }
                 $this->dispatch('notify', ...['type' => 'error', 'message' => 'Balance ' . currency() . ' ' . number_format($owed, 2)
-                    . ' is still due on the bill. Take it at the POS (Outstanding Balances) first.']);
+                    . ' is still due on the bill. '.($this->inBulk ? 'Open the order to take it and hand the glasses over.' : 'Take it at the POS (Outstanding Balances) first.')]);
                 return;
             }
         }
@@ -671,6 +687,13 @@ class SpectaclesComponent extends Component
         }
         $this->branchLabOptionsFor = 0; // 0 = the order being created
         $this->branchLabLensKey = (string) (collect($this->branchLabOptions)->firstWhere('status', 'available')['key'] ?? '');
+        // 14 Dec 2026: the lens on the bill (the doctor's choice) is picked first when the lab has it.
+        $refraction = Refractions::with(['consultation.sale.items.product.category', 'consultation.cartItems.product.category'])->find((int) $this->selectedRefractionId);
+        $lensName = $refraction ? $this->posDispensedProducts($refraction)['lens']?->name : null;
+        if ($lensName) {
+            $wanted = app(\App\Services\Optical\InHouseLensService::class)->atLab($lensName, \App\Services\OpticalLinks\OpticalLinkService::rxFromRefraction($refraction));
+            if ($wanted && $wanted['key'] && collect($this->branchLabOptions)->contains('key', $wanted['key'])) $this->branchLabLensKey = $wanted['key'];
+        }
     }
 
     public function closeOrderModal()
@@ -732,8 +755,10 @@ class SpectaclesComponent extends Component
         }
 
         $orderId = 'ORD-' . strtoupper(Str::random(8));
+        // Made in this branch's own optical shop: it goes straight to the lab, no extra "In Lab" click.
+        $startInLab = $this->makeAt === '' && app(\App\Services\Optical\InHouseSpectacleOrderService::class)->where() === 'here';
 
-        [$order, $refraction] = \DB::transaction(function () use ($orderId) {
+        [$order, $refraction] = \DB::transaction(function () use ($orderId, $startInLab) {
             // Lock the prescription first so it cannot change while the order
             // and its reserved stock are being created.
             $refraction = Refractions::with([
@@ -799,8 +824,11 @@ class SpectaclesComponent extends Component
                 'lens_price' => $posProducts['lens_price'] ?? $lens->selling_price, 'lab_cost' => $this->labCost ?: 0,
                 'stock_reserved_at' => $deductFrame || !$lensFromSale ? now() : null,
                 'frame_stock_from_sale' => $frameFromSale, 'lens_stock_from_sale' => $lensFromSale,
-                'status' => 'Pending', 'pickUpDate' => $this->pickUpDate, 'notes' => $notes,
+                'status' => $startInLab ? 'In Lab' : 'Pending', 'pickUpDate' => $this->pickUpDate,
+                'notes' => trim($notes."
+".($startInLab ? '[Sent to lab - '.now()->format('d M Y H:i').']' : '')),
             ]);
+            if ($startInLab) $order->forceFill(['sent_to_lab_at' => now(), 'status_changed_at' => now()])->save();
 
             return [$order, $refraction];
         });
@@ -826,7 +854,77 @@ class SpectaclesComponent extends Component
             }
             return;
         }
-        if (!$this->bulkRunning) $this->dispatch('notify', ...['type' => 'success', 'message' => "Order {$orderId} created for {$refraction->consultation->patient->name}!"]);
+        if (!$this->bulkRunning) $this->dispatch('notify', ...['type' => 'success', 'message' => "Order {$orderId} created for {$refraction->consultation->patient->name}".($startInLab ? ' and in the lab.' : '!')]);
+    }
+
+    /* =================== TAKE THE BALANCE AND HAND OVER =================== */
+
+    public function canTakeBalance(): bool
+    {
+        return \App\Support\Access\Access::allows(Auth::user(), 'balances.view');
+    }
+
+    /** The part-paid bills behind these glasses, each with what the patient still owes on it. */
+    public function balanceBills(LensOrder $order)
+    {
+        $saleIds = collect(\App\Support\Optical\ClinicSpectacleBilling::summary($order->refraction)['items'] ?? [])->pluck('sale_id')->filter()->unique();
+
+        return \App\Models\Sales::withoutGlobalScope('branch')->whereIn('id', $saleIds)->where('payment_status', 'partial')->orderBy('id')->get()
+            ->filter(fn ($sale) => (float) $sale->remaining_balance > 0.004)->values();
+    }
+
+    private function openBalance(LensOrder $order): void
+    {
+        $bills = $this->balanceBills($order);
+        if ($bills->isEmpty()) {
+            $this->dispatch('notify', ...['type' => 'error', 'message' => 'The balance is not on a bill this screen can take. Take it at the POS (Outstanding Balances).']);
+            return;
+        }
+        $this->balanceOrderId = $order->id;
+        $this->balanceMethod = \App\Support\PaymentMethods::first(\App\Support\PaymentMethods::CLINIC);
+        $this->balanceNotes = '';
+        $this->balanceKeys = $bills->mapWithKeys(fn ($sale) => [$sale->id => (string) Str::uuid()])->all();
+        $this->resetErrorBag();
+    }
+
+    public function closeBalance(): void
+    {
+        $this->balanceOrderId = null;
+        $this->balanceKeys = [];
+        $this->resetErrorBag();
+    }
+
+    /** Take the whole balance, print the receipt and mark the glasses Collected, in one press. */
+    public function takeBalanceAndCollect(): void
+    {
+        abort_unless($this->canTakeBalance(), 403);
+        $this->validate(
+            ['balanceMethod' => ['required', Rule::in(\App\Support\PaymentMethods::keys(\App\Support\PaymentMethods::CLINIC))], 'balanceNotes' => 'nullable|string|max:500'],
+            ['balanceMethod.in' => 'Choose how the patient paid.']
+        );
+        $order = LensOrder::with('refraction')->findOrFail((int) $this->balanceOrderId);
+        $service = app(\App\Services\Finance\BalanceCollectionService::class);
+        $taken = 0.0;
+        $receipt = null;
+        foreach ($this->balanceBills($order) as $sale) {
+            $key = $this->balanceKeys[$sale->id] ?? null;
+            if (!$key) continue; // a bill that appeared after the dialog opened: the patient was not told of it
+            try {
+                $result = $service->collect($sale->id, round((float) $sale->remaining_balance, 2), $this->balanceMethod, trim($this->balanceNotes) ?: 'Balance taken when the glasses were collected', $key);
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $this->addError('balanceMethod', collect($e->errors())->flatten()->first());
+                return;
+            }
+            $taken += $result['duplicate'] ? 0 : (float) $result['amount'];
+            $receipt = \App\Services\Finance\BalanceCollectionService::receiptUrl($result) ?? $receipt;
+        }
+        $this->closeBalance();
+
+        $this->updateStatus($order->id, 'Collected');
+        if ($order->fresh()->status === 'Collected') {
+            $this->dispatch('notify', ...['type' => 'success', 'message' => 'Took '.currency().' '.number_format($taken, 2).' and handed the glasses over.']);
+        }
+        if ($receipt) $this->dispatch('print-released-receipt', ...['url' => $receipt]);
     }
 
     /* =================== CANCEL ORDER =================== */
@@ -1154,24 +1252,7 @@ class SpectaclesComponent extends Component
      */
     public function posDispensedProducts($refraction): array
     {
-        $items = collect($this->posOrderSummary($refraction)['items'] ?? [])->filter(function ($item) {
-            $refunded = (int) ($item->refunded_quantity ?? 0);
-            return $item->product && !($refunded > 0 && $refunded >= (int) ($item->dispensed_quantity ?? 0));
-        });
-        $category = fn ($item) => strtolower((string) optional($item->product->category)->name);
-        $frames = $items->filter(fn ($item) => Str::contains($category($item), 'frame'));
-        $lenses = $items->reject(fn ($item) => Str::contains($category($item), 'frame'))
-            ->filter(fn ($item) => Str::contains($category($item), 'lens'));
-        // Sale lines held on a part-paid bill have no subtotal yet: value them at their price.
-        $price = fn ($group) => $group->isEmpty() ? null : (float) $group->sum(fn ($item) => $item->getAttribute('subtotal') !== null
-            ? \App\Support\Optical\ClinicSpectacleBilling::lineValue($item) : (float) $item->total);
-
-        return [
-            'frame'       => $frames->first()?->product,
-            'lens'        => $lenses->first()?->product,
-            'frame_price' => $price($frames),
-            'lens_price'  => $price($lenses),
-        ];
+        return \App\Support\Optical\ClinicSpectacleBilling::dispensedProducts($this->posOrderSummary($refraction));
     }
 
     /** A refraction sent to an optical centre (still open there) is that centre's job: no order is made here too. */

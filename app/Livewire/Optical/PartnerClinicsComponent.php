@@ -277,6 +277,18 @@ class PartnerClinicsComponent extends Component
         session()->flash('success', $first ? 'Ordering page turned on. Send the link and the PIN to the clinic, separately.' : 'New PIN set. The old PIN no longer works.');
     }
 
+    /** 14 Dec 2026: whether this linked clinic's doctors see our lens stock (In stock / Order in only, never counts or prices). */
+    public function toggleShareLensStock(int $id): void
+    {
+        $this->assertManager();
+        app(\App\Services\ClinicAccessService::class)->assertWritable();
+        $partner = OpticalPartnerClinic::findOrFail($id);
+        abort_unless($partner->hasLink(), 404);
+        $partner->forceFill(['share_lens_stock' => ! $partner->share_lens_stock])->save();
+        \App\Models\AuditTrail::record('optical.share_lens_stock', ($partner->share_lens_stock ? 'Sharing' : 'Not sharing').' lens availability with the doctors of '.$partner->name, $partner);
+        session()->flash('success', $partner->share_lens_stock ? 'Their doctors now see which of your lenses are in stock.' : 'Their doctors no longer see your lens stock.');
+    }
+
     /** Whether the partner's ordering page shows lens prices (after its trade %) in Check lenses. */
     public function toggleOrderPagePrices(int $id): void
     {

@@ -140,7 +140,9 @@ class ITestEmrImport
         $names = $this->patientsByName(array_merge($patients->reject(fn ($p) => isset($earlier[mb_strtolower(trim($p['Patients ID'] ?? ''))]))->all(), $this->directoryOf($earlier)), fn ($p) => $p['Patients ID'] ?? '');
         $payments = collect($sheets['payments'] ?? []);
         $report['payments'] = ['count' => $payments->count(), 'total' => round($payments->sum(fn ($r) => $this->money($r['Amount'] ?? 0)), 2),
-            'unmatched' => $payments->filter(fn ($r) => count($names[$this->nameKey($r['Patient'] ?? '')] ?? []) !== 1)->count()];
+            // The offline Access capture gives the patient number on each payment, so those match exactly; the cloud capture has only the name.
+            'unmatched' => $payments->filter(fn ($r) => ! (($n = mb_strtolower(trim($r['Patient ID'] ?? ''))) !== '' && isset($known[$n]))
+                && count($names[$this->nameKey($r['Patient'] ?? '')] ?? []) !== 1)->count()];
         $balances = collect($sheets['balances'] ?? [])->filter(fn ($r) => $this->money($r['Balance'] ?? 0) > 0);
         $report['balances'] = ['count' => $balances->count(), 'total' => round($balances->sum(fn ($r) => $this->money($r['Balance'])), 2),
             'unknown_patients' => $balances->reject(fn ($r) => isset($known[mb_strtolower(trim($r['Patient ID'] ?? ''))]))->count()];
@@ -501,7 +503,9 @@ class ITestEmrImport
         if (($visit['merged'] ?? 1) > 1) $notes[] = 'The previous software had '.$visit['merged'].' visits on this day; they are kept together here.';
         $notes[] = 'Imported from Previous Software'.(($visit['visit_id'] ?? '') !== '' ? ' (visit '.$visit['visit_id'].')' : '').'.';
 
-        $others = collect(['Hx of Complaint' => 'History of complaint', 'Medical History' => 'Medical history', 'Drug History' => 'Drug history'])
+        // The anterior/posterior segment and examination keys only appear in the offline Access capture; the cloud one has the first three.
+        $others = collect(['Hx of Complaint' => 'History of complaint', 'Medical History' => 'Medical history', 'Drug History' => 'Drug history',
+            'Anterior Segment' => 'Anterior segment', 'Posterior Segment' => 'Posterior segment', 'Examination Notes' => 'Examination notes', 'Scanned Documents' => 'Scanned documents'])
             ->map(fn ($label, $key) => ($v = $this->text($history[$key] ?? null)) ? $label.': '.$v : null)->filter()->implode("\n");
 
         return [
@@ -666,9 +670,10 @@ class ITestEmrImport
     }
 
     /**
-     * Old payments are history (patient_legacy_payments), never the books. The Cash Payment Report names the
-     * patient but gives no number, so a payment is matched by name: one patient with that name, or, when several
-     * share it, the one seen that day. Anything else is left out and counted.
+     * Old payments are history (patient_legacy_payments), never the books. When the capture gives the patient
+     * number on the payment (the offline Access edition), the payment is matched to that patient exactly. The
+     * cloud Cash Payment Report has only the name, so there a payment is matched by name: one patient with that
+     * name, or, when several share it, the one seen that day. Anything else is left out and counted.
      */
     private function importPayments(array $rows, array $directory, array $patients): void
     {
@@ -684,10 +689,17 @@ class ITestEmrImport
             $reference = Str::limit('ITE-PAY-'.trim($row['No'] ?? ''), 100, '');
             if (trim($row['No'] ?? '') !== '' && isset($already[$reference])) { $this->skip('payments', 'already brought in'); continue; }
             $already[$reference] = true;
-            $named = array_values(array_filter($byName[$this->nameKey($row['Patient'] ?? '')] ?? []));
-            $candidates = count($named) > 1 ? array_values(array_filter($named, fn ($id) => isset($this->visitIds[$id][$day->toDateString()]))) : $named;
+            // The patient number, when the capture has it, resolves the patient exactly; otherwise match by name.
+            $byNumber = ($num = mb_strtolower(trim($row['Patient ID'] ?? ''))) !== '' ? ($patients[$num] ?? null) : null;
+            $named = $byNumber ? [] : array_values(array_filter($byName[$this->nameKey($row['Patient'] ?? '')] ?? []));
+            if ($byNumber) {
+                $candidates = [$byNumber];
+            } else {
+                $candidates = count($named) > 1 ? array_values(array_filter($named, fn ($id) => isset($this->visitIds[$id][$day->toDateString()]))) : $named;
+            }
             if (count($candidates) !== 1) {
-                $this->skip('payments', ! $named ? 'name not found among the patients' : ($candidates ? 'name shared by several patients seen that day' : 'name shared by several patients, none seen that day'));
+                $this->skip('payments', $named ? ($candidates ? 'name shared by several patients seen that day' : 'name shared by several patients, none seen that day')
+                    : ($num !== '' ? 'patient number not among the patients' : 'name not found among the patients'));
                 continue;
             }
             $mode = strtoupper(trim($row['Mode'] ?? ''));
