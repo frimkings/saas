@@ -13,6 +13,7 @@ use App\Services\LegacyImportPostCutoverMonitor;
 use App\Services\LegacyImportReadinessService;
 use App\Services\LegacyImportEvidenceService;
 use App\Services\PlatformAuditService;
+use App\Support\ImportFiles;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -48,13 +49,19 @@ class LegacyImportManagerComponent extends Component
             $this->addError('sqlFile', 'Only .sql database dumps are accepted.');
             return;
         }
-        $path = $this->sqlFile->store('legacy-imports', 'local');
-        $fullPath = Storage::disk('local')->path($path);
+        // The import runs on the queue worker, which on Laravel Cloud is another machine: keep the dump where both can read it.
+        $disk = ImportFiles::disk();
+        $path = $this->sqlFile->store('legacy-imports', $disk);
+        if (! $path) {
+            $this->addError('sqlFile', 'The SQL file could not be saved to storage. Try again.');
+            return;
+        }
         // Livewire keeps its temporary copy for a day; the dump is now stored, so drop the duplicate.
         $this->sqlFile->delete();
 
         try {
-            $analysis = $analyzer->analyze($fullPath);
+            $fullPath = ImportFiles::localPath(['disk' => $disk, 'path' => $path, 'name' => $name]);
+            $analysis = $analyzer->analyze($fullPath) + ['storage_disk' => $disk];
             $identities = collect($analysis['identities'] ?? [])->map(fn ($identity) => array_merge($identity, [
                 'resolution' => $identity['existing'] ? 'merge' : (filter_var($identity['email'], FILTER_VALIDATE_EMAIL) ? 'create' : 'replace'),
             ]))->values()->all();
@@ -70,9 +77,11 @@ class LegacyImportManagerComponent extends Component
             session()->flash('success', 'Upload and dry run complete. Review the analysis below before importing.');
             $this->dispatch('legacy-import-notice', icon: 'success', title: 'Upload successful', message: 'The SQL file has been uploaded and analyzed. Review the preflight results before importing.');
         } catch (\Throwable $exception) {
-            Storage::disk('local')->delete($path);
+            Storage::disk($disk)->delete($path);
             report($exception);
             $this->addError('sqlFile', 'The SQL dump could not be analyzed. Check that it is a valid legacy clinic export and try again.');
+        } finally {
+            ImportFiles::forgetCopies();
         }
     }
 

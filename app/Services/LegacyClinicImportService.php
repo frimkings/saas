@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\LegacyImportBatch;
+use App\Support\ImportFiles;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
@@ -16,10 +17,18 @@ class LegacyClinicImportService
     public function commit(LegacyImportBatch $batch, array $options, ?callable $progress = null): array
     {
         abort_if($batch->committed_at, 422, 'This batch has already been committed.');
-        abort_if(! hash_equals($batch->checksum, hash_file('sha256', Storage::disk('local')->path($batch->stored_path))), 422, 'The uploaded SQL checksum has changed.');
+        abort_unless(Storage::disk($batch->storageDisk())->exists($batch->stored_path), 422, 'The uploaded SQL file is no longer on the server. Upload it again and import the new batch.');
+        $file = ImportFiles::localPath($batch->storedFile());
+        try { return $this->commitFile($batch, $file, $options, $progress); }
+        finally { ImportFiles::forgetCopies(); }
+    }
+
+    private function commitFile(LegacyImportBatch $batch, string $file, array $options, ?callable $progress): array
+    {
+        abort_if(! hash_equals($batch->checksum, hash_file('sha256', $file)), 422, 'The uploaded SQL checksum has changed.');
         $source='legacy_'.Str::lower(Str::random(16));
         $progress && $progress(8, 'staging_restore', 0, 0);
-        $this->createStagingDatabase($source, Storage::disk('local')->path($batch->stored_path));
+        $this->createStagingDatabase($source, $file);
         $progress && $progress(15, 'staging_ready', 0, 0);
         try { return $this->copy($batch,$source,$options,$progress); }
         finally { DB::statement("DROP DATABASE IF EXISTS `$source`"); DB::purge('legacy_import'); }
@@ -334,8 +343,8 @@ class LegacyClinicImportService
     private function batchFilePaths(LegacyImportBatch $batch): array
     {
         return array_values(array_filter([
-            $batch->stored_path?['local',$batch->stored_path,'file']:null,
-            ['local','legacy-import-evidence/'.$batch->uuid,'dir'],
+            $batch->stored_path?[$batch->storageDisk(),$batch->stored_path,'file']:null,
+            [$batch->storageDisk(),'legacy-import-evidence/'.$batch->uuid,'dir'],
         ]));
     }
 }
